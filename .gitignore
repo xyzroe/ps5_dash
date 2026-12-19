@@ -1,0 +1,6 @@
+build/gen/
+build/host/
+build/*.elf
+run-data/
+*.o
+.DS_Store
