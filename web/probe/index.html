@@ -1,0 +1,339 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- ps5-dash M0 probe page. Deliberately plain ES5 + XHR, no build step: it must run (and report) even when the
+     features it is testing (fetch, Promise, CSS grid, ...) are missing. The real UI (M1) is TypeScript + esbuild. -->
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ps5-dash probe</title>
+<style>
+html{background:#12161e;color:#e8edf5;font:20px/1.4 sans-serif}
+body{margin:0;padding:3vh 5vw}
+h1{font-size:34px;margin:0 0 6px}h2{font-size:24px;margin:0 0 8px}
+.muted{color:#93a0b4}.small{font-size:16px}
+.card{background:#1c2330;border-radius:12px;padding:16px 20px;margin:0 0 16px}
+.row{display:block;margin:6px 0}
+button,.btn{font:inherit;font-size:19px;background:#2b3547;color:#e8edf5;border:0;border-radius:10px;padding:10px 18px;
+  margin:4px 8px 4px 0;cursor:pointer;display:inline-block;text-decoration:none}
+button:focus,.btn:focus,textarea:focus,input:focus{outline:4px solid #409cff;outline-offset:2px}
+button.primary{background:#2f6fd6}button.yes.on{background:#2e8b57}button.no.on{background:#b03a3a}
+.st{display:inline-block;min-width:92px;text-align:center;border-radius:8px;padding:2px 8px;font-weight:bold;font-size:16px;margin-right:10px}
+.PASS{background:#2e8b57}.FAIL{background:#b03a3a}.SKIP{background:#55607a}.TIMEOUT{background:#c98a14}.ERROR{background:#8a2be2}.WAIT{background:#3a4458}
+pre{background:#0c0f15;border-radius:8px;padding:8px;max-height:240px;overflow:auto;font-size:14px;white-space:pre-wrap;word-break:break-all;margin:6px 0}
+table{border-collapse:collapse;font-size:17px}td{padding:3px 12px 3px 0;vertical-align:top}
+.sw{display:inline-block;width:60px;height:40px;margin:0 6px 0 0;vertical-align:middle}
+/* S3 visual references */
+#v-grid{display:-webkit-grid;display:grid;grid-template-columns:1fr 1fr 1fr;width:330px}
+#v-grid div{height:40px;background:#409cff;margin:2px}
+#v-gap{display:-webkit-flex;display:flex;gap:30px;width:330px}
+#v-gap div{width:40px;height:40px;background:#2e8b57}
+#v-var{--probe-c:#d9822b;width:330px;height:40px;background:#b03a3a;background:var(--probe-c)}
+#v-fit{width:160px;height:60px;object-fit:cover;background:#333}
+.keyq{font-size:30px;font-weight:bold;color:#ffd24a}
+textarea,input[type=text]{font:inherit;font-size:18px;background:#0c0f15;color:#e8edf5;border:1px solid #3a4458;border-radius:8px;padding:8px;width:90%}
+</style></head><body>
+<h1>ps5-dash probe <span class="muted small" id="ver"></span></h1>
+<p class="muted small">Спайки M0. Нажмите «Запустить всё», затем пройдите S4/S6 и оставьте страницу открытой ≥10 мин (S5).
+Ответы сохраняются на консоли автоматически; отчёт можно скачать с любого устройства.</p>
+<div class="card">
+  <button class="primary" id="run-all">Запустить всё</button>
+  <a class="btn" id="dl" href="/probe/report.json?download=1">Скачать отчёт</a>
+  <button id="show">Показать отчёт</button>
+  <button id="reset">Сбросить результаты</button>
+  <div class="small muted" id="saved"></div>
+  <pre id="report-view" style="display:none"></pre>
+</div>
+
+<div class="card"><h2>Сервер: S1, S2, S7, S8</h2><div id="srv"></div>
+<div class="row small">S8 catalog id: <input type="text" id="pm-id" value="ps5-dash" style="width:240px"></div></div>
+
+<div class="card"><h2>S3 — возможности WebKit</h2>
+<table id="s3-auto"></table>
+<p class="small muted">Эталоны — отметьте, как выглядит:</p>
+<div class="row"><div id="v-grid"><div></div><div></div><div></div></div>
+  <span class="small">Три синих квадрата <b>в одну строку</b>?</span> <span data-q="grid"></span></div>
+<div class="row"><div id="v-gap"><div></div><div></div><div></div></div>
+  <span class="small">Между зелёными квадратами <b>заметные промежутки</b>?</span> <span data-q="flex_gap"></span></div>
+<div class="row"><div id="v-var"></div><span class="small">Полоса <b>оранжевая</b> (не красная)?</span> <span data-q="css_vars"></span></div>
+<div class="row"><img id="v-fit" alt=""><span class="small">Картинка заполнена <b>без искажения</b> (круг, не овал)?</span> <span data-q="object_fit"></span></div>
+<div class="row small">Выбор файла: <input type="file" id="v-file"> <span id="v-file-res" class="muted"></span>
+  <span class="small">Диалог выбора файла открылся?</span> <span data-q="file_dialog"></span></div>
+</div>
+
+<div class="card"><h2>S4 — коды клавиш</h2>
+<p class="small muted">Нажмите «Начать», затем нажимайте кнопку, которую просит страница (10 с на каждую, потом пропуск).</p>
+<button id="s4-start">Начать</button> <span class="keyq" id="s4-q"></span>
+<table id="s4-tab"></table><pre id="s4-log"></pre></div>
+
+<div class="card"><h2>S5 — SSE (≥10 мин и rest mode)</h2>
+<div id="s5" class="small"></div>
+<p class="small muted">Оставьте страницу открытой ≥10 мин. Для rest mode: усыпите консоль на 1–2 мин, разбудите, вернитесь сюда.</p>
+<span class="small">После rest mode события снова идут?</span> <span data-q="sse_after_rest"></span></div>
+
+<div class="card"><h2>S6 — ярлык на главном экране (DASH10000)</h2>
+<button data-sc="create">Создать</button><button data-sc="open">Открыть</button><button data-sc="remove">Удалить</button><button data-sc="status">Статус</button>
+<div id="s6"></div>
+<div class="row small">Ярлык появился на главном экране? <span data-q="shortcut_visible"></span></div>
+<div class="row small">По ярлыку открылся дашборд? <span data-q="shortcut_opens"></span></div>
+<div class="row small">После «Удалить» ярлык исчез? <span data-q="shortcut_removed"></span></div></div>
+
+<div class="card"><h2>Чек-лист</h2>
+<div class="row small">Прошивка: <input type="text" id="fw" value="12.60" style="width:120px"></div>
+<div class="row small">ELF загрузился через elfldr (:9021)? <span data-q="load_elfldr"></span></div>
+<div class="row small">ELF загрузился через Payload Manager? <span data-q="load_pm"></span></div>
+<div class="row small">Повторная загрузка — осталась одна копия (страница работает, порт тот же)? <span data-q="single_instance"></span></div>
+<div class="row small">Страница открывается с телефона? <span data-q="phone_opens"></span></div>
+<div class="row small">Заметки:<br><textarea id="notes" rows="3"></textarea></div></div>
+<script>
+(function () {
+'use strict';
+var $ = function (id) { return document.getElementById(id); };
+var isPS5 = /PlayStation/i.test(navigator.userAgent);
+var S = { ua: navigator.userAgent, ps5: isPS5, started: new Date().toISOString(), fw: '', s3: { auto: {}, visual: {} },
+          s4: { targets: {}, log: [], gamepad: null }, s5: {}, answers: {}, notes: '' };
+
+function xhr(method, url, body, cb) {
+  var x = new XMLHttpRequest();
+  x.open(method, url, true);
+  x.timeout = 30000;
+  if (method !== 'GET') x.setRequestHeader('X-PS5Dash-Request', '1');
+  if (body) x.setRequestHeader('Content-Type', 'application/json');
+  x.onload = function () { var d = null; try { d = JSON.parse(x.responseText); } catch (e) {} cb && cb(x.status, d, x.responseText); };
+  x.onerror = x.ontimeout = function () { cb && cb(0, null, ''); };
+  x.send(body || null);
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function badge(st) { return '<span class="st ' + st + '">' + st + '</span>'; }
+
+/* ---- autosave of the client part (debounced) ---- */
+var saveTimer = null;
+function save() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(function () {
+    saveTimer = null;
+    S.fw = $('fw').value; S.notes = $('notes').value; S.saved = new Date().toISOString();
+    xhr('POST', '/probe/api/client?slot=' + (isPS5 ? 'ps5' : 'other'), JSON.stringify(S), function (st) {
+      $('saved').textContent = st === 200 ? 'Сохранено ' + new Date().toLocaleTimeString() : 'Не сохранено (HTTP ' + st + ')';
+    });
+  }, 800);
+}
+
+/* ---- yes/no questions ---- */
+function initQuestions() {
+  var qs = document.querySelectorAll('[data-q]');
+  for (var i = 0; i < qs.length; i++) (function (el) {
+    var k = el.getAttribute('data-q');
+    el.innerHTML = '<button class="yes">Да</button><button class="no">Нет</button>';
+    var y = el.children[0], n = el.children[1];
+    function set(v) { S.answers[k] = v; y.className = 'yes' + (v === true ? ' on' : ''); n.className = 'no' + (v === false ? ' on' : ''); save(); }
+    y.onclick = function () { set(true); };
+    n.onclick = function () { set(false); };
+  })(qs[i]);
+}
+
+/* ---- server spikes ---- */
+var SRV = [['S1', 'Процессы (sysctl KERN_PROC)'], ['S2a', 'Сокеты процессов (KERN_PROC_FILEDESC)'],
+           ['S2b', 'TCP pcblist (LISTEN-порты)'], ['S7', 'Язык консоли (dlsym, опц.)'], ['S8', 'Payload Manager info/status']];
+function srvRow(id, title) {
+  return '<div class="row" id="row-' + id + '"><span class="st WAIT" id="st-' + id + '">—</span><b>' + id + '</b> ' + esc(title) +
+    ' <span class="small muted" id="ms-' + id + '"></span> <button data-run="' + id + '">Запустить</button>' +
+    '<pre id="out-' + id + '" style="display:none"></pre></div>';
+}
+function summary(id, d) {
+  if (!d) return '';
+  try {
+    if (id === 'S1') return d.count + ' процессов: ' + d.procs.map(function (p) { return p.name; }).join(', ');
+    if (id === 'S2a') return d.inet_sockets + ' inet-сокетов из ' + d.socket_entries + ' (' + d.procs_ok + '/' + d.procs + ' процессов): ' +
+      d.sockets.map(function (s) { return s.name + ':' + s.local_port; }).join(', ');
+    if (id === 'S2b') return 'LISTEN: ' + (d.listen || []).join(', ') + ' (записей ' + d.records + ', несовпадений длины ' + d.len_mismatch + ')';
+    if (id === 'S7') return 'lang_id=' + d.lang_id + ' (' + d.lang + ')';
+    if (id === 'S8') return 'info HTTP ' + d.info.http + ', status HTTP ' + d.status.http;
+  } catch (e) {}
+  return '';
+}
+function run(id, extra, cb) {
+  var st = $('st-' + id);
+  if (st) { st.className = 'st WAIT'; st.textContent = '…'; }
+  var q = '/probe/api/run?id=' + id + (extra || '');
+  xhr('POST', q, null, function (code, d) {
+    var r = d && d.status ? d : { status: 'ERROR', ms: 0, data: { http: code } };
+    var key = r.id || id;
+    if (id === 'S6') { $('s6').innerHTML += '<div class="row">' + badge(r.status) + esc(key) + '<pre>' + esc(JSON.stringify(r.data, null, 1)) + '</pre></div>'; }
+    else {
+      st.className = 'st ' + r.status; st.textContent = r.status;
+      $('ms-' + id).textContent = r.ms + ' мс — ' + summary(id, r.data);
+      var o = $('out-' + id); o.style.display = ''; o.textContent = JSON.stringify(r.data, null, 1);
+    }
+    cb && cb(r);
+  });
+}
+
+/* ---- S3: feature detection ---- */
+function cssSupports(p, v) {
+  try { if (window.CSS && CSS.supports) return CSS.supports(p, v); } catch (e) {}
+  var el = document.createElement('div'); el.style.cssText = p + ':' + v; return el.style.length > 0;
+}
+function syntax(src) { try { new Function(src); return true; } catch (e) { return false; } }
+function measureGap() {
+  var c = $('v-gap').children; return c.length > 1 ? (c[1].offsetLeft - c[0].offsetLeft - c[0].offsetWidth) : -1;
+}
+function s3() {
+  var a = S.s3.auto, ls = false, sel = false;
+  try { localStorage.setItem('ps5dash-probe', '1'); ls = localStorage.getItem('ps5dash-probe') === '1'; localStorage.removeItem('ps5dash-probe'); } catch (e) {}
+  try { document.querySelector(':focus-visible'); sel = true; } catch (e) {}
+  var fi = document.createElement('input'); fi.setAttribute('type', 'file');
+  a.css_grid = cssSupports('display', 'grid');
+  a.css_vars = cssSupports('--x', '1') || !!(window.getComputedStyle && getComputedStyle($('v-var')).getPropertyValue('--probe-c'));
+  a.flex_gap_supports = cssSupports('gap', '10px');
+  a.flex_gap_measured_px = measureGap();
+  a.object_fit = cssSupports('object-fit', 'cover');
+  a.aspect_ratio = cssSupports('aspect-ratio', '1 / 1');
+  a.backdrop_filter = cssSupports('backdrop-filter', 'blur(2px)') || cssSupports('-webkit-backdrop-filter', 'blur(2px)');
+  a.focus_visible = sel;
+  a.has_selector = (function () { try { document.querySelector(':has(*)'); return true; } catch (e) { return false; } })();
+  a.event_source = typeof window.EventSource === 'function' || typeof window.EventSource === 'object';
+  a.fetch = typeof window.fetch === 'function';
+  a.promise = typeof window.Promise === 'function';
+  a.intl_plural_rules = !!(window.Intl && Intl.PluralRules);
+  a.intl_plural_ru_few = (function () { try { return new Intl.PluralRules('ru').select(3); } catch (e) { return null; } })();
+  a.input_file = fi.type === 'file' && !fi.disabled;
+  a.local_storage = ls;
+  a.url_search_params = typeof window.URLSearchParams === 'function';
+  a.blob_download_attr = 'download' in document.createElement('a');
+  a.request_animation_frame = typeof window.requestAnimationFrame === 'function';
+  a.element_closest = !!Element.prototype.closest;
+  a.gamepad_api = typeof navigator.getGamepads === 'function';
+  a.es2015_arrow_let_class = syntax('let a = () => 1; class B {}; const c = `x${a()}`;');
+  a.es2017_async = syntax('async function f() { await 1; }');
+  a.es2018_object_spread = syntax('var o = {...{a:1}};');
+  a.es2020_optional_chaining = syntax('var o = null; o?.a ?? 1;');
+  a.device_pixel_ratio = window.devicePixelRatio || 1;
+  a.screen = screen.width + 'x' + screen.height;
+  a.viewport = window.innerWidth + 'x' + window.innerHeight;
+  a.language = navigator.language || null;
+  a.languages = navigator.languages ? navigator.languages.join(',') : null;
+  var h = '';
+  for (var k in a) if (a.hasOwnProperty(k)) {
+    var v = a[k], cls = v === true ? 'PASS' : v === false ? 'FAIL' : 'SKIP';
+    h += '<tr><td>' + esc(k) + '</td><td>' + (typeof v === 'boolean' ? badge(v ? 'PASS' : 'FAIL') : '<span class="st ' + cls + '">' + esc(v) + '</span>') + '</td></tr>';
+  }
+  $('s3-auto').innerHTML = h;
+  save();
+}
+
+/* ---- S4: key codes ---- */
+var KEYS = ['↑ Вверх', '↓ Вниз', '← Влево', '→ Вправо', '✕ Крест', '○ Круг', '□ Квадрат', '△ Треугольник', 'Options', 'L1', 'R1', 'L2', 'R2'];
+var s4i = -1, s4timer = null;
+function keyRec(e) { return { key: e.key || null, code: e.code || null, keyCode: e.keyCode || 0, which: e.which || 0, type: e.type }; }
+function s4render() {
+  var h = '';
+  for (var i = 0; i < KEYS.length; i++) {
+    var t = S.s4.targets[KEYS[i]];
+    h += '<tr><td>' + esc(KEYS[i]) + '</td><td>' + (t ? (t.missed ? badge('SKIP') : esc('key=' + t.key + ' code=' + t.code + ' keyCode=' + t.keyCode)) : '—') + '</td></tr>';
+  }
+  $('s4-tab').innerHTML = h;
+}
+function s4next() {
+  if (s4timer) clearTimeout(s4timer);
+  s4i++;
+  if (s4i >= KEYS.length) { s4i = -1; $('s4-q').textContent = 'Готово'; s4render(); save(); return; }
+  $('s4-q').textContent = 'Нажмите: ' + KEYS[s4i];
+  s4timer = setTimeout(function () { S.s4.targets[KEYS[s4i]] = { missed: true }; s4render(); s4next(); }, 10000);
+}
+function onKey(e) {
+  var r = keyRec(e);
+  S.s4.log.push(r); if (S.s4.log.length > 60) S.s4.log.shift();
+  $('s4-log').textContent = S.s4.log.slice(-8).map(function (k) { return k.type + ' key=' + k.key + ' code=' + k.code + ' keyCode=' + k.keyCode; }).join('\n');
+  if (s4i >= 0 && e.type === 'keydown') {
+    e.preventDefault();
+    S.s4.targets[KEYS[s4i]] = r; s4render(); s4next();
+  }
+}
+document.addEventListener('keydown', onKey, true);
+document.addEventListener('keyup', function (e) { if (s4i >= 0) { S.s4.log.push(keyRec(e)); e.preventDefault(); } }, true);
+window.addEventListener('popstate', function () { S.s4.log.push({ type: 'popstate' }); if (s4i >= 0) { history.pushState({ p: 1 }, ''); } });
+function pollPads() {
+  if (!navigator.getGamepads) return;
+  var pads = navigator.getGamepads(), info = [];
+  for (var i = 0; i < pads.length; i++) if (pads[i]) {
+    var pressed = [];
+    for (var b = 0; b < pads[i].buttons.length; b++) if (pads[i].buttons[b].pressed) pressed.push(b);
+    info.push({ id: pads[i].id, mapping: pads[i].mapping, buttons: pads[i].buttons.length, pressed: pressed });
+    if (pressed.length && s4i >= 0) S.s4.log.push({ type: 'gamepad', pressed: pressed });
+  }
+  S.s4.gamepad = info;
+}
+setInterval(pollPads, 250);
+
+/* ---- S5: SSE ---- */
+var s5 = S.s5;
+function s5render() {
+  var up = s5.opened ? Math.round((Date.now() - s5.openedMs) / 1000) : 0;
+  $('s5').innerHTML = (s5.supported ? '' : badge('FAIL') + ' EventSource нет. ') +
+    'событий: <b>' + (s5.events || 0) + '</b>, последний id: ' + (s5.lastId || '—') + ', переподключений: ' + (s5.reconnects || 0) +
+    ', ошибок: ' + (s5.errors || 0) + ', работает: <b>' + Math.floor(up / 60) + ' мин ' + (up % 60) + ' с</b>' +
+    ', макс. пауза: ' + Math.round((s5.maxGapMs || 0) / 1000) + ' с' + (s5.restGapSeen ? ' (пауза >30 с — похоже на rest mode; событий после: ' + (s5.eventsAfterGap || 0) + ')' : '') +
+    (up >= 600 && s5.events > 200 ? ' ' + badge('PASS') + ' ≥10 мин' : '');
+  s5.uptimeSec = up;
+}
+function s5start() {
+  s5.supported = typeof window.EventSource !== 'undefined';
+  if (!s5.supported || s5.started) { s5render(); return; }
+  s5.started = true; s5.events = 0; s5.errors = 0; s5.reconnects = 0; s5.maxGapMs = 0;
+  var es = new EventSource('/probe/api/events');
+  es.onopen = function () { if (s5.opened) s5.reconnects++; else { s5.opened = new Date().toISOString(); s5.openedMs = Date.now(); } };
+  es.onerror = function () { s5.errors++; s5render(); };
+  es.addEventListener('tick', function (ev) {
+    var now = Date.now();
+    if (s5.lastMs) { var g = now - s5.lastMs; if (g > s5.maxGapMs) s5.maxGapMs = g; if (g > 30000) s5.restGapSeen = true; }
+    if (s5.restGapSeen) s5.eventsAfterGap = (s5.eventsAfterGap || 0) + 1;
+    s5.lastMs = now; s5.events++; s5.lastId = ev.lastEventId;
+    s5render();
+    if (s5.events % 15 === 0) save();
+  });
+  setInterval(s5render, 5000);
+}
+
+/* ---- S6 + top buttons ---- */
+document.addEventListener('click', function (e) {
+  var t = e.target;
+  if (t.getAttribute && t.getAttribute('data-sc')) run('S6', '&action=' + t.getAttribute('data-sc'));
+  if (t.getAttribute && t.getAttribute('data-run')) {
+    var id = t.getAttribute('data-run');
+    run(id, id === 'S8' ? '&pm_id=' + encodeURIComponent($('pm-id').value) : '');
+  }
+});
+$('run-all').onclick = function () {
+  s3(); s5start();
+  var queue = ['S1', 'S2a', 'S2b', 'S7', 'S8'];
+  (function next() {
+    var id = queue.shift();
+    if (!id) { run('S6', '&action=status'); return; }
+    run(id, id === 'S8' ? '&pm_id=' + encodeURIComponent($('pm-id').value) : '', next);
+  })();
+};
+$('s4-start').onclick = function () { S.s4.targets = {}; s4i = -1; history.pushState({ p: 1 }, ''); s4next(); };
+$('show').onclick = function () {
+  save();
+  setTimeout(function () {
+    xhr('GET', '/probe/report.json', null, function (st, d, txt) {
+      var v = $('report-view'); v.style.display = ''; v.textContent = d ? JSON.stringify(d, null, 1) : 'HTTP ' + st;
+    });
+  }, 1000);
+};
+$('dl').onclick = function () { save(); };
+$('reset').onclick = function () { xhr('POST', '/probe/api/reset', null, function () { location.reload(); }); };
+$('fw').onchange = $('notes').onchange = save;
+$('v-file').onchange = function () { var f = this.files && this.files[0]; S.s3.visual.file_picked = f ? { name: f.name, size: f.size, type: f.type } : null; $('v-file-res').textContent = f ? f.name + ' (' + f.size + ' Б)' : ''; save(); };
+$('v-fit').src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#2f6fd6"/><circle cx="50" cy="50" r="45" fill="#ffd24a"/></svg>');
+
+/* ---- init ---- */
+var html = document.documentElement;
+if (isPS5) html.className += ' ps5-console';
+var h = '';
+for (var i = 0; i < SRV.length; i++) h += srvRow(SRV[i][0], SRV[i][1]);
+$('srv').innerHTML = h;
+initQuestions(); s4render(); s5render();
+xhr('GET', '/api/v1/info', null, function (st, d) { if (d) $('ver').textContent = d.app + ' ' + d.version + ' · порт ' + d.port + (isPS5 ? ' · PS5' : ''); });
+window.onerror = function (msg, src, line) { (S.js_errors = S.js_errors || []).push(msg + ' @' + line); save(); };
+})();
+</script>
+</body></html>
