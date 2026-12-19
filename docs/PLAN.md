@@ -19,7 +19,7 @@ ps5-dash — payload (ELF) для PS5 с jailbreak: встроенный HTTP-с
 
 | Что | Откуда | Примечание |
 |---|---|---|
-| SDK ps5-payload-sdk v0.45 (закачка, кэш `.deps/`) | `~/ps5work/Transmission-PS5/scripts/deps.sh` (SDK_URL `ps5-payload-dev/sdk`) | v0.45 знает FW до 14.xx; версию держать одну на все проекты |
+| SDK ps5-payload-sdk v0.50 (закачка, кэш `.deps/`) | `~/ps5work/Transmission-PS5/scripts/deps.sh` (SDK_URL `ps5-payload-dev/sdk`) | v0.50 знает FW до 14.xx; версию держать одну на все проекты |
 | Сборка + проверка импортов | `Transmission-PS5/build.sh`, `scripts/build-elf.sh`, `scripts/check-imports.sh`, `allowed-imports.txt` | Обязательно: loader отвергает ELF с лишними импортами |
 | Встраивание файлов в ELF (asm incbin) | `Transmission-PS5/src/asm/` | Для статики (gzip) |
 | Список процессов (sysctl KERN_PROC) | `Transmission-PS5/src/manager/procinfo.c` | Основа «что запущено» |
@@ -44,7 +44,7 @@ ps5-dash — payload (ELF) для PS5 с jailbreak: встроенный HTTP-с
 
 **A) Ingest.** Shallow-clone (`--depth 1`) или `gh api` каталога + index.json; нормализация, дедуп по `source_repo`/titleid. Предфильтр по kind/category/description (ключевые слова server/web/ftp/http/remote/manager/klog/port) → «кандидаты с сетевым сервисом»; остальные (без сетевого сервиса) отбрасываются: ps5-dash показывает только сетевые сервисы, отдельного списка «только запуск» нет.
 
-**B) Скриптовый этап без LLM.** Для каждой записи: README, дерево файлов, topics (`gh api`), скачивание артефакта в `$TMPDIR/catalog-scan/<titleid>/` (вне репо, каждая запись в своём новом каталоге) с проверкой sha256; распаковка zip / ELF как есть (ffpfsc/pkg — только `strings`, без исполнения); grep исходников и `strings` бинарников: `bind|listen|htons\(|#define \w*PORT|:\d{4,5}|http://`, «port» в README; `sce_sys/param.json`. Результат — `evidence.jsonl`: `{titleid, version, port, proto?, file:line|binary-offset, snippet, rule, confidence}`. Правила уверенности: совпадение README+исходник = high; одно место = medium; только strings = low. Однозначные записи сразу превращаются в сигнатуры.
+**B) Скриптовый этап без LLM.** Для каждой записи: README, дерево файлов, topics (`gh api`), **исходники — основной путь**: `source_repo` на теге версии (shallow clone/tarball в `$TMPDIR/catalog-scan/<titleid>/`, вне репо, каждая запись в своём новом каталоге); артефакт НЕ качаем и бинарники НЕ сканируем, если исходники доступны. Фолбэк только при отсутствии/закрытости исходников (нет `source_repo`, репо приватный/удалён): скачать артефакт с проверкой sha256, распаковать zip / ELF как есть (ffpfsc/pkg — только `strings`, без исполнения), confidence не выше low/medium. Grep исходников (и при фолбэке `strings`): `bind|listen|htons\(|#define \w*PORT|:\d{4,5}|http://`, «port» в README; `sce_sys/param.json`. Результат — `evidence.jsonl`: `{titleid, version, port, proto?, file:line|binary-offset, snippet, rule, confidence}`. Правила уверенности: совпадение README+исходник = high; одно место = medium; только strings = low. Однозначные записи сразу превращаются в сигнатуры.
 
 **C) LLM-этап только для неоднозначных** (конфликт портов, только low, нет протокола/пути): шарды по 15–20 записей, дешёвые модели параллельно (`sessions_spawn` с collect и `outputSchema`, вход — только evidence-срез и выдержки README, не весь репо), затем один проход сведения/разрешения конфликтов. Выход — записи `signatures.json`: `id, name, ports, kind, probe {path, expect: title/header regex, status}, icon, confidence, evidence[], source, titleid, version, pm_id`.
 
@@ -172,7 +172,7 @@ ps5-dash — payload (ELF) для PS5 с jailbreak: встроенный HTTP-с
 
 | M | Объём | Автотесты/моки (агенты) | Размер |
 |---|---|---|---|
-| M0 каркас | структура, deps.sh (SDK v0.45), build.sh, check-imports, hello-ELF, CI build+tests+release, LICENSE GPL-3.0-or-later, README | CI-сборка, check-imports против allowed-imports.txt, артефакт ELF | S |
+| M0 каркас | структура, deps.sh (SDK v0.50), build.sh, check-imports, hello-ELF, CI build+tests+release, LICENSE GPL-3.0-or-later, README | CI-сборка, check-imports против allowed-imports.txt, артефакт ELF | S |
 | M1 сервер+статика | HTTP-сервер, incbin, `/api/v1/info`, lock-порт, порт 10000 + fallback, лог, страница feature-теста браузера | хостовая сборка сервера (POSIX), curl-тесты, 50 параллельных запросов, фаззинг парсера запросов, лимиты размера | M |
 | M2 плитки+статус | config.json (атомарно, миграции), CRUD API, health-checker, SSE/polling, UI сетки, D-pad, ru+en | unit C (config, миграции, health), мок-сервер Node для фронта, page-тесты (jsdom/Playwright на хосте), i18n-чекер | L |
 | M3a конвейер сигнатур | §2 M3a: `tools/catalog-scan/` (источники-адаптеры, A–E), `signatures.json`, `signatures-sources.md`, `signatures-review.md` | схема, фикстуры → матчер, юнит-тесты правил, мок-источник для CI без сети, проверка кэша | S–M |
