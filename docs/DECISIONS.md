@@ -16,7 +16,7 @@
 Не локальные каталоги, а каталоги приложений PS5. Первый пример: https://github.com/darkxex/ps5-homebrew-catalog (ProsperoStore, ~309 записей `apps/<TITLEID>.json`: source_repo, artifact_url, sha256, category, description; агрегат: https://prosperostore.net/api/v1/index.json). Источники подключаемые (другие сторы, payloads.json Payload Manager, локальные ~/ps5work как дополнение).
 
 Конвейер `tools/catalog-scan/` (запускает агент/CI, не консоль), этап M3a:
-- A. Ingest: каталог + index.json; фильтр по kind/category/description — нужны приложения с сетевым сервисом; остальные -> список «только запуск» (для кнопок Payload Manager).
+- A. Ingest: каталог + index.json; фильтр по kind/category/description — нужны приложения с сетевым сервисом; остальные (без сетевого сервиса) отбрасываем — отдельного списка не ведём (ps5-dash не Payload Manager).
 - B. Скрипты без LLM: README, дерево, topics (gh); скачать артефакт (проверка sha256, распаковка во временный каталог вне репо); grep исходников и `strings` бинарников на порты (bind/listen/htons/`:\d{4,5}`/`http://`/README «port»), sce_sys/param.json; вывод — evidence JSONL (app, порт, протокол, файл:строка, уверенность).
 - C. LLM только для неоднозначных: шарды по 15–20 записей, дешёвые модели параллельно (collect=true + outputSchema), затем сведение конфликтов -> `signatures.json` (id, name, ports, probe{path,expect}, icon, confidence, evidence, source, titleid, version).
 - D. Кэш/инкрементальность по titleid+version+sha256; rate-limit GitHub (токен github-pat/gh), ретраи; артефакты не коммитим.
