@@ -1,0 +1,1520 @@
+{
+ "_doc": "Manual/stage-C decisions keyed by titleid or pm_id; see docs/signatures-sources.md",
+ "overrides": {
+  "NAVI00001": {
+   "drop": true,
+   "note": "network client only (connects out), no listening UI"
+  },
+  "PPSA11019": {
+   "drop": true,
+   "note": "network client only (connects out), no listening UI"
+  },
+  "PPSA17641": {
+   "drop": true,
+   "note": "network client only (connects out), no listening UI"
+  },
+  "PPSA99515": {
+   "drop": true,
+   "note": "network client only (connects out), no listening UI"
+  },
+  "PPSA99141": {
+   "drop": true,
+   "note": "network client only (connects out), no listening UI"
+  },
+  "PPSA99505": {
+   "drop": true,
+   "note": "network client only (connects out), no listening UI"
+  },
+  "PPSA99101": {
+   "drop": true,
+   "note": "network client only (connects out), no listening UI"
+  },
+  "PPSA99483": {
+   "drop": true,
+   "note": "network client only (connects out), no listening UI"
+  },
+  "PPSA09111": {
+   "drop": true,
+   "note": "network client only (connects out), no listening UI"
+  },
+  "PPSA99039": {
+   "drop": true,
+   "note": "network client only (connects out), no listening UI"
+  },
+  "PPSA99040": {
+   "drop": true,
+   "note": "network client only (connects out), no listening UI"
+  },
+  "PPSA92064": {
+   "drop": true,
+   "note": "game/emulator netplay or streaming protocol, not a user-facing service"
+  },
+  "PPSA99643": {
+   "drop": true,
+   "note": "game/emulator netplay or streaming protocol, not a user-facing service"
+  },
+  "PPSA96505": {
+   "drop": true,
+   "note": "game/emulator netplay or streaming protocol, not a user-facing service"
+  },
+  "PPSA99247": {
+   "drop": true,
+   "note": "game/emulator netplay or streaming protocol, not a user-facing service"
+  },
+  "PPSA99016": {
+   "drop": true,
+   "note": "game/emulator netplay or streaming protocol, not a user-facing service"
+  },
+  "PPSA99186": {
+   "drop": true,
+   "note": "game/emulator netplay or streaming protocol, not a user-facing service"
+  },
+  "PPSA99008": {
+   "drop": true,
+   "note": "game/emulator netplay or streaming protocol, not a user-facing service"
+  },
+  "PPSA98515": {
+   "drop": true,
+   "note": "game/emulator netplay or streaming protocol, not a user-facing service"
+  },
+  "PPSA99002": {
+   "drop": true,
+   "note": "game/emulator netplay or streaming protocol, not a user-facing service"
+  },
+  "PPSA99764": {
+   "drop": true,
+   "note": "game/emulator netplay or streaming protocol, not a user-facing service"
+  },
+  "PPSA78572": {
+   "drop": true,
+   "note": "game/emulator netplay or streaming protocol, not a user-facing service"
+  },
+  "PPSA99724": {
+   "drop": true,
+   "note": "game/emulator netplay or streaming protocol, not a user-facing service"
+  },
+  "PPSA50011": {
+   "drop": true,
+   "note": "port belongs to a PC-side tool/dev script, not to the console app"
+  },
+  "PPSA83600": {
+   "drop": true,
+   "note": "port belongs to a PC-side tool/dev script, not to the console app"
+  },
+  "PPSA84840": {
+   "drop": true,
+   "note": "port belongs to a PC-side tool/dev script, not to the console app"
+  },
+  "PPSA90210": {
+   "drop": true,
+   "note": "port belongs to a PC-side tool/dev script, not to the console app"
+  },
+  "PPSA77022": {
+   "drop": true,
+   "note": "port belongs to a PC-side tool/dev script, not to the console app"
+  },
+  "PPSA99249": {
+   "drop": true,
+   "note": "port belongs to a PC-side tool/dev script, not to the console app"
+  },
+  "PPSA99251": {
+   "drop": true,
+   "note": "port belongs to a PC-side tool/dev script, not to the console app"
+  },
+  "PPSA99033": {
+   "drop": true,
+   "note": "port belongs to a PC-side tool/dev script, not to the console app"
+  },
+  "PPSA97358": {
+   "drop": true,
+   "note": "port belongs to a PC-side tool/dev script, not to the console app"
+  },
+  "PPSA99142": {
+   "drop": true,
+   "note": "port belongs to a PC-side tool/dev script, not to the console app"
+  },
+  "PPSA99350": {
+   "drop": true,
+   "note": "port belongs to a PC-side tool/dev script, not to the console app"
+  },
+  "PPSA66120": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "PPSA99064": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "PPSA99474": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "PPSA99030": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "PPSA26384": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "PPSA90001": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "PPSA99207": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "PPSA99480": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "PPSA99921": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "PPSA99922": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "PPSA99924": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "PPSA99925": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "PPSA99927": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "PPSA99541": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "PPSA99420": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "PPSA99810": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "PPSA99984": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "FAKE77031": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "ps5save": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "PPSA99099": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "PRWB00001": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "kstuff-lite": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "ps5debug-ng": {
+   "drop": true,
+   "note": "internal helper/IPC/lock/log port only, nothing to open"
+  },
+  "homescreenmanager": {
+   "drop": true,
+   "note": "duplicate of PPSA97979 (local checkout)"
+  },
+  "itsplk/ps5-payload-manager": {
+   "drop": true,
+   "note": "duplicate of pldmgr (local checkout)"
+  },
+  "PPSA87500": {
+   "ports": [
+    {
+     "port": 8750,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA85300": {
+   "ports": [
+    {
+     "port": 8080,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA11018": {
+   "ports": [
+    {
+     "port": 8125,
+     "proto": "tcp"
+    },
+    {
+     "port": 2125,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PLKR00001": {
+   "ports": [
+    {
+     "port": 8000,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "FAKE99260": {
+   "ports": [
+    {
+     "port": 2222,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "ssh",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA92878": {
+   "ports": [
+    {
+     "port": 2878,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA96024": {
+   "ports": [
+    {
+     "port": 2121,
+     "proto": "tcp"
+    },
+    {
+     "port": 2222,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "ftp",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA97630": {
+   "ports": [
+    {
+     "port": 8089,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99460": {
+   "ports": [
+    {
+     "port": 9962,
+     "proto": "tcp"
+    },
+    {
+     "port": 9963,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99287": {
+   "ports": [
+    {
+     "port": 8182,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA74126": {
+   "ports": [
+    {
+     "port": 9029,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/log",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA76700": {
+   "ports": [
+    {
+     "port": 8790,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA77305": {
+   "ports": [
+    {
+     "port": 6161,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA92000": {
+   "ports": [
+    {
+     "port": 8380,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA98260": {
+   "ports": [
+    {
+     "port": 8090,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA98520": {
+   "ports": [
+    {
+     "port": 8095,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99203": {
+   "ports": [
+    {
+     "port": 8844,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99248": {
+   "ports": [
+    {
+     "port": 3311,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99318": {
+   "ports": [
+    {
+     "port": 9118,
+     "proto": "tcp"
+    },
+    {
+     "port": 9117,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99510": {
+   "ports": [
+    {
+     "port": 6080,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99577": {
+   "ports": [
+    {
+     "port": 7870,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99581": {
+   "ports": [
+    {
+     "port": 8081,
+     "proto": "tcp"
+    },
+    {
+     "port": 8082,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99600": {
+   "ports": [
+    {
+     "port": 9055,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99666": {
+   "ports": [
+    {
+     "port": 9666,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99700": {
+   "ports": [
+    {
+     "port": 8383,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99728": {
+   "ports": [
+    {
+     "port": 9666,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99773": {
+   "ports": [
+    {
+     "port": 9078,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99923": {
+   "ports": [
+    {
+     "port": 9923,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99996": {
+   "ports": [
+    {
+     "port": 4173,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99997": {
+   "ports": [
+    {
+     "port": 4173,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99061": {
+   "ports": [
+    {
+     "port": 7864,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99288": {
+   "ports": [
+    {
+     "port": 8088,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99105": {
+   "ports": [
+    {
+     "port": 49322,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA91290": {
+   "ports": [
+    {
+     "port": 47329,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA69426": {
+   "ports": [
+    {
+     "port": 9150,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA98720": {
+   "ports": [
+    {
+     "port": 8080,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99360": {
+   "ports": [
+    {
+     "port": 8080,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99082": {
+   "ports": [
+    {
+     "port": 8711,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99477": {
+   "ports": [
+    {
+     "port": 2242,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99555": {
+   "ports": [
+    {
+     "port": 8081,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99850": {
+   "ports": [
+    {
+     "port": 8730,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "ps5-disk-space-analyzer": {
+   "ports": [
+    {
+     "port": 8833,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "ps4mount": {
+   "ports": [
+    {
+     "port": 8770,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "liveshell": {
+   "ports": [
+    {
+     "port": 9050,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "shadowmountplus": {
+   "ports": [
+    {
+     "port": 10101,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "ps5-app-dumper": {
+   "ports": [
+    {
+     "port": 8081,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "bfpilot": {
+   "ports": [
+    {
+     "port": 5905,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "elfldr": {
+   "ports": [
+    {
+     "port": 9021,
+     "proto": "tcp",
+     "quiet": true
+    },
+    {
+     "port": 9020,
+     "proto": "tcp",
+     "quiet": true
+    }
+   ],
+   "kind": "tcp",
+   "quiet": true,
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "shsrv": {
+   "ports": [
+    {
+     "port": 2323,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "telnet",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "klogsrv": {
+   "ports": [
+    {
+     "port": 3232,
+     "proto": "tcp",
+     "quiet": true
+    }
+   ],
+   "kind": "tcp",
+   "quiet": true,
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "nanodns": {
+   "ports": [
+    {
+     "port": 53,
+     "proto": "udp",
+     "quiet": true
+    }
+   ],
+   "kind": "udp",
+   "quiet": true,
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "webkit-autoloader-installer": {
+   "ports": [
+    {
+     "port": 18181,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "neoenabler": {
+   "ports": [
+    {
+     "port": 8765,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "prefbar": {
+   "ports": [
+    {
+     "port": 8998,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "ps5-exporter": {
+   "ports": [
+    {
+     "port": 9100,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/metrics",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "cheatrunner": {
+   "ports": [
+    {
+     "port": 9999,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "ps5-homeassistant": {
+   "ports": [
+    {
+     "port": 9160,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "garlic-savemgr": {
+   "ports": [
+    {
+     "port": 8082,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "ps5-web-file-manager": {
+   "ports": [
+    {
+     "port": 8888,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "ftpsrv": {
+   "ports": [
+    {
+     "port": 2121,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "ftp",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "ftpsrv-drakmor": {
+   "ports": [
+    {
+     "port": 2121,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "ftp",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "websrv": {
+   "ports": [
+    {
+     "port": 8080,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "transmission-ps5": {
+   "ports": [
+    {
+     "port": 9091,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/transmission/web/",
+   "confidence": "high",
+   "match": {
+    "http": {
+     "path": "/transmission/rpc",
+     "status": 409,
+     "headers": {
+      "X-Transmission-Session-Id": ".+"
+     },
+     "strong": true
+    }
+   },
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "FAKE99261": {
+   "ports": [
+    {
+     "port": 9180,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA06464": {
+   "ports": [
+    {
+     "port": 8080,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA27360": {
+   "ports": [
+    {
+     "port": 8000,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA47989": {
+   "ports": [
+    {
+     "port": 47990,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "Sunshine web UI is HTTPS"
+  },
+  "PPSA76677": {
+   "ports": [
+    {
+     "port": 8780,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA83601": {
+   "ports": [
+    {
+     "port": 8361,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA83602": {
+   "ports": [
+    {
+     "port": 8443,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "HTTPS"
+  },
+  "PPSA88127": {
+   "ports": [
+    {
+     "port": 8888,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99003": {
+   "ports": [
+    {
+     "port": 8888,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA91085": {
+   "ports": [
+    {
+     "port": 8085,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA97979": {
+   "ports": [
+    {
+     "port": 9797,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "high",
+   "pm_id": "homescreenmanager",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99004": {
+   "ports": [
+    {
+     "port": 11434,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99062": {
+   "ports": [
+    {
+     "port": 9062,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99169": {
+   "ports": [
+    {
+     "port": 6769,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99170": {
+   "ports": [
+    {
+     "port": 6767,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99177": {
+   "ports": [
+    {
+     "port": 34177,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99461": {
+   "ports": [
+    {
+     "port": 8090,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99520": {
+   "ports": [
+    {
+     "port": 8085,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99575": {
+   "ports": [
+    {
+     "port": 8081,
+     "proto": "tcp"
+    },
+    {
+     "port": 8090,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99576": {
+   "ports": [
+    {
+     "port": 7860,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99587": {
+   "ports": [
+    {
+     "port": 9030,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99594": {
+   "ports": [
+    {
+     "port": 5940,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99699": {
+   "ports": [
+    {
+     "port": 7860,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99770": {
+   "ports": [
+    {
+     "port": 8090,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99777": {
+   "ports": [
+    {
+     "port": 9123,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99950": {
+   "ports": [
+    {
+     "port": 52370,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99951": {
+   "ports": [
+    {
+     "port": 52372,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA99991": {
+   "ports": [
+    {
+     "port": 8765,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PSCL00001": {
+   "ports": [
+    {
+     "port": 9100,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "PPSA76526": {
+   "ports": [
+    {
+     "port": 8788,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "ps5-dump-forge": {
+   "ports": [
+    {
+     "port": 8095,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "orbit-play-ps5": {
+   "ports": [
+    {
+     "port": 34179,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "ps5-smbd": {
+   "ports": [
+    {
+     "port": 445,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "confidence": "low",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "pkg-manager": {
+   "ports": [
+    {
+     "port": 8844,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "medium",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "pldmgr": {
+   "ports": [
+    {
+     "port": 8084,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "path": "/",
+   "confidence": "high",
+   "match": {
+    "http": {
+     "path": "/api/v1/info",
+     "status": 200,
+     "strong": true
+    }
+   },
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "xyzroe/leonida-enhanced-edition": {
+   "ports": [
+    {
+     "port": 1986,
+     "proto": "tcp"
+    },
+    {
+     "port": 47991,
+     "proto": "tcp",
+     "quiet": true
+    }
+   ],
+   "kind": "http",
+   "confidence": "high",
+   "id": "leonida-ee",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "etahen": {
+   "ports": [
+    {
+     "port": 12800,
+     "proto": "tcp"
+    },
+    {
+     "port": 1337,
+     "proto": "tcp"
+    },
+    {
+     "port": 9090,
+     "proto": "tcp",
+     "quiet": true
+    },
+    {
+     "port": 9081,
+     "proto": "tcp",
+     "quiet": true
+    }
+   ],
+   "kind": "http",
+   "confidence": "high",
+   "note": "reviewed (stage C, Opus) from evidence"
+  },
+  "onionhen": {
+   "ports": [
+    {
+     "port": 12800,
+     "proto": "tcp"
+    },
+    {
+     "port": 1337,
+     "proto": "tcp"
+    },
+    {
+     "port": 9090,
+     "proto": "tcp",
+     "quiet": true
+    },
+    {
+     "port": 9081,
+     "proto": "tcp",
+     "quiet": true
+    }
+   ],
+   "kind": "http",
+   "confidence": "medium",
+   "note": "etaHEN fork, ports inherited"
+  }
+ },
+ "extra": []
+}
