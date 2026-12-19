@@ -1,0 +1,7 @@
+[
+ {"titleid":"MOCK00001","name":"Mock Web Panel","kind":"tool","category":"utilities","description":"Manage files from your phone via a web UI.","version":"1.0","source_repo":"https://github.com/mock/webapp","local":"webapp"},
+ {"titleid":"MOCK00002","name":"Mock FTPd","kind":"tool","category":"utilities","description":"FTP server for the console.","version":"2.0","source_repo":"https://github.com/mock/ftpd","local":"ftpd"},
+ {"titleid":"MOCK00003","name":"Mock Radio","kind":"app","category":"music","description":"Internet radio player streaming stations from a web server.","version":"0.1","source_repo":"https://github.com/mock/client","local":"client"},
+ {"titleid":"MOCK00004","name":"Mock Companion","kind":"app","category":"utilities","description":"Control it from a companion app.","version":"0.2","source_repo":"https://github.com/mock/ambig","local":"ambig"},
+ {"titleid":"MOCK00005","name":"Mock Game","kind":"game","category":"console-ports","description":"A platformer.","version":"1.0","source_repo":"https://github.com/mock/game"}
+]
