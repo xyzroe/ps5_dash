@@ -1,0 +1,12 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Blocking-with-deadline HTTP client for 127.0.0.1 services (Payload Manager API in S8, later health probes). */
+#ifndef PS5DASH_NETCLIENT_H
+#define PS5DASH_NETCLIENT_H
+#include <stddef.h>
+/* <method> http://127.0.0.1:<port><path> (no body); whole exchange bounded by timeout_ms.
+   Returns HTTP status (>0), or -1 connect failed/refused, -2 timeout, -3 malformed reply.
+   body (NUL-terminated, may be truncated to cap-1) receives the response body. */
+int net_http_req(const char *method, int port, const char *path, const char *extra_headers, int timeout_ms, char *body, size_t cap);
+/* splits a raw HTTP response; returns status or -3; *body points into raw */
+int net_http_split(const char *raw, size_t len, const char **body);
+#endif
