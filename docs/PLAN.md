@@ -33,13 +33,28 @@ ps5-dash — payload (ELF) для PS5 с jailbreak: встроенный HTTP-с
 | Docker-образ SDK | `leonida…/build/Dockerfile`, `ps5-payload-manager/Dockerfile.sdk` | Для воспроизводимой сборки в CI |
 | Мок-сервер фронта | `ps5-payload-manager/frontend/mock-server.js`, `serve.py` | Разработка UI без консоли |
 
-### M3a. Составление стартовой базы сигнатур (решение 2/6)
-Отдельный шаг перед сканером (можно параллельно M1–M2, только хост, консоль не нужна):
-1. Просканировать локальные каталоги: `~/ps5work/*` (Transmission-PS5, leonida-enhanced-edition, ps5-payload-manager, PS5HomeScreenManager, `elfs/`, `testelfs/`), `~/PS5HomeScreenManager`, все `payloads.json`/`icons.json` (каталог id, имена, URL релизов, иконки). Инструмент `tools/sig-harvest.mjs`: grep по исходникам (`htons(`, `#define .*PORT`, `listen`), `strings` по ELF, `<title>`/пути API из `web/`/`page/`.
-2. По URL из `payloads.json` и README пройти их GitHub-репозитории (`gh api repos/<r>/readme`, поиск по коду): порты, баннеры (FTP «220», telnet-приглашение), web-эндпоинты, `Server`-заголовки, `<title>`.
-3. Результат — `signatures.json` (схема §6) + `docs/signatures-sources.md` (откуда взят каждый факт, ссылка/файл:строка). Каждая сигнатура: порт(ы), kind http/tcp-banner/tcp, правила match, `pm_id`, имя процесса, иконка.
-4. Автотесты: валидация схемы, уникальность id, нет конфликтов порт+match, фикстуры ответов (сохранённые title/headers) прогоняются через матчер.
-5. Дальше база пополняется вручную (PR в `signatures.json`) и пользователем (`signatures.local.json`).
+### M3a. Конвейер стартовой базы сигнатур (решения 2/6 + уточнение владельца 2026-12-19)
+Отдельный этап, независимый от C-кода payload'а: свой `git worktree`, свой PR, запускается агентом/CI на хосте, не на консоли. Инструмент `tools/catalog-scan/` (Node, без зависимостей кроме `gh`).
+
+**Источники — подключаемые** (`tools/catalog-scan/sources/*.mjs`, общий интерфейс `list() → [{titleid, name, kind, category, description, version, source_repo, artifact_url, sha256, icon_url}]`):
+- store-каталоги: первый — `darkxex/ps5-homebrew-catalog` (ProsperoStore; 309 записей `apps/<TITLEID>.json`, проверено 2026-12-19) + агрегат `https://prosperostore.net/api/v1/index.json`;
+- `payloads.json` Payload Manager (официальный репозиторий/зеркало PM + `Transmission-PS5`, `PS5HomeScreenManager`) — даёт `pm_id` для кнопок;
+- локальные `~/ps5work/*`, `~/PS5HomeScreenManager`, `elfs/`, `testelfs/` — дополнительный источник (исходники уже на диске);
+- новые сторы добавляются одним адаптером.
+
+**A) Ingest.** Shallow-clone (`--depth 1`) или `gh api` каталога + index.json; нормализация, дедуп по `source_repo`/titleid. Предфильтр по kind/category/description (ключевые слова server/web/ftp/http/remote/manager/klog/port) → «кандидаты с сетевым сервисом»; остальные → `launch-only.json` (имя, `pm_id`/titleid, иконка) — нужен для кнопок Payload Manager без скана.
+
+**B) Скриптовый этап без LLM.** Для каждой записи: README, дерево файлов, topics (`gh api`), скачивание артефакта в `$TMPDIR/catalog-scan/<titleid>/` (вне репо, каждая запись в своём новом каталоге) с проверкой sha256; распаковка zip / ELF как есть (ffpfsc/pkg — только `strings`, без исполнения); grep исходников и `strings` бинарников: `bind|listen|htons\(|#define \w*PORT|:\d{4,5}|http://`, «port» в README; `sce_sys/param.json`. Результат — `evidence.jsonl`: `{titleid, version, port, proto?, file:line|binary-offset, snippet, rule, confidence}`. Правила уверенности: совпадение README+исходник = high; одно место = medium; только strings = low. Однозначные записи сразу превращаются в сигнатуры.
+
+**C) LLM-этап только для неоднозначных** (конфликт портов, только low, нет протокола/пути): шарды по 15–20 записей, дешёвые модели параллельно (`sessions_spawn` с collect и `outputSchema`, вход — только evidence-срез и выдержки README, не весь репо), затем один проход сведения/разрешения конфликтов. Выход — записи `signatures.json`: `id, name, ports, kind, probe {path, expect: title/header regex, status}, icon, confidence, evidence[], source, titleid, version, pm_id`.
+
+**D) Кэш и инкрементальность.** Ключ `titleid+version+sha256` (`.cache/catalog-scan/`, в `.gitignore`); повторный запуск обрабатывает только изменённое. GitHub: один токен (`github-pat`/`gh`), ≤1 запрос/с, учёт `X-RateLimit-Remaining`, ретраи с backoff на 403/429/5xx, ETag/`If-None-Match`. Коммитятся только `signatures.json`, `launch-only.json`, `docs/signatures-sources.md` (срез evidence для принятых сигнатур); артефакты и полный JSONL — нет (полный — CI-артефакт).
+
+**E) Ручная валидация.** `docs/signatures-review.md` — список low/medium-confidence (порт, как проверить, ожидаемый ответ) для владельца на PS5 12.60; после проверки — флаг `verified: true`.
+
+Автотесты: схема, уникальность id, нет конфликтов порт+match у high, фикстуры ответов → матчер, юнит-тесты регэкспов на сохранённых README/strings.
+
+Оценка: ~309 записей, ожидаемо 40–70 с сетевым сервисом. A+B: ~1500–2500 вызовов GitHub API (в лимите 5000/ч одного токена), загрузка артефактов ~2–5 ГБ транзитом, ~30–60 мин первый прогон, повторный — минуты. C: ~15–30 неоднозначных записей → 2–3 шарда × ~30–60 тыс. токенов дешёвой модели + сведение ~30 тыс. токенов Sonnet; итого ≲300 тыс. токенов. Разработка инструмента: 1–2 дня агента (S–M).
 
 Уже подтверждено (исходники/README, 2026-12-19):
 
@@ -160,7 +175,7 @@ ps5-dash — payload (ELF) для PS5 с jailbreak: встроенный HTTP-с
 | M0 каркас | структура, deps.sh (SDK v0.45), build.sh, check-imports, hello-ELF, CI build+tests+release, LICENSE GPL-3.0-or-later, README | CI-сборка, check-imports против allowed-imports.txt, артефакт ELF | S |
 | M1 сервер+статика | HTTP-сервер, incbin, `/api/v1/info`, lock-порт, порт 10000 + fallback, лог, страница feature-теста браузера | хостовая сборка сервера (POSIX), curl-тесты, 50 параллельных запросов, фаззинг парсера запросов, лимиты размера | M |
 | M2 плитки+статус | config.json (атомарно, миграции), CRUD API, health-checker, SSE/polling, UI сетки, D-pad, ru+en | unit C (config, миграции, health), мок-сервер Node для фронта, page-тесты (jsdom/Playwright на хосте), i18n-чекер | L |
-| M3a база сигнатур | §2 M3a: `tools/sig-harvest.mjs`, `signatures.json`, `signatures-sources.md` | валидация схемы, фикстуры ответов → матчер | S–M |
+| M3a конвейер сигнатур | §2 M3a: `tools/catalog-scan/` (источники-адаптеры, A–E), `signatures.json`, `launch-only.json`, `signatures-sources.md`, `signatures-review.md` | схема, фикстуры → матчер, юнит-тесты правил, мок-источник для CI без сети, проверка кэша | S–M |
 | M3 скан+идентификация | быстрый/полный скан, probe, «тихие» порты, UI «найдено», спайк pcblist/filedesc | хостовые фейковые сервисы на localhost (HTTP/FTP/telnet/«elfldr», который падает тест, если получил данные), тест таймаутов | M–L |
 | M4 кастомизация | темы/акцент/фон (встроенные+паттерны+загрузка)/размеры/группы/порядок/иконки/язык/интервал, экспорт/импорт | page-тесты настроек, тест загрузки файлов (размер/тип), CREDITS-чекер ассетов, визуальные снимки 1080p/телефон на хосте | M |
 | M5 интеграции/релиз | кнопки PM (§3e), ярлык на главном экране, процессы, запись в payloads.json/icons.json, docs, CHANGELOG | мок PM API (все ответы/ошибки/медленный update), unit сборки param.json, проверка импортов (shortcut-функции только через dlsym) | M |
@@ -169,7 +184,7 @@ ps5-dash — payload (ELF) для PS5 с jailbreak: встроенный HTTP-с
 - **M0:** ELF загружается через elfldr 9021 и через PM; появляется уведомление/строка в `/data/ps5-dash/log.txt`; повторная загрузка — сообщение «уже запущен».
 - **M1:** `http://127.0.0.1:10000` открывается в браузере PS5 и `http://<IP>:10000` с телефона; feature-отчёт отправлен в `docs/browser-12.60.json` (кнопкой «Отправить» на странице); при занятом 10000 — переход на 10001 с уведомлением.
 - **M2:** добавить/изменить/удалить плитку с PS5 (D-pad) и с телефона; после перезапуска консоли плитки на месте; остановить/запустить Transmission — точка меняется ≤ интервал+1 с; переключение ru/en.
-- **M3a:** просмотреть `signatures.json` — все реально используемые payload'ы есть, лишних нет (замечания в PR).
+- **M3a:** пройти `docs/signatures-review.md` на PS5 12.60 (запустить payload, открыть порт/путь, отметить); проверить, что используемые payload'ы есть в `signatures.json` или `launch-only.json`.
 - **M3:** запустить 4–5 payload'ов (PM, Transmission, HSM, websrv, ftpsrv/etaHEN) → быстрый скан находит и правильно называет; полный скан не роняет консоль и сервисы; elfldr после скана работает (загрузка ELF проходит).
 - **M4:** каждая настройка применяется без перезагрузки; встроенный фон, паттерн и свой загруженный фон на ТВ 1080p/4K и телефоне; экспорт → сброс → импорт возвращает всё.
 - **M5:** у плитки с PM: версия видна, «Обновить» обновляет, «Запустить» запускает offline-payload; при выключенном API PM — понятная подсказка; ярлык создаётся, появляется на главном экране, открывает дашборд, удаляется кнопкой; установка ps5-dash «с нуля» из каталога PM.
@@ -182,7 +197,7 @@ ps5-dash — payload (ELF) для PS5 с jailbreak: встроенный HTTP-с
 
 Решено (владелец, 2026-12-19, `docs/DECISIONS.md`):
 1. Порт по умолчанию — 10000.
-2. Скан по списку известных портов; список составляется в M3a и пополняется вручную; полный скан 1–65535 только по отдельной команде.
+2. Скан по списку известных портов; список строит конвейер M3a по store-каталогам (ProsperoStore и др.), payloads.json PM и локальным проектам, дальше пополняется вручную; полный скан 1–65535 только по отдельной команде.
 3. Сканируем только саму консоль.
 4. Payload Manager — плитки с кнопками (запустить/обновить) через PM API (§3e).
 5. Ярлык/иконка на главном экране — в v1, временная иконка.
@@ -194,6 +209,7 @@ ps5-dash — payload (ELF) для PS5 с jailbreak: встроенный HTTP-с
 11. Фон — загрузка своей картинки + встроенные картинки/паттерны.
 
 Новые вопросы:
+0. Кроме ProsperoStore — какие ещё сторы/каталоги подключить в M3a?
 1. ID тайтла для ярлыка (предлагаю `PSDH10000`-подобный, не пересекающийся с HSM/Leonida) — устраивает, или есть своя схема ID?
 2. Встроенные фото-фоны: Unsplash/Pexels (без атрибуции, но не CC0) допустимы, или только CC0/свои?
 3. Кнопка «Запустить» у уже online-плитки: скрывать совсем или показывать с подтверждением (PM запустит вторую копию)?
