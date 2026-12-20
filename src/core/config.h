@@ -6,7 +6,8 @@
 #include "json.h"
 #include "jsonp.h"
 
-#define CFG_SCHEMA      1
+#define CFG_SCHEMA      2
+#define CFG_DEFAULT_PATTERN "dots"   /* replaces a removed built-in photo (schema 1 kind "builtin") */
 #define CFG_MAX_TILES   64
 #define CFG_MAX_GROUPS  16
 #define CFG_MAX_PORTS   32
@@ -36,6 +37,8 @@ typedef struct {
     char bg_kind[8], bg_value[128], bg_fit[8];
     double bg_dim;
     int bg_blur;            /* px, 0..20 (M4) */
+    int bg_scale;           /* pattern scale in %, 50..300, step 10 (schema 2) */
+    char header_color[8];   /* "auto" or #rrggbb: text colour of the header (schema 2) */
     int tile_alpha;         /* tile background opacity in %, 40..100 (M4) */
     int health_interval_s, scan_interval_s, show_offline, show_unknown;
     int extra_ports[CFG_MAX_PORTS], nextra, exclude_ports[CFG_MAX_PORTS], nexclude;
