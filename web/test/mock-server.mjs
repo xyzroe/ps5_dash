@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Node mock of the ps5-dash REST/SSE API (docs/API.md) for UI development without a console and for tests.
+//   node web/test/mock-server.mjs [--port 3000] [--scenario normal|flaky|empty]   serves web/dist + /api/v1
+// Scenarios: normal (3 tiles, one goes offline/online every 10 s), flaky (SSE refused: UI must fall back to
+// polling), empty (no tiles). Mutations require X-PS5Dash-Request: 1 or same Origin, like the real server.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const here = path.dirname(new URL(import.meta.url).pathname);
+
+export function makeState(scenario = 'normal') {
+  const tile = (id, name, port, state) => ({
+    id, name, icon: null, url: `http://{host}:${port}/`, state, rttMs: state === 'online' ? 3 : null, lastStatus: null, version: null,
+    source: 'manual', signatureId: null, check: { type: 'http', port, path: '/', expect: [] }, pinned: true, hidden: false,
+    order: 0, groupId: null, actions: { open: true, launch: false, update: false, edit: true },
+  });
+  const tiles = scenario === 'empty' ? [] : [
+    tile('man:u1', { en: 'Payload Manager', ru: 'Payload Manager' }, 8084, 'online'),
+    tile('man:u2', { en: 'Transmission' }, 9091, 'online'),
+    tile('man:u3', { en: 'FTP server', ru: 'FTP-сервер' }, 2121, 'offline'),
+  ];
+  tiles.forEach((t, i) => { t.order = i; });
+  return {
+    etag: 'W/"s1-c1"', config_rev: 1,
+    server: { app: 'ps5-dash', version: 'mock', platform: 'host', port: 10000, base_port: 10000, fallback_port: false, took_over: false, uptime: 1, dev_mode: false, config_readonly: false, signatures: 73 },
+    settings: { port: 10000, lang: 'auto', theme: 'dark', accent: '#4f8cff', tile_size: 'm', background: { kind: 'color', value: '', fit: 'cover', dim: 0.4 }, health_interval_s: 5, scan_interval_s: 60, show_offline: true, show_unknown: false, scan: { extra_ports: [], exclude_ports: [] } },
+    groups: [], tiles, scan: { available: false, status: 'idle' }, pldmgr: { available: false }, notices: [],
+  };
+}
+
+export function startMock({ port = 0, scenario = 'normal', dist = path.join(here, '..', 'dist') } = {}) {
+  const st = makeState(scenario);
+  let srev = 1, next = st.tiles.length + 1;
+  const streams = new Set();
+  const bump = () => { srev++; st.etag = `W/"s${srev}-c${st.config_rev}"`; };
+  const send = (ev, data) => { for (const r of streams) r.write(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`); };
+  const json = (res, code, obj, extra = {}) => { res.writeHead(code, { 'Content-Type': 'application/json', ...extra }); res.end(JSON.stringify(obj)); };
+  const err = (res, code, c, detail) => json(res, code, { error: { code: c, detail } });
+  const commit = () => { st.config_rev++; bump(); send('config', { config_rev: st.config_rev }); };
+  const timer = scenario === 'normal' ? setInterval(() => {
+    const t = st.tiles.find((x) => x.id === 'man:u2');
+    if (!t) return;
+    t.state = t.state === 'online' ? 'offline' : 'online'; t.rttMs = t.state === 'online' ? 4 : null;
+    bump(); send('state', { etag: st.etag, tiles: [t] });
+  }, 10000) : null;
+
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    const p = url.pathname;
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      if (!p.startsWith('/api/')) {
+        const f = path.join(dist, p === '/' ? 'index.html' : p.replace(/\.\./g, ''));
+        if (!fs.existsSync(f) || !fs.statSync(f).isFile()) { res.writeHead(404); res.end('not found'); return; }
+        const ct = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css' }[path.extname(f)] || 'application/octet-stream';
+        res.writeHead(200, { 'Content-Type': ct }); res.end(fs.readFileSync(f)); return;
+      }
+      if (req.method !== 'GET' && req.headers['x-ps5dash-request'] !== '1' && req.headers.origin !== `http://${req.headers.host}`) return err(res, 403, 'forbidden');
+      let b = null;
+      if (body) { try { b = JSON.parse(body); } catch { return err(res, 400, 'invalid_json', 'parse error'); } }
+      const m = p.match(/^\/api\/v1\/tiles\/([^/]+)(\/\w+)?$/);
+      if (p === '/api/v1/state' && req.method === 'GET') {
+        if (req.headers['if-none-match'] === st.etag) { res.writeHead(304, { ETag: st.etag }); res.end(); return; }
+        return json(res, 200, st, { ETag: st.etag });
+      }
+      if (p === '/api/v1/events') {
+        if (scenario === 'flaky') return err(res, 503, 'sse_busy');
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+        res.write(`retry: 3000\n\nevent: hello\ndata: ${JSON.stringify({ etag: st.etag })}\n\n`);
+        streams.add(res); req.on('close', () => streams.delete(res)); return;
+      }
+      if (p === '/api/v1/info') return json(res, 200, st.server);
+      if (p === '/api/v1/settings' && req.method === 'PUT') {
+        const s = b && b.settings ? b.settings : b || {};
+        if (s.theme && !['dark', 'light', 'auto'].includes(s.theme)) return err(res, 422, 'invalid', 'theme: dark|light|auto');
+        Object.assign(st.settings, s); commit(); return json(res, 200, { rev: st.config_rev, settings: st.settings });
+      }
+      if (p === '/api/v1/tiles' && req.method === 'POST') {
+        if (!b || !b.url || !b.name) return err(res, 422, 'invalid', !b || !b.name ? 'name: required' : 'url: required');
+        const t = { ...makeState().tiles[0], id: `man:u${next++}`, name: typeof b.name === 'string' ? { en: b.name } : b.name, url: b.url, state: 'checking', rttMs: null, order: st.tiles.length };
+        st.tiles.push(t); commit(); return json(res, 201, { rev: st.config_rev, tile: t });
+      }
+      if (m && req.method === 'PATCH') {
+        const t = st.tiles.find((x) => x.id === decodeURIComponent(m[1]));
+        if (!t) return err(res, 404, 'no_such_tile', m[1]);
+        if (b.name) t.name = b.name; if (b.url) t.url = b.url; if (b.check) Object.assign(t.check, b.check);
+        commit(); return json(res, 200, { rev: st.config_rev, tile: t });
+      }
+      if (m && req.method === 'DELETE') {
+        const i = st.tiles.findIndex((x) => x.id === decodeURIComponent(m[1]));
+        if (i < 0) return err(res, 404, 'no_such_tile', m[1]);
+        st.tiles.splice(i, 1); commit(); return json(res, 200, { ok: true, rev: st.config_rev });
+      }
+      if (m && req.method === 'POST') return err(res, 501, 'not_implemented', 'M4');
+      err(res, 404, 'not_found');
+    });
+  });
+  return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve({
+    port: server.address().port, state: st, streams,
+    close: () => { if (timer) clearInterval(timer); for (const r of streams) r.end(); server.closeAllConnections(); server.close(); },
+  })));
+}
+
+if (process.argv[1] && process.argv[1].endsWith('mock-server.mjs')) {
+  const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
+  startMock({ port: +arg('--port', 3000), scenario: arg('--scenario', 'normal') }).then((m) => console.log(`mock ps5-dash on http://127.0.0.1:${m.port}/`));
+}

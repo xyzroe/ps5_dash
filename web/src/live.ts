@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Live updates: EventSource (/api/v1/events) when available; after repeated failures or without EventSource,
+// polling GET state every 5 s with If-None-Match. The mode is shown in the header (live / polling / offline).
+import { api } from './api';
+import { State, StatePatch } from './types';
+
+export type LiveMode = 'live' | 'polling' | 'offline';
+export interface LiveHooks {
+  full(s: State): void;          // replace the whole state
+  patch(p: StatePatch): void;    // tile patches
+  mode(m: LiveMode): void;
+  etag(): string;
+}
+
+const POLL_MS = 5000;
+
+export function startLive(h: LiveHooks, opts?: { noSSE?: boolean }): { stop(): void; refresh(): void } {
+  let es: EventSource | null = null, timer: any = null, fails = 0, stopped = false, polling = false;
+  function refresh() {
+    api.state(h.etag()).then(function (r) {
+      if (r.status === 200 && r.data) h.full(r.data);
+      if (polling) h.mode('polling');
+    }, function () { h.mode('offline'); });
+  }
+  function poll() {
+    polling = true;
+    if (timer) clearInterval(timer);
+    h.mode('polling');
+    timer = setInterval(refresh, POLL_MS);
+  }
+  function connect() {
+    if (stopped) return;
+    const ES = (typeof window !== 'undefined' && (window as any).EventSource) as typeof EventSource | undefined;
+    if (!ES || (opts && opts.noSSE)) { poll(); return; }
+    es = new ES('/api/v1/events');
+    es.addEventListener('hello', function (e: any) {
+      fails = 0; h.mode('live');
+      let d: any = {}; try { d = JSON.parse(e.data); } catch (x) { /* ignore */ }
+      if (d.etag !== h.etag()) refresh();
+    });
+    es.addEventListener('state', function (e: any) { try { h.patch(JSON.parse(e.data)); } catch (x) { refresh(); } });
+    es.addEventListener('config', function () { refresh(); });
+    es.addEventListener('resync', function () { refresh(); });
+    es.onerror = function () {
+      fails++;
+      h.mode('offline');
+      if (fails >= 3 && es) { es.close(); es = null; poll(); }   // SSE broken on this browser/network: poll instead
+    };
+  }
+  connect();
+  return {
+    stop: function () { stopped = true; if (es) es.close(); if (timer) clearInterval(timer); },
+    refresh: refresh,
+  };
+}

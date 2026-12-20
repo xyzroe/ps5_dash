@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { loadUnits } from './helpers.mjs';
+import { makeState } from './mock-server.mjs';
+
+const U = await loadUnits();
+const R = (left, top, width = 100, height = 60) => ({ left, top, width, height });
+
+test('spatial nav: grid neighbours', () => {
+  // 3x2 grid, focus on the middle of the first row
+  const from = R(120, 0);
+  const cands = [R(0, 0), R(240, 0), R(0, 80), R(120, 80), R(240, 80)];
+  assert.equal(U.pickNext(from, cands, 'left'), 0);
+  assert.equal(U.pickNext(from, cands, 'right'), 1);
+  assert.equal(U.pickNext(from, cands, 'down'), 3);
+  assert.equal(U.pickNext(from, cands, 'up'), -1);
+});
+
+test('spatial nav: prefers the same row over a closer diagonal', () => {
+  const from = R(0, 100);
+  const cands = [R(130, 30, 100, 40), R(400, 100)];   // diagonal close, same row far
+  assert.equal(U.pickNext(from, cands, 'right'), 1);
+});
+
+test('spatial nav: header to grid goes to the nearest column', () => {
+  const from = R(900, 0, 80, 40);
+  const cands = [R(0, 100, 190, 110), R(200, 100, 190, 110), R(800, 100, 190, 110)];
+  assert.equal(U.pickNext(from, cands, 'down'), 2);
+});
+
+test('reducer: patch replaces tiles by id and keeps the rest', () => {
+  const s = makeState();
+  const t2 = { ...s.tiles[1], state: 'offline' };
+  const n = U.applyPatch(s, { etag: 'W/"s9-c1"', tiles: [t2] });
+  assert.equal(n.tiles[1].state, 'offline');
+  assert.equal(n.tiles[0], s.tiles[0]);
+  assert.equal(n.etag, 'W/"s9-c1"');
+  assert.equal(s.tiles[1].state, 'online', 'input state not mutated');
+});
+
+test('visibleTiles: hidden never, offline only with show_offline, sorted by order', () => {
+  const s = makeState();
+  s.tiles[0].order = 5; s.tiles[1].hidden = true;
+  assert.deepEqual(U.visibleTiles(s).map((t) => t.id), ['man:u3', 'man:u1']);
+  s.settings.show_offline = false;
+  assert.deepEqual(U.visibleTiles(s).map((t) => t.id), ['man:u1']);
+  assert.deepEqual(U.countByState(s.tiles), { online: 2, offline: 1 });
+});
+
+test('{host} substitution', () => {
+  assert.equal(U.resolveUrl('http://{host}:8080/{host}', '10.0.0.5'), 'http://10.0.0.5:8080/10.0.0.5');
+});
+
+test('i18n: plural rules and fallbacks', () => {
+  assert.deepEqual([1, 2, 5, 11, 21, 22, 25, 111].map((n) => U.pluralForm('ru', n)), ['one', 'few', 'many', 'many', 'one', 'few', 'many', 'many']);
+  U.setLang('ru');
+  assert.equal(U.t('summary.online', { n: 3 }), '3 работают');
+  assert.equal(U.t('summary.online', { n: 1 }), '1 работает');
+  assert.equal(U.t('no.such.key'), 'no.such.key');
+  assert.equal(U.pickName({ en: 'A', ru: 'Б' }, 'x'), 'Б');
+  assert.equal(U.pickName({ de: 'C' }, 'x'), 'C');
+  U.setLang('en');
+  assert.equal(U.t('summary.online', { n: 2 }), '2 online');
+  assert.equal(U.t('state.online_rtt', { ms: 7 }), 'Online · 7 ms');
+  assert.equal(U.resolveLang('auto', 'ru-RU'), 'ru');
+  assert.equal(U.resolveLang('auto', 'de-DE'), 'en');
+  assert.equal(U.resolveLang('ru', 'en-US'), 'ru');
+});
