@@ -109,7 +109,7 @@ test('console picker: disks -> folder -> preview -> import sets the background; 
   await until(() => d.querySelector('.modal .picker-row[data-path="/mnt/usb0/Pics"]'));
   assert.equal(d.querySelector('.modal .picker-row[data-kind="up"]').getAttribute('data-path'), '', 'up from a root = disk list');
   d.querySelector('.modal .picker-row[data-path="/mnt/usb0/Pics"]').click();
-  await until(() => d.querySelector('.modal .picker-row[data-kind="pic"]'));
+  await until(() => d.querySelector('.modal .picker-row[data-kind="file"]'));
   const huge = d.querySelector('.picker-row[data-path="/mnt/usb0/Pics/huge.png"]');
   assert.equal(huge.getAttribute('aria-disabled'), 'true');
   huge.click();
@@ -139,4 +139,53 @@ test('russian labels for the new controls', async () => {
   assert.match(d.getElementById('card-head').textContent, /Текст шапки/);
   assert.match(d.getElementById('card-bg').textContent, /Масштаб узора/);
   mock.close();
+});
+
+test('settings export / import through the console disks; reset with confirmation; console shows only the disk picker', async () => {
+  for (const [ua, native] of [[undefined, false], ['Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/120', true]]) {
+    const mock = await startMock();
+    const w = await open(mock, ua); const d = w.document;
+    w.location.hash = '#/settings';
+    await until(() => d.getElementById('set-export-fs'));
+    assert.equal(!!d.getElementById('set-export'), native, 'browser download only off the console');
+    assert.equal(!!d.querySelector('#set-import-fs + * input[type=file], .set-row input[type=file][accept*=json]'), native, 'native import only off the console');
+    if (!native) {
+      // export: folder + name
+      d.getElementById('set-export-fs').click();
+      await until(() => d.querySelector('.modal .picker-row[data-path="/mnt/usb0"]'));
+      assert.ok(d.getElementById('picker-save').hasAttribute('disabled'), 'no saving into the disk list');
+      d.querySelector('.modal .picker-row[data-path="/mnt/usb0"]').click();
+      await until(() => d.querySelector('.modal .picker-row[data-path="/mnt/usb0/dash.json"]'));
+      d.querySelector('.modal .picker-row[data-path="/mnt/usb0/dash.json"]').click();
+      assert.equal(d.getElementById('picker-name').value, 'dash.json', 'existing file fills the name');
+      d.getElementById('picker-name').value = '../x.json';
+      d.getElementById('picker-save').click();
+      await until(() => /Name:/.test((d.getElementById('toast') || {}).textContent || ''));
+      d.getElementById('picker-name').value = 'my-dash.json';
+      d.getElementById('picker-save').click();
+      await until(() => mock.state.log.some((x) => x.m === 'POST export/fs' && x.b.dir === '/mnt/usb0' && x.b.name === 'my-dash.json'));
+      await until(() => !d.querySelector('.modal'));
+      // import: a .json from a disk
+      d.getElementById('set-import-fs').click();
+      await until(() => d.querySelector('.modal .picker-row[data-path="/mnt/usb0"]'));
+      d.querySelector('.modal .picker-row[data-path="/mnt/usb0"]').click();
+      await until(() => d.querySelector('.modal .picker-row[data-path="/mnt/usb0/dash.json"]'));
+      d.querySelector('.modal .picker-row[data-path="/mnt/usb0/dash.json"]').click();
+      await until(() => mock.state.log.some((x) => x.m === 'POST import/fs' && x.b.path === '/mnt/usb0/dash.json'));
+      await until(() => !d.querySelector('.modal'));
+      // reset: asks first
+      mock.state.settings.theme = 'light';
+      d.getElementById('set-reset').click();
+      await until(() => d.querySelector('.modal'));
+      assert.equal(mock.state.log.some((x) => x.m === 'POST settings/reset'), false);
+      btnText(d, 'Reset settings', d.querySelector('.modal')).click();
+      await until(() => mock.state.log.some((x) => x.m === 'POST settings/reset'));
+      assert.equal(mock.state.settings.theme, 'dark');
+      // footer with version, author, licence, repository link
+      const f = d.querySelector('footer.foot');
+      assert.match(f.textContent, /ps5-dash mock/); assert.match(f.textContent, /xyzroe/); assert.match(f.textContent, /GPL-3\.0-or-later/);
+      assert.equal(f.querySelector('a.foot-link').getAttribute('href'), 'https://github.com/xyzroe/ps5-dash');
+    }
+    mock.close();
+  }
 });

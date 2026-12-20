@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Spatial navigation for the D-pad / gamepad / keyboard (docs/PLAN.md §5.3): Arrow* moves focus to the nearest
 // focusable element in that direction (projection distance + lateral deviation), Enter = activate, Escape = back,
-// F2 / "m" = tile menu, F3 = settings, F5/F6 (L1/R1) = previous/next group; key map in keys.ts (probe S4, 12.60).
+// F2 / "m" = tile menu, F5/F6 (L1/R1) = previous/next group; key map in keys.ts (probe S4, 12.60).
 // Cross sends no key on the PS5, only a native click: move mode takes that click as "ok". Elements take part with the attribute data-nav;
 // an open dialog ([data-nav-scope]) traps the focus. Gamepad API is polled only if present (feature-detect).
 import { isDir, keyAction } from './keys';
@@ -77,8 +77,6 @@ export interface NavHandlers {
   back(): boolean; menu(el: HTMLElement): void;
   /** modes that take the D-pad over (tile move mode): return true if consumed */
   intercept?(k: Dir | 'ok' | 'back'): boolean;
-  /** Options (F3): toggle the settings; false = not handled, the browser keeps the key (its own menu) */
-  settings?(): boolean;
 }
 
 function isTextInput(el: Element | null): boolean {
@@ -112,7 +110,6 @@ export function jumpGroup(step: number): boolean {
 let inputMode: 'pad' | 'pointer' = 'pointer';
 let lastPt: { x: number; y: number } | null = null;
 const POINTER_THRESHOLD = 6;
-export function getInputMode(): 'pad' | 'pointer' { return inputMode; }
 export function setInputMode(m: 'pad' | 'pointer'): void { inputMode = m; lastPt = null; }
 
 /** the click target is inside (or a label of) the focused element: the click is "ours" anyway */
@@ -150,7 +147,6 @@ export function installNav(handlers: NavHandlers): void {
     if ((act === 'menu' || (e.key === 'm' && !text)) && active && (active as HTMLElement).hasAttribute('data-tile')) {
       e.preventDefault(); handlers.menu(active as HTMLElement); return;
     }
-    if (act === 'settings' && handlers.settings) { if (handlers.settings()) e.preventDefault(); return; }
     if ((act === 'prev' || act === 'next') && !text) { if (jumpGroup(act === 'next' ? 1 : -1)) e.preventDefault(); }
   });
   document.addEventListener('mousemove', function (e: MouseEvent) {

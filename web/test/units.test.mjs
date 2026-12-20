@@ -139,11 +139,25 @@ test('header colour: WCAG contrast picks readable text on light and dark backgro
   assert.equal(U.effectiveBg(s({ kind: 'upload', value: 'b1.jpg', dim: 0.4 }), 'dark'), null, 'own picture: unknown until sampled');
 });
 
-test('console picker rows: roots, up, folders, pictures, size limit', () => {
+test('export file names: what the server accepts', () => {
+  for (const ok of ['ps5-dash-config.json', 'a.json', 'x_1.backup.json']) assert.equal(U.exportNameOk(ok), true, ok);
+  for (const bad of ['', '.json', '.hidden.json', '../a.json', 'a/b.json', 'a.txt', 'a b.json', 'a..json']) assert.equal(U.exportNameOk(bad), false, bad);
+});
+
+test('tile url parts: port + path only, scheme/host kept', () => {
+  assert.deepEqual(U.splitUrl('http://{host}:8080/x/y'), { scheme: 'http', host: '{host}', port: 8080, path: '/x/y' });
+  assert.deepEqual(U.splitUrl('ftp://{host}:2121/'), { scheme: 'ftp', host: '{host}', port: 2121, path: '/' });
+  assert.deepEqual(U.splitUrl('https://{host}:8443'), { scheme: 'https', host: '{host}', port: 8443, path: '/' });
+  assert.equal(U.splitUrl('').port, null);
+  assert.equal(U.buildUrl('http', '{host}', 9091, 'transmission/web/'), 'http://{host}:9091/transmission/web/');
+  assert.equal(U.buildUrl('https', '{host}', 8443, '/'), 'https://{host}:8443/');
+});
+
+test('console picker rows: roots, up, folders, files, size limit', () => {
   assert.deepEqual(U.pickerRows({ roots: [{ path: '/data' }] }, 100).map((r) => [r.kind, r.path]), [['root', '/data']]);
   const rows = U.pickerRows({ path: '/mnt/usb0/Pics', parent: '/mnt/usb0', entries: [{ name: 'sub', dir: true }, { name: 'a.jpg', size: 50 }, { name: 'b.png', size: 500 }] }, 100);
   assert.deepEqual(rows.map((r) => [r.kind, r.path, !!r.tooBig]), [['up', '/mnt/usb0', false], ['dir', '/mnt/usb0/Pics/sub', false],
-    ['pic', '/mnt/usb0/Pics/a.jpg', false], ['pic', '/mnt/usb0/Pics/b.png', true]]);
+    ['file', '/mnt/usb0/Pics/a.jpg', false], ['file', '/mnt/usb0/Pics/b.png', true]]);
   assert.equal(U.pickerRows({ path: '/data', parent: '', entries: [] }, 1)[0].path, '', 'up from a root -> disk list');
   assert.equal(U.fmtSize(512), '512 B');
   assert.equal(U.fmtSize(4096), '4 KB');
@@ -155,7 +169,7 @@ test('PS5 key map (probe S4, 12.60): key/keyCode, code is ignored', () => {
   assert.equal(k('ArrowUp', 38), 'up'); assert.equal(k(undefined, 40), 'down');
   assert.equal(k('ArrowLeft', 37), 'left'); assert.equal(k('', 39), 'right');
   assert.equal(k('Escape', 27), 'back'); assert.equal(k(undefined, 27), 'back');
-  assert.equal(k('F2', 113), 'menu'); assert.equal(k('F3', 114), 'settings');
+  assert.equal(k('F2', 113), 'menu'); assert.equal(k('F3', 114), null, 'Options/F3 stays with the browser (ux3)');
   assert.equal(k('F5', 116), 'prev'); assert.equal(k('F6', 117), 'next');
   assert.equal(k('F7', 118), 'l2'); assert.equal(k('F8', 119), 'r2');
   assert.equal(k('Enter', 13), 'ok');

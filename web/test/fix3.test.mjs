@@ -59,13 +59,6 @@ test('Escape: untouched when nothing is open (browser goes back / exits); consum
   await until(() => d.querySelector('.modal'));
   assert.equal(press(w, 'Escape', 27).defaultPrevented, true);
   assert.equal(d.querySelector('.modal'), null);
-  // settings page: F3 opens without a history entry, Escape closes it, then Escape is free again
-  assert.equal(press(w, 'F3', 114).defaultPrevented, true);
-  await until(() => d.querySelector('.settings'));
-  assert.equal(w.history.length, h0, 'settings leave no history entry');
-  assert.equal(press(w, 'Escape', 27).defaultPrevented, true);
-  await until(() => !d.querySelector('.settings'));
-  assert.equal(press(w, 'Escape', 27).defaultPrevented, false);
   // settings button and back button: same, no entries
   d.getElementById('btn-settings').click();
   await until(() => d.getElementById('btn-back'));
@@ -79,16 +72,17 @@ test('Escape: untouched when nothing is open (browser goes back / exits); consum
   mock.close();
 });
 
-test('F3: toggles settings; with a dialog open it is left to the browser (not prevented)', async () => {
+test('Options/F3 belongs to the browser: never prevented, never opens settings (ux3)', async () => {
   const mock = await startMock();
   const w = await open(mock); const d = w.document;
   d.querySelector('[data-tile="man:u1"]').focus();
-  press(w, 'F3', 114); await until(() => d.querySelector('.settings'));
-  assert.equal(press(w, 'F3', 114).defaultPrevented, true);
-  await until(() => !d.querySelector('.settings'));
-  d.querySelector('[data-tile="man:u1"]').focus();
+  assert.equal(press(w, 'F3', 114).defaultPrevented, false);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(d.querySelector('.settings'), null);
   press(w, 'F2', 113); await until(() => d.querySelector('.modal'));
   assert.equal(press(w, 'F3', 114).defaultPrevented, false, 'dialog open: browser menu not blocked');
+  // settings stay reachable with the D-pad: the header button is a focusable button
+  assert.equal(d.getElementById('btn-settings').tagName, 'BUTTON');
   mock.close();
 });
 
@@ -136,7 +130,7 @@ test('pad mode: synthetic mousemove with the same coordinates (after scroll) kee
   assert.equal(fired, 1, 'focused dialog button activated exactly once');
   // slider + button in settings
   while (d.querySelector('.modal')) press(w, 'Escape', 27);
-  press(w, 'F3', 114);
+  d.getElementById('btn-settings').click();
   await until(() => d.querySelector('.slider'));
   const plus = d.querySelector('.slider .step:last-child');
   plus.focus(); press(w, 'ArrowUp', 38); plus.focus();
