@@ -8,6 +8,7 @@
 #include "health.h"
 #include "pldmgr.h"
 #include "media.h"
+#include "fspick.h"
 #include "json.h"
 #include "jsonp.h"
 #include "log.h"
@@ -510,6 +511,9 @@ const http_route_t api_routes[] = {
     { "POST",   "/api/v1/icons",         media_h_icon_upload },
     { "DELETE", "/api/v1/icons/*",       media_h_icon_delete },
     { "POST",   "/api/v1/background",    media_h_bg_upload },
+    { "POST",   "/api/v1/background/import", fspick_h_import },
+    { "GET",    "/api/v1/fs",            fspick_h_list },
+    { "GET",    "/api/v1/fs/file",       fspick_h_file },
     { "DELETE", "/api/v1/backgrounds/*", media_h_bg_delete },
     { "GET",    "/api/v1/shortcut",      h_shortcut },
     { "POST",   "/api/v1/shortcut",      h_shortcut },
@@ -544,6 +548,7 @@ void api_init(const api_ctx_t *ctx, const char *data_dir) {
     registry_on_change(on_tile_change);
     registry_set_extra(extra_tiles);
     media_init(data_dir);
+    fspick_init();
     pthread_mutex_lock(&g_mu);
     registry_set_interval(g_cfg->s.health_interval_s);
     disc_init(data_dir, registry_signatures());

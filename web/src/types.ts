@@ -42,9 +42,9 @@ export interface PmState {
   error?: 'pm_unavailable' | 'pm_api_disabled' | 'pm_too_old' | null; detail?: string | null; host?: string | null; port?: number;
   checked_at?: number; refreshed_at?: number; refreshing?: boolean; tasks?: { id: string; tile: string; action: string }[];
 }
-export interface MediaItem { name: string; url: string; title?: string; author?: string }
+export interface MediaItem { name: string; url: string; w?: number; h?: number }
 export interface MediaState {
-  photos: MediaItem[]; patterns: MediaItem[]; backgrounds: MediaItem[]; icons: MediaItem[];
+  patterns: MediaItem[]; backgrounds: MediaItem[]; icons: MediaItem[];
   limits: { icon_bytes: number; background_bytes: number; icons: number; backgrounds: number };
 }
 /** SSE "task": progress / result of a launch or update through Payload Manager */
@@ -59,8 +59,9 @@ export interface Settings {
   theme: 'dark' | 'light' | 'auto';
   accent: string;
   tile_size: 's' | 'm' | 'l';
-  background: { kind: 'color' | 'builtin' | 'pattern' | 'upload'; value: string; fit: 'cover' | 'contain' | 'tile'; dim: number; blur?: number };
+  background: { kind: 'color' | 'pattern' | 'upload'; value: string; fit: 'cover' | 'contain' | 'tile'; dim: number; blur?: number; scale?: number };
   tile_alpha?: number;
+  header_color?: string;   // 'auto' | #rrggbb
   health_interval_s: number;
   scan_interval_s: number;
   show_offline: boolean;
@@ -116,3 +117,7 @@ export interface TileInput {
 }
 
 export interface ApiErrorBody { error: { code: string; detail?: string } }
+
+/** GET /api/v1/fs: server-side picker (roots without path, else a folder) */
+export interface FsEntry { name: string; dir?: boolean; size?: number }
+export interface FsList { roots?: { path: string }[]; path?: string; parent?: string; entries?: FsEntry[]; truncated?: boolean }

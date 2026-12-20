@@ -19,7 +19,7 @@ const root = document.getElementById('app')!;
 
 function applySettings(s: State): void {
   setLang(resolveLang(s.settings.lang));
-  applyAppearance(s.settings);
+  applyAppearance(s.settings, s.media ? s.media.patterns : null);
   // tasks still running on the server (after a reload): keep their progress labels
   const run = s.pldmgr && s.pldmgr.tasks ? s.pldmgr.tasks : [];
   for (const id in tasks) if (!run.some(function (x) { return x.tile === id; })) delete tasks[id];
