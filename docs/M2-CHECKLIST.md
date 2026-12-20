@@ -66,3 +66,22 @@ ELF: `build/ps5-dash.elf` (sha256 в отчёте агента). Загрузк�
 
 ## Телефон
 - [ ] С телефона по `http://<IP>:10000/` всё то же: плитки, скан, закрепление; ссылки ведут на IP консоли.
+
+## fix-shortcut-2: single instance on 12.60, probe without S7, PS5 key map
+Before the test: restart the console once (copies stuck from earlier builds - `payload.elf` / `ps5-dash-probe.elf`
+stat 4 - only go away with a restart).
+1. Send `ps5-dash-probe.elf`, then `ps5-dash.elf` (no restart in between). Expected: the second takes port 10000
+   (notification without "fallback"); in the process list (Payload Manager / S1) only `ps5-dash.elf` is left.
+   Send `ps5-dash.elf` again: same port, still one copy.
+2. Log `/data/ps5-dash/log/ps5-dash.log` - lines to look for:
+   `shutdown request to port 10000 -> 202`, `port 10000 free N ms after the shutdown request` (normal path),
+   `peer pid N before/500 ms after/2 s after SIGKILL: gone | still present, ppid P stat S ...`.
+   If a line says `still there STOPPED after SIGKILL` - that copy has a thread stuck in a system call; it stays until a
+   restart, the new copy uses a fallback port and moves back to 10000 when it frees.
+3. Port held by something that is not a named copy (old build as `payload.elf`): it is NOT killed; notification
+   "port 10000 busy (old copy, e.g. payload.elf?) - restart the console", notice on the page; back to 10000 later.
+4. Probe: S7 is gone, "Run all" does not bring the payload down. S4: on "✕ Cross" press Cross - the row shows
+   PASS "click on BUTTON" (Cross sends no key, only a click).
+5. Dashboard with the controller: ✕ opens a tile; □ (F2) tile menu -> Move, D-pad, ✕ finishes the move (does not open
+   the tile); ○ back; Options (F3) opens/closes the settings; L1/R1 jump between tile groups.
+Send: the log file (or GET /api/v1/diag) and a photo/list of the processes if two copies are left.
