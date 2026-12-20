@@ -42,6 +42,21 @@ static volatile int g_quit;
 static int g_port, g_took_over, g_base = BASE_PORT;
 static time_t g_start;
 
+/* The listening socket is released FIRST, before anything that can hang. 12.60: a copy that crashed (probe S7) or
+   got stuck in exit() stays STOPPED (stat 4) with its sockets open; SIGKILL does not finish it, so the port stayed
+   busy for every later copy. close() and _exit() are async-signal-safe. */
+static http_server_t *volatile g_srv;
+static volatile int g_listen_fd = -1;           /* before g_srv exists */
+static int g_test_ignore_term;                  /* host tests: PS5DASH_TEST_IGNORE_TERM=1, deaf to SIGTERM and shutdown */
+static volatile int g_deaf_quit __attribute__((unused));
+static void release_port(void) {
+    if (g_test_ignore_term) return;
+    http_server_t *sv = g_srv;
+    int fd = sv ? sv->listen_fd : g_listen_fd;
+    if (fd >= 0) { shutdown(fd, SHUT_RDWR); close(fd); }
+    if (sv) sv->listen_fd = -1; else g_listen_fd = -1;   /* never closed twice (the number may be reused) */
+    if (sv) { int f1 = sv->swap_fd1; if (f1 > 0) close(f1 - 1); }   /* a reclaimed socket not yet picked up */
+}
 #ifdef PS5DASH_PROBE
 extern const unsigned char g_hello_html[];
 extern const unsigned int g_hello_html_len;
@@ -64,6 +79,7 @@ static void h_shutdown(http_conn_t *c, const http_req_t *r) {
     (void)r;
     lg("shutdown requested (newer copy takes the port over)");
     http_send_json(c->fd, 202, "{\"ok\":true}");
+    release_port();   /* the newer copy can bind right away, even if our exit hangs */
     g_quit = 1;
 }
 static const http_route_t core_routes[] = {
@@ -87,11 +103,32 @@ static void on_port_moved(int port) {
     lg("%s", m);
     plat_notify(m);
 }
-static void on_term(int sig) { (void)sig; g_quit = 1; }   /* a newer copy asks us to quit */
+static void on_term(int sig) {   /* a newer copy asks us to quit */
+    (void)sig;
+    if (g_test_ignore_term) return;
+    release_port();
+    g_quit = 1;
+}
+static void on_crash(int sig) {
+    release_port();
+    _exit(128 + sig);
+}
+static void install_handlers(void) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = on_term;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGTERM, &sa, NULL);
+    sa.sa_handler = on_crash;
+    sa.sa_flags = SA_RESETHAND;
+    static const int crash[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGSYS };
+    for (size_t i = 0; i < sizeof crash / sizeof *crash; i++) sigaction(crash[i], &sa, NULL);
+}
 
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
-    signal(SIGTERM, on_term);
+    g_test_ignore_term = getenv("PS5DASH_TEST_IGNORE_TERM") != NULL;
+    install_handlers();
     plat_set_process_name(APP_NAME ".elf");   /* elfldr names payloads "payload.elf"; peers are found by this name */
     g_start = time(NULL);
     char path[256];
@@ -107,7 +144,7 @@ int main(void) {
     registry_init();
     int nsig = registry_load_signatures((const char *)g_signatures_json, g_signatures_json_len);
     lg("registry: %d signatures", nsig);
-    api_ctx_t ctx = { APP_NAME, PS5DASH_VERSION, plat_name(), 0, 0, 0, g_start, &g_quit };
+    api_ctx_t ctx = { APP_NAME, PS5DASH_VERSION, plat_name(), 0, 0, 0, g_start, g_test_ignore_term ? &g_deaf_quit : &g_quit };
     api_init(&ctx, dir);
     base = api_config_port();
     snprintf(path, sizeof path, "%s/www", dir);
@@ -121,9 +158,15 @@ int main(void) {
 
     /* the port may be held by a closing copy or the network may not be up yet: retry, tell the user */
     int fd = -1, err = 0;
+    instance_set_quit(&g_quit);
     for (int attempt = 1; attempt <= 15 && fd < 0; attempt++) {
         fd = instance_acquire(base, PORT_SPAN, &g_port, &g_took_over);
-        if (fd >= 0) break;
+        if (g_quit) {   /* a newer copy started meanwhile: leave it the port */
+            if (fd >= 0) close(fd);
+            lg("%s: a newer copy took over during start, exiting", APP_NAME);
+            _exit(0);
+        }
+        if (fd >= 0) { g_listen_fd = fd; break; }
         err = errno;
         lg("listen on %d-%d failed (errno %d), attempt %d", base, base + PORT_SPAN, err, attempt);
         if (attempt == 3) {
@@ -150,6 +193,10 @@ int main(void) {
              g_port != g_base ? " (port busy, fallback)" : "");
     lg("listening: %s", msg);
     plat_notify(msg);
+    if (g_port != g_base && instance_busy_reason()[0]) {
+        char m2[200]; snprintf(m2, sizeof m2, "%s: port %d busy (old copy, e.g. payload.elf?) - restart the console to get %d back", APP_NAME, g_base, g_base);
+        plat_notify(m2);
+    }
 
 #ifdef PS5DASH_PROBE
     size_t ncore = sizeof core_routes / sizeof *core_routes, n = ncore + probe_nroutes;
@@ -161,17 +208,21 @@ int main(void) {
     http_server_t s = { fd, g_port, routes, n, &g_quit, NULL, 0, 0 };
 #else
     api_set_server(g_port, g_base, g_took_over);
+    api_set_release_port(release_port);
     if (health_start(&g_quit)) api_notice("health_failed", "health thread could not start");
     api_m2_start();   /* discovery thread + home-screen shortcut (own thread with a timeout) */
     http_server_t s = { fd, g_port, api_routes, api_nroutes, &g_quit, NULL, 0, 0 };
 #endif
+    g_srv = &s;
     if (g_port != g_base && instance_reclaim_start(g_base, &s, on_port_moved, &g_quit)) lg("instance: reclaim thread not started");
     http_serve(&s);
-    close(s.listen_fd);
+    g_srv = NULL; g_listen_fd = -1;
+    if (s.listen_fd >= 0) { shutdown(s.listen_fd, SHUT_RDWR); close(s.listen_fd); }   /* port free before any cleanup */
 #ifndef PS5DASH_PROBE
     sse_wake_all();
 #endif
     lg("%s exiting", APP_NAME);
     sleep(1);   /* let in-flight responses (e.g. the shutdown reply) finish */
-    return 0;
+    if (getenv("PS5DASH_TEST_HANG_EXIT")) for (;;) sleep(1000);   /* host tests: exit that never ends */
+    _exit(0);   /* no atexit/library teardown, no joins: worker threads may sit in system calls */
 }
