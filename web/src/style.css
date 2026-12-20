@@ -223,3 +223,4 @@ html.is-dragging, html.is-dragging * { -webkit-user-select: none; user-select: n
 .picker-img { display: block; width: 100%; height: 12.4rem; object-fit: contain; background: var(--bg); border: 1px solid var(--line); border-radius: 0.7rem; }
 .err { color: var(--bad); }
 @media (max-width: 760px) { .picker-cols { display: block; } .picker-prev { width: auto; margin-top: 0.6rem; } .picker-list { margin-right: 0; } }
+.bg-grid > .hint { grid-column: 1 / -1; }
