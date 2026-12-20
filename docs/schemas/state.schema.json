@@ -64,6 +64,10 @@
     },
     "network": {
      "type": "boolean"
+    },
+    "repo": {
+     "type": "string",
+     "description": "project page (build constant REPO_URL)"
     }
    }
   },
@@ -193,6 +197,14 @@
      "pattern": "^(auto|#[0-9a-fA-F]{6})$",
      "default": "auto",
      "description": "header text colour (schema 2)"
+    },
+    "icon_source": {
+     "enum": [
+      "pm",
+      "builtin"
+     ],
+     "default": "pm",
+     "description": "default tile icon: the payload icon from Payload Manager, or a built-in glyph"
     }
    }
   },
@@ -226,7 +238,7 @@
        "string",
        "null"
       ],
-      "description": "glyph:<name> (built-in), upload:u<N>.png|svg (POST icons), or a signature icon id; null = automatic"
+      "description": "\"pm\" (Payload Manager icon), \"glyph:<name>\", \"upload:<file>\", or empty / a signature icon id (automatic by settings.icon_source)"
      },
      "url": {
       "type": "string"
@@ -251,12 +263,6 @@
        "null"
       ]
      },
-     "version": {
-      "type": [
-       "string",
-       "null"
-      ]
-     },
      "source": {
       "enum": [
        "manual",
@@ -275,9 +281,9 @@
        "type": {
         "enum": [
          "http",
-         "tcp",
          "none"
-        ]
+        ],
+        "description": "http: GET path (a service that accepts but answers no HTTP counts as online); none: off. \"tcp\" in old files is read as http."
        },
        "port": {
         "type": "integer",
@@ -324,11 +330,16 @@
        "launch": {
         "type": "boolean"
        },
-       "update": {
-        "type": "boolean"
-       },
        "edit": {
         "type": "boolean"
+       },
+       "stop": {
+        "type": "boolean",
+        "description": "running payload with a known process (signature match.process) bound to an installed PM payload"
+       },
+       "unpin": {
+        "type": "boolean",
+        "description": "config tile from a signature: removing it brings the service back as a found tile"
        }
       }
      },
@@ -363,27 +374,8 @@
        "task": {
         "enum": [
          "launch",
-         "update",
          null
         ]
-       },
-       "installed_version": {
-        "type": [
-         "string",
-         "null"
-        ]
-       },
-       "latest_version": {
-        "type": [
-         "string",
-         "null"
-        ]
-       },
-       "update_available": {
-        "type": "boolean"
-       },
-       "stale": {
-        "type": "boolean"
        },
        "slots": {
         "type": "array",
@@ -392,6 +384,13 @@
         }
        }
       }
+     },
+     "pm_icon": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "icon of the payload from Payload Manager, cached by the server (/icon/pm/<key>.<png|jpg|svg>)"
      }
     }
    }
@@ -448,13 +447,6 @@
     },
     "processes": {
      "type": "boolean"
-    },
-    "filedesc": {
-     "enum": [
-      "off",
-      "on",
-      "timeout"
-     ]
     },
     "hostIp": {
      "type": "string"
@@ -517,12 +509,6 @@
     "checked_at": {
      "type": "integer"
     },
-    "refreshed_at": {
-     "type": "integer"
-    },
-    "refreshing": {
-     "type": "boolean"
-    },
     "watched": {
      "type": "integer"
     },
@@ -531,6 +517,10 @@
      "items": {
       "type": "object"
      }
+    },
+    "catalog": {
+     "type": "integer",
+     "description": "number of payloads in the Payload Manager catalog (GET /api/v1/pm/catalog)"
     }
    }
   },
@@ -676,7 +666,7 @@
       "string",
       "null"
      ],
-     "description": "glyph:<name> (built-in), upload:u<N>.png|svg (POST icons), or a signature icon id; null = automatic"
+     "description": "\"pm\" (Payload Manager icon), \"glyph:<name>\", \"upload:<file>\", or empty / a signature icon id (automatic by settings.icon_source)"
     },
     "url": {
      "type": "string"
@@ -701,12 +691,6 @@
       "null"
      ]
     },
-    "version": {
-     "type": [
-      "string",
-      "null"
-     ]
-    },
     "source": {
      "enum": [
       "manual",
@@ -726,9 +710,9 @@
       "type": {
        "enum": [
         "http",
-        "tcp",
         "none"
-       ]
+       ],
+       "description": "http: GET path (a service that accepts but answers no HTTP counts as online); none: off. \"tcp\" in old files is read as http."
       },
       "port": {
        "type": "integer",
@@ -775,14 +759,19 @@
       "launch": {
        "type": "boolean"
       },
-      "update": {
-       "type": "boolean"
-      },
       "edit": {
        "type": "boolean"
       },
       "pin": {
        "type": "boolean"
+      },
+      "stop": {
+       "type": "boolean",
+       "description": "running payload with a known process (signature match.process) bound to an installed PM payload"
+      },
+      "unpin": {
+       "type": "boolean",
+       "description": "config tile from a signature: removing it brings the service back as a found tile"
       }
      }
     },
@@ -868,27 +857,8 @@
       "task": {
        "enum": [
         "launch",
-        "update",
         null
        ]
-      },
-      "installed_version": {
-       "type": [
-        "string",
-        "null"
-       ]
-      },
-      "latest_version": {
-       "type": [
-        "string",
-        "null"
-       ]
-      },
-      "update_available": {
-       "type": "boolean"
-      },
-      "stale": {
-       "type": "boolean"
       },
       "slots": {
        "type": "array",
@@ -897,6 +867,13 @@
        }
       }
      }
+    },
+    "pm_icon": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "icon of the payload from Payload Manager, cached by the server (/icon/pm/<key>.<png|jpg|svg>)"
     }
    }
   },

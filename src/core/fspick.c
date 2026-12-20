@@ -66,6 +66,17 @@ int fspick_is_picture(const char *name) {
     return !strcmp(x, "jpg") || !strcmp(x, "jpeg") || !strcmp(x, "png");
 }
 
+static int is_json(const char *name) {
+    size_t n = strlen(name);
+    return n > 5 && (!strcmp(name + n - 5, ".json") || !strcmp(name + n - 5, ".JSON"));
+}
+
+int fspick_name_ok(const char *name, const char *ext) {
+    size_t n = strlen(name), el = strlen(ext);
+    if (n <= el || n > 64 || name[0] == '.' || strcmp(name + n - el, ext)) return 0;
+    return strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") == n && !strstr(name, "..");
+}
+
 /* index of the root that contains p (p == root or root + "/..."), -1 if none */
 static int root_of(const char *p) {
     int best = -1; size_t bl = 0;
@@ -153,6 +164,9 @@ static void list_roots(http_conn_t *c) {
 void fspick_h_list(http_conn_t *c, const http_req_t *r) {
     char path[FSPICK_PATH_MAX + 1], norm[FSPICK_PATH_MAX], real[PATH_MAX];
     if (http_query_get(r->query, "path", path, sizeof path) <= 0) { list_roots(c); return; }
+    char kind[12] = "picture";
+    http_query_get(r->query, "kind", kind, sizeof kind);       /* picture (default) | json */
+    int want_json = !strcmp(kind, "json");
     int rc = fspick_check(path, norm, sizeof norm);
     if (!rc) rc = fspick_resolve(norm, real, sizeof real);
     if (rc) { send_fsp_error(c, rc); return; }
@@ -169,7 +183,7 @@ void fspick_h_list(http_conn_t *c, const http_req_t *r) {
         struct stat st;
         if (fspick_resolve(full, sub, sizeof sub) || stat(sub, &st)) continue;   /* outside via symlink, gone, too long */
         int dir = S_ISDIR(st.st_mode);
-        if (!dir && !(S_ISREG(st.st_mode) && st.st_size > 0 && fspick_is_picture(e->d_name))) continue;
+        if (!dir && !(S_ISREG(st.st_mode) && st.st_size > 0 && (want_json ? is_json(e->d_name) : fspick_is_picture(e->d_name)))) continue;
         if (n >= FSPICK_MAX_ENTRIES) { truncated = 1; break; }
         snprintf(ents[n].name, sizeof ents[n].name, "%s", e->d_name);
         ents[n].dir = dir; ents[n].size = dir ? 0 : (long long)st.st_size;
@@ -229,6 +243,60 @@ static int read_picture(const char *path, unsigned char **buf, size_t *len) {
     *buf = b; *len = got;
     return 0;
 }
+
+int fspick_read_json(const char *path, size_t max, char **buf, size_t *len) {
+    char real[PATH_MAX];
+    const char *base = strrchr(path, '/');
+    if (!base || !is_json(base + 1)) return path[0] == '/' ? FSP_BADTYPE : FSP_BADPATH;
+    int rc = fspick_resolve(path, real, sizeof real);
+    if (rc) return rc;
+    int fd = open(real, O_RDONLY);
+    if (fd < 0) return FSP_MISSING;
+    struct stat st;
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0) { close(fd); return FSP_BADTYPE; }
+    if ((size_t)st.st_size > max) { close(fd); return -413; }
+    char *b = malloc((size_t)st.st_size + 1);
+    size_t got = 0;
+    while (b && got < (size_t)st.st_size) {
+        ssize_t k = read(fd, b + got, (size_t)st.st_size - got);
+        if (k < 0 && errno == EINTR) continue;
+        if (k <= 0) break;
+        got += (size_t)k;
+    }
+    close(fd);
+    if (!b || got != (size_t)st.st_size) { free(b); return FSP_MISSING; }
+    b[got] = 0; *buf = b; *len = got;
+    return 0;
+}
+
+int fspick_write(const char *dir, const char *name, const void *d, size_t n, char *out, size_t cap) {
+    char norm[FSPICK_PATH_MAX], real[PATH_MAX], tmp[PATH_MAX + 80], dst[PATH_MAX + 80];
+    if (!fspick_name_ok(name, ".json")) return FSP_BADPATH;
+    int rc = fspick_check(dir, norm, sizeof norm);
+    if (!rc) rc = fspick_resolve(norm, real, sizeof real);
+    if (rc) return rc;
+    struct stat st;
+    if (stat(real, &st) || !S_ISDIR(st.st_mode)) return FSP_MISSING;
+    snprintf(dst, sizeof dst, "%s/%s", real, name);
+    if (!lstat(dst, &st) && !S_ISREG(st.st_mode)) return FSP_BADTYPE;     /* never through a symlink / onto a dir */
+    snprintf(tmp, sizeof tmp, "%s/.%s.tmp", real, name);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
+    if (fd < 0) return FSP_MISSING;
+    size_t off = 0;
+    while (off < n) {
+        ssize_t k = write(fd, (const char *)d + off, n - off);
+        if (k < 0 && errno == EINTR) continue;
+        if (k <= 0) break;
+        off += (size_t)k;
+    }
+    int ok = off == n && !fsync(fd);
+    if (close(fd)) ok = 0;
+    if (!ok || rename(tmp, dst)) { unlink(tmp); return FSP_MISSING; }
+    snprintf(out, cap, "%s/%s", strcmp(norm, "/") ? norm : "", name);
+    return 0;
+}
+
+void fspick_send_error(http_conn_t *c, int rc) { if (rc == -413) http_send_error(c->fd, 413, "too_large"); else send_fsp_error(c, rc); }
 
 void fspick_h_file(http_conn_t *c, const http_req_t *r) {
     char path[FSPICK_PATH_MAX + 1];

@@ -5,20 +5,22 @@
 #   make web            web/dist (esbuild, target safari11): index.html + assets/app-<hash>.{js,css}
 #   make elf            build/ps5-dash.elf + build/ps5-dash-probe.elf (needs PS5_PAYLOAD_SDK; use build/build.sh)
 #   make check-imports  compare the ELFs' imports with scripts/allowed-imports.txt
+# TODO(publish): the repository does not exist yet; this is the ONLY place of the project URL (footer, GET state)
+REPO_URL ?= https://github.com/xyzroe/ps5-dash
 VERSION_STR ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)
 GEN   := build/gen
 CORE  := src/core/json.c src/core/http.c src/core/log.c src/core/task.c src/core/netclient.c \
          src/core/report.c src/core/instance.c src/core/jsonp.c src/core/config.c src/core/health.c \
          src/core/registry.c src/core/sse.c src/core/static.c src/core/api.c \
          src/core/netif.c src/core/minire.c src/core/scan.c src/core/svcprobe.c src/core/discovery.c src/core/shortcut.c \
-         src/core/pldmgr.c src/core/media.c src/core/fspick.c
+         src/core/pldmgr.c src/core/media.c src/core/fspick.c src/core/pstop.c
 PROBE := src/probe/probe.c
 ASSETS_C := $(GEN)/hello_html.c $(GEN)/probe_html.c $(GEN)/icon0_png.c $(GEN)/signatures_json.c $(GEN)/web_assets.c $(GEN)/media_builtin.c
 ESBUILD ?= $(shell command -v esbuild 2>/dev/null || echo web/node_modules/.bin/esbuild)
 WEB_SRC := $(wildcard web/src/*.ts web/src/*.css web/locales/*.json) web/index.html
 WARN  := -Wall -Wextra -Wno-unused-parameter
 HOSTCC ?= cc
-HOST_CFLAGS := -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g $(WARN) -pthread
+HOST_CFLAGS := -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g $(WARN) -pthread -DPS5DASH_REPO_URL='"$(REPO_URL)"'
 
 .PHONY: all test test-c test-web host elf web check-imports clean
 all: test
@@ -81,6 +83,7 @@ test-c: build/host/test_core build/host/test_m1 build/host/test_m2 build/host/te
 	tests/m1-api.sh build/host/ps5-dash
 	tests/m4-api.sh build/host/ps5-dash
 	tests/ui2-api.sh build/host/ps5-dash
+	tests/ux3-api.sh build/host/ps5-dash
 	python3 tools/credits-check.py
 	tests/instance.sh build/host/ps5-dash build/host/ps5-dash-probe
 test-web:
@@ -92,7 +95,7 @@ host: build/host/ps5-dash build/host/ps5-dash-probe
 # ---- PS5 (payload SDK) ----
 ifdef PS5_PAYLOAD_SDK
 include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
-PS5_CFLAGS := -std=c11 -O2 $(WARN) -DPS5DASH_VERSION='"$(VERSION_STR)"'
+PS5_CFLAGS := -std=c11 -O2 $(WARN) -DPS5DASH_VERSION='"$(VERSION_STR)"' -DPS5DASH_REPO_URL='"$(REPO_URL)"'
 PS5_SRC := src/main.c $(CORE) src/ps5/platform_ps5.c src/ps5/shortcut.c $(ASSETS_C)
 build/ps5-dash.elf: $(PS5_SRC) src/core/*.h src/core/*.inc
 	$(CC) $(PS5_CFLAGS) -o $@ $(PS5_SRC) -lpthread

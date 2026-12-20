@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # End-to-end test of M4 on the host server: Payload Manager client against tests/mock_pm.py (listening on the
-# interface IP, not loopback) with every PM error code, slow update with SSE progress, API off, PM down; uploads
+# interface IP, not loopback) with every PM error code, slow launch with SSE progress, catalog + icons, stop guards,
+# API off, PM down; no update/refresh endpoints any more (ux3); uploads
 # (limits, wrong types, unsafe SVG, path traversal), built-in patterns, export/import of the new settings.
 #   tests/m4-api.sh build/host/ps5-dash
 set -euo pipefail
@@ -21,7 +22,7 @@ tile() { curl -fs "$U/api/v1/state" | python3 -c "import json,sys; t=[x for x in
 waitfor() { for i in $(seq 100); do [ "$(eval "$2")" = "$3" ] && return 0; sleep 0.1; done; fail "$1: wanted $3 got $(eval "$2")"; }
 scen() { cat > scen.json; }
 
-PS5DASH_PORT=$PORT PS5DASH_PM_PORT=$PMPORT "$BIN" 2>>stderr.txt & PIDS="$PIDS $!"
+PS5DASH_PORT=$PORT PS5DASH_PM_PORT=$PMPORT PS5DASH_PM_INFO_S=1 "$BIN" 2>>stderr.txt & PIDS="$PIDS $!"
 for i in $(seq 50); do curl -fs "$U/api/v1/info" >/dev/null 2>&1 && break; sleep 0.1; done
 IP=$(curl -fs "$U/api/v1/info" | jq_ 'd["host_ip"]')
 [ -n "$IP" ] && [ "$IP" != "127.0.0.1" ] || echo "note: no LAN interface, mock on $IP"
@@ -34,35 +35,53 @@ waitfor pm-checked "st 'd[\"pldmgr\"][\"checked\"]'" True
 [ "$(st 'd["pldmgr"]["error"]')" = pm_unavailable ] || fail pm-unavailable-state
 add() { curl -fs -X POST -H "$H" --data "$1" "$U/api/v1/tiles" | jq_ 'd["tile"]["id"]'; }
 FTP=$(add '{"signatureId":"ftpsrv","check":{"type":"tcp","port":1}}')
+[ "$(tile $FTP 't["check"]["type"]')" = http ] || fail tcp-migrated-to-http
 RUN=$(add "{\"name\":\"Runner\",\"url\":\"http://{host}:$WEB/\",\"pm_id\":\"runner\",\"check\":{\"type\":\"http\",\"port\":$WEB,\"path\":\"/\"}}")
-T2=$(add '{"name":"Tool2","url":"http://{host}:2/","pm_id":"tool2","check":{"type":"tcp","port":2}}')
-AMB=$(add '{"name":"Amb","url":"http://{host}:3/","pm_id":"amb","check":{"type":"tcp","port":3}}')
-NI=$(add '{"name":"NotInst","url":"http://{host}:4/","pm_id":"nope","check":{"type":"tcp","port":4}}')
+T2=$(add '{"name":"Tool2","url":"http://{host}:2/","pm_id":"tool2","check":{"type":"http","port":2}}')
+AMB=$(add '{"name":"Amb","url":"http://{host}:3/","pm_id":"amb","check":{"type":"http","port":3}}')
+NI=$(add '{"name":"NotInst","url":"http://{host}:4/","pm_id":"nope","check":{"type":"http","port":4}}')
+# a signature tile with match.process (transmission) running on the mock web port
+TR=$(add "{\"signatureId\":\"transmission\",\"url\":\"http://{host}:$WEB/\",\"check\":{\"type\":\"http\",\"port\":$WEB,\"path\":\"/\"}}")
 [ "$(code -X POST -H "$H" "$U/api/v1/tiles/$FTP/launch")" = 503 ] || fail launch-503-no-pm
 curl -s -X POST -H "$H" "$U/api/v1/tiles/$FTP/launch" | grep -q '"pm_unavailable"' || fail code-pm_unavailable
+[ "$(code -X POST -H "$H" "$U/api/v1/tiles/$FTP/update")" = 404 ] || fail update-endpoint-gone
+[ "$(code -X POST -H "$H" "$U/api/v1/pm/refresh")" = 404 ] || fail refresh-endpoint-gone
 
 # ---- PM up ----
-slot() { echo "{\"slot\":\"repo/$1@1a2b3c4d\",\"kind\":\"repo\",\"installed_version\":\"$2\",\"latest_version\":\"$3\",\"update_available\":$4,\"updatable\":true,\"stale\":false}"; }
+slot() { echo "{\"slot\":\"repo/$1@1a2b3c4d\",\"kind\":\"repo\",\"installed_version\":\"v1\",\"latest_version\":\"v2\",\"update_available\":true,\"updatable\":true}"; }
 scen <<J
 {"info":{"version":"0.6.5","api":1,"enabled":true},
- "status":{"ftpsrv":{"installed":true,"slots":[$(slot ftpsrv v1.0 v1.1 true)]},
-           "runner":{"installed":true,"slots":[$(slot runner v2 v2 false)]},
-           "tool2":{"installed":true,"slots":[$(slot tool2 v1 v1 false)]},
-           "amb":{"installed":true,"slots":[$(slot amb v1 v1 false),$(slot amb v1 v1 false | sed 's/@1a2b3c4d/@ffff0000/')]}},
- "delay":{"update":3}}
+ "status":{"ftpsrv":{"installed":true,"slots":[$(slot ftpsrv)]},
+           "runner":{"installed":true,"slots":[$(slot runner)]},
+           "tool2":{"installed":true,"slots":[$(slot tool2)]},
+           "transmission-ps5":{"installed":true,"slots":[$(slot transmission-ps5)]},
+           "amb":{"installed":true,"slots":[$(slot amb),$(slot amb | sed 's/@1a2b3c4d/@ffff0000/')]}},
+ "catalog":{"sources":[{"id":"default","icons_revision":"r1","payloads":[
+     {"id":"ftpsrv","name":"FTP server","icon_key":"kftp","source_id":"default"},
+     {"id":"runner","name":"Runner","icon_key":"kbad","source_id":"default"},
+     {"id":"other","name":"Other payload","source_id":"default"}]}]},
+ "icons":{"default":{"kftp":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGNocFAgCTGMahjVMHw1AAB3KeABgv13MwAAAABJRU5ErkJggg==","kbad":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIG9ubG9hZD0ieCgpIi8+"}},
+ "delay":{"launch":3}}
 J
 python3 "$ROOT/tests/mock_pm.py" "$IP" $PMPORT scen.json pm.log & PIDS="$PIDS $!"
 for i in $(seq 100); do curl -s -o /dev/null "http://$IP:$PMPORT/" && break; sleep 0.1; done   # listening (any status)
-[ "$(code -X POST -H "$H" "$U/api/v1/pm/refresh")" = 202 ] || fail refresh-202
 waitfor pm-available "st 'd[\"pldmgr\"][\"available\"]'" True
 waitfor ftp-known "tile $FTP 't[\"pm\"][\"known\"]'" True
 waitfor run-online "tile $RUN 't[\"state\"]'" online
 [ "$(tile $FTP 't["actions"]["launch"]')" = True ] || fail ftp-launch-shown
-[ "$(tile $FTP 't["actions"]["update"]')" = True ] || fail ftp-update-shown
-[ "$(tile $FTP 't["pm"]["latest_version"]')" = v1.1 ] || fail ftp-latest
+[ "$(tile $FTP 't["actions"].get("update")')" = None ] || fail update-action-gone
+curl -fs "$U/api/v1/state" | grep -q 'latest_version\|update_available\|updatable\|refreshing' && fail versions-in-state
 [ "$(tile $RUN 't["actions"]["launch"]')" = False ] || fail running-launch-hidden
-[ "$(tile $RUN 't["actions"]["update"]')" = False ] || fail no-update-hidden
 [ "$(tile $NI 't["actions"]["launch"]')" = False ] || fail not-installed-launch-hidden
+# icons from PM: cached as PNG, served as /icon/pm/<key>.png; the unsafe SVG is refused
+waitfor ftp-icon "tile $FTP 't[\"pm_icon\"]'" /icon/pm/kftp.png
+[ "$(tile $RUN 't["pm_icon"]')" = None ] || fail unsafe-icon-refused
+[ -f run-data/cache/icons/kftp.png ] || fail icon-cached-on-disk
+curl -fs "$U/icon/pm/kftp.png" | head -c 4 | grep -q PNG || fail icon-served
+[ "$(code "$U/icon/pm/..%2Fconfig.json")" = 404 ] && [ "$(code "$U/icon/pm/x.exe")" = 404 ] || fail icon-path-guard
+# catalog for the binding picker
+[ "$(curl -fs "$U/api/v1/pm/catalog" | jq_ '[p["id"] for p in d["payloads"]]')" = "['ftpsrv', 'runner', 'other']" ] || fail catalog
+[ "$(curl -fs "$U/api/v1/pm/catalog" | jq_ '[p["installed"] for p in d["payloads"]]')" = "[True, True, False]" ] || fail catalog-installed
 python3 - "$IP" $PMPORT <<'P' || fail pm-request-headers
 import json,sys
 ip,port=sys.argv[1],sys.argv[2]
@@ -72,52 +91,59 @@ for r in L:
     assert r['host']==f'{ip}:{port}', r
     assert r['origin'] is None, r
 assert all(r['client']==ip for r in L) or ip=='127.0.0.1', L[0]
+assert any(r['path']=='/repository_payloads' for r in L) and any(r['path'].startswith('/repository_icons?source=default') for r in L)
 P
 
-# ---- launch / update ----
+# ---- stop (sysctl + kill by the signature's match.process; host: PS5DASH_TEST_PROCS) ----
+waitfor tr-online "tile $TR 't[\"state\"]'" online
+[ "$(tile $TR 't["actions"]["stop"]')" = True ] || fail stop-shown
+[ "$(tile $RUN 't["actions"]["stop"]')" = False ] || fail stop-hidden-without-signature-process
+[ "$(tile $FTP 't["actions"]["stop"]')" = False ] || fail stop-hidden-offline
+[ "$(code -X POST "$U/api/v1/tiles/$TR/stop")" = 403 ] || fail csrf-stop
+curl -s -X POST -H "$H" "$U/api/v1/tiles/$TR/stop" | grep -q stop_unavailable || fail stop-unavailable-without-proclist
+curl -s -X POST -H "$H" "$U/api/v1/tiles/$RUN/stop" | grep -q not_stoppable || fail code-not_stoppable
+echo "M4-API PM OK (stop flow: tests/ux3-api.sh)"
+
+# ---- launch ----
 [ "$(code -X POST "$U/api/v1/tiles/$FTP/launch")" = 403 ] || fail csrf-launch
 [ "$(code -X POST -H "$H" "$U/api/v1/tiles/$RUN/launch")" = 409 ] || fail launch-running-409
 curl -s -X POST -H "$H" "$U/api/v1/tiles/$RUN/launch" | grep -q already_running || fail code-already_running
 curl -s -X POST -H "$H" "$U/api/v1/tiles/$NI/launch" | grep -q not_installed || fail code-not_installed
-curl -s -X POST -H "$H" "$U/api/v1/tiles/$T2/update" | grep -q no_update || fail code-no_update
 curl -s -X POST -H "$H" "$U/api/v1/tiles/$AMB/launch" | grep -q ambiguous_slot || fail code-ambiguous
 [ "$(code -X POST -H "$H" "$U/api/v1/tiles/$AMB/launch?slot=repo%2Fx%40y")" = 400 ] || fail bad-slot
 [ "$(code -X POST -H "$H" "$U/api/v1/tiles/$AMB/launch?slot=repo%2Famb%40ffff0000")" = 202 ] || fail slot-launch
 [ "$(code -X POST -H "$H" "$U/api/v1/tiles/$FTP/launch")" = 202 ] || fail launch-202
-waitfor launch-done "grep -c '\"tile\":\"$FTP\",\"pm_id\":\"ftpsrv\",\"action\":\"launch\",\"status\":\"done\"' ev.txt" 1
-[ "$(tile $FTP 't["actions"]["launch"]')" = False ] || fail launch-hidden-after-launch
-[ "$(code -X POST -H "$H" "$U/api/v1/tiles/$FTP/update")" = 202 ] || fail update-202
-[ "$(code -X POST -H "$H" "$U/api/v1/tiles/$FTP/update")" = 409 ] || fail update-busy
+[ "$(code -X POST -H "$H" "$U/api/v1/tiles/$FTP/launch")" = 409 ] || fail launch-busy
 T0=$(python3 -c 'import time;print(time.time())')
-SC=$(code "$U/api/v1/state"); [ "$SC" = 200 ] || fail "state-during-update $SC"
-python3 -c "import time,sys; sys.exit(time.time()-$T0>1)" || fail server-blocked-by-update
-[ "$(tile $FTP 't["pm"]["task"]')" = update ] || fail task-in-state
-waitfor update-done "grep -c '\"action\":\"update\",\"status\":\"done\"' ev.txt" 1
-grep '"action":"update","status":"running"' ev.txt | grep -q '"elapsed_s":[12]' || fail update-progress
-grep '"action":"update","status":"done"' ev.txt | grep -q '"updated":true,"version":"v1.1","previous_version":"v1.0"' || fail update-result
+SC=$(code "$U/api/v1/state"); [ "$SC" = 200 ] || fail "state-during-launch $SC"
+python3 -c "import time,sys; sys.exit(time.time()-$T0>1)" || fail server-blocked-by-launch
+[ "$(tile $FTP 't["pm"]["task"]')" = launch ] || fail task-in-state
+waitfor launch-done "grep -c '\"tile\":\"$FTP\",\"pm_id\":\"ftpsrv\",\"action\":\"launch\",\"status\":\"done\"' ev.txt" 1
+grep '"action":"launch","status":"running"' ev.txt | grep -q '"elapsed_s":2' || fail launch-progress
+[ "$(tile $FTP 't["actions"]["launch"]')" = False ] || fail launch-hidden-after-launch
+sed -i.b 's/"delay":{"launch":3}/"delay":{"launch":0}/' scen.json; rm -f scen.json.b
 
 # every PM error code reaches the client as task code
-for c in busy launch_failed not_in_catalog internal_error download_failed source_removed local_slot not_allowed bad_request forbidden not_installed; do
+for c in busy launch_failed not_in_catalog internal_error source_removed local_slot not_allowed bad_request forbidden not_installed; do
   sed -i.b "s/\"delay\"/\"fail\":{\"launch:tool2\":\"$c\"},\"delay\"/" scen.json
   [ "$(code -X POST -H "$H" "$U/api/v1/tiles/$T2/launch")" = 202 ] || fail "launch-$c-202"
   waitfor "err-$c" "grep -c '\"tile\":\"$T2\",\"pm_id\":\"tool2\",\"action\":\"launch\",\"status\":\"error\",\"elapsed_s\":[0-9]*,\"code\":\"$c\"' ev.txt" 1
   mv scen.json.b scen.json
 done
 
-# ---- API off / PM down ----
+# ---- API off / PM down (info is re-read every PS5DASH_PM_INFO_S) ----
 sed -i.b 's/"enabled":true/"enabled":false/' scen.json
-curl -fs -X POST -H "$H" "$U/api/v1/pm/refresh" >/dev/null
 waitfor api-off "st 'd[\"pldmgr\"][\"error\"]'" pm_api_disabled
 [ "$(code -X POST -H "$H" "$U/api/v1/tiles/$T2/launch")" = 503 ] || fail api-off-503
 curl -s -X POST -H "$H" "$U/api/v1/tiles/$T2/launch" | grep -q pm_api_disabled || fail code-api-off
 [ "$(tile $T2 't["actions"]["launch"]')" = False ] || fail api-off-buttons-hidden
 mv scen.json.b scen.json
-sed -i.b 's/"api":1/"api":0/' scen.json; curl -fs -X POST -H "$H" "$U/api/v1/pm/refresh" >/dev/null
+sed -i.b 's/"api":1/"api":0/' scen.json
 waitfor pm-old "st 'd[\"pldmgr\"][\"error\"]'" pm_too_old
 mv scen.json.b scen.json
-sed -i.b 's/^{/{"down":true,/' scen.json; curl -fs -X POST -H "$H" "$U/api/v1/pm/refresh" >/dev/null
+sed -i.b 's/^{/{"down":true,/' scen.json
 waitfor pm-down "st 'd[\"pldmgr\"][\"error\"]'" pm_unavailable
-echo "M4-API PM OK"
+
 
 # ---- uploads ----
 python3 - <<'P'

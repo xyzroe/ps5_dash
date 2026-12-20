@@ -25,7 +25,7 @@ void cfg_defaults(cfg_t *c) {
     strcpy(s->lang, "auto"); strcpy(s->theme, "dark"); strcpy(s->accent, "#4f8cff"); strcpy(s->tile_size, "m");
     strcpy(s->bg_kind, "color"); strcpy(s->bg_value, ""); strcpy(s->bg_fit, "cover");
     s->bg_dim = 0.4;
-    s->bg_blur = 0; s->tile_alpha = 92; s->bg_scale = 100; strcpy(s->header_color, "auto");
+    s->bg_blur = 0; s->tile_alpha = 92; s->bg_scale = 100; strcpy(s->header_color, "auto"); strcpy(s->icon_source, "pm");
     s->health_interval_s = 5; s->scan_interval_s = 60; s->show_offline = 1; s->show_unknown = 0;
 }
 
@@ -168,6 +168,8 @@ int cfg_settings_from_json(cfg_settings_t *s, const jnode_t *o, int partial, cha
     if (get_s(o, "header_color", s->header_color, sizeof s->header_color, partial, d.header_color, err, cap)) return -1;
     if (strcmp(s->header_color, "auto") && (s->header_color[0] != '#' || strlen(s->header_color) != 7 ||
         strspn(s->header_color + 1, "0123456789abcdefABCDEF") != 6)) ERR("header_color: auto|#rrggbb");
+    if (get_s(o, "icon_source", s->icon_source, sizeof s->icon_source, partial, d.icon_source, err, cap)) return -1;
+    if (strcmp(s->icon_source, "pm") && strcmp(s->icon_source, "builtin")) ERR("icon_source: pm|builtin");
     const jnode_t *sc = jp_get(o, "scan");
     if (sc) {
         if (sc->t != JN_OBJ) ERR("scan: expected object");
@@ -211,13 +213,13 @@ int cfg_tile_from_json(cfg_tile_t *t, const jnode_t *o, int partial, char *err, 
     if (ck && ck->t != JN_NULL) {
         if (ck->t != JN_OBJ) ERR("check: expected object");
         char type[8] = "";
-        const char *cur = t->check_type == CHECK_HTTP ? "http" : t->check_type == CHECK_TCP ? "tcp" : "none";
+        const char *cur = t->check_type == CHECK_HTTP ? "http" : "none";
         if (get_s(ck, "type", type, sizeof type, 1, NULL, err, cap)) return -1;
         if (!type[0]) snprintf(type, sizeof type, "%s", partial ? cur : (t->url[0] ? "http" : "none"));
         if (!strcmp(type, "http")) t->check_type = CHECK_HTTP;
-        else if (!strcmp(type, "tcp")) t->check_type = CHECK_TCP;
+        else if (!strcmp(type, "tcp")) t->check_type = CHECK_HTTP;     /* removed type: migrated */
         else if (!strcmp(type, "none")) t->check_type = CHECK_NONE;
-        else ERR("check.type: http|tcp|none");
+        else ERR("check.type: http|none");
         int urlp = t->url[0] ? cfg_url_port(t->url) : -1;
         if (get_i(ck, "port", &t->check_port, 1, 65535, partial && t->check_port, urlp > 0 ? urlp : 80, err, cap)) return -1;
         if (get_s(ck, "path", t->check_path, sizeof t->check_path, partial, "/", err, cap)) return -1;
@@ -234,7 +236,7 @@ int cfg_tile_from_json(cfg_tile_t *t, const jnode_t *o, int partial, char *err, 
         } else if (!partial) t->nexpect = 0;
     } else if (!partial || (ck && ck->t == JN_NULL)) {          /* default: http check on the URL's port */
         int urlp = t->url[0] ? cfg_url_port(t->url) : -1;
-        t->check_type = urlp > 0 && !strncmp(t->url, "http://", 7) ? CHECK_HTTP : urlp > 0 ? CHECK_TCP : CHECK_NONE;
+        t->check_type = urlp > 0 ? CHECK_HTTP : CHECK_NONE;
         t->check_port = urlp > 0 ? urlp : 0;
         strcpy(t->check_path, "/");
         t->nexpect = 0;
@@ -365,7 +367,7 @@ void cfg_settings_json(jbuf_t *j, const cfg_settings_t *s) {
     jb_key(j, "dim"); jb_printf(j, "%.2f", s->bg_dim); j->need_comma = 1;
     jb_kv_int(j, "blur", s->bg_blur); jb_kv_int(j, "scale", s->bg_scale);
     jb_obj_end(j);
-    jb_kv_int(j, "tile_alpha", s->tile_alpha); jb_kv_str(j, "header_color", s->header_color);
+    jb_kv_int(j, "tile_alpha", s->tile_alpha); jb_kv_str(j, "header_color", s->header_color); jb_kv_str(j, "icon_source", s->icon_source);
     jb_kv_int(j, "health_interval_s", s->health_interval_s); jb_kv_int(j, "scan_interval_s", s->scan_interval_s);
     jb_kv_bool(j, "show_offline", s->show_offline); jb_kv_bool(j, "show_unknown", s->show_unknown);
     jb_key(j, "scan"); jb_obj_begin(j);
@@ -375,14 +377,13 @@ void cfg_settings_json(jbuf_t *j, const cfg_settings_t *s) {
 }
 
 void cfg_tile_json(jbuf_t *j, const cfg_tile_t *t) {
-    static const char *const types[] = { "none", "tcp", "http" };
     jb_obj_begin(j);
     jb_kv_str(j, "id", t->id);
     jb_kv_str(j, "signatureId", t->sig[0] ? t->sig : NULL);
     kv_name(j, "name", t->name);
     jb_kv_str(j, "url", t->url); jb_kv_str(j, "icon", t->icon[0] ? t->icon : NULL);
     jb_key(j, "check"); jb_obj_begin(j);
-    jb_kv_str(j, "type", types[t->check_type]); jb_kv_int(j, "port", t->check_port); jb_kv_str(j, "path", t->check_path);
+    jb_kv_str(j, "type", t->check_type == CHECK_HTTP ? "http" : "none"); jb_kv_int(j, "port", t->check_port); jb_kv_str(j, "path", t->check_path);
     kv_ports(j, "expect", t->expect, t->nexpect);
     jb_obj_end(j);
     jb_kv_str(j, "pm_id", t->pm_id[0] ? t->pm_id : NULL);

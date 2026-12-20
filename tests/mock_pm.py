@@ -6,8 +6,10 @@ The scenario file is re-read on every request, so a test changes behaviour by re
   {"down": false,                      # true: close the connection without answering
    "info": {"version": "0.6.5", "api": 1, "enabled": true},
    "status": {"<id>": {"installed": true, "slots": [...]}},     # missing id -> installed:false
-   "delay": {"update": 3, "launch": 0, "status": 0},             # seconds
-   "fail": {"launch:<id>": "busy", "update:<id>": "download_failed"}}
+   "delay": {"launch": 3, "status": 0},                           # seconds
+   "fail": {"launch:<id>": "busy"},
+   "catalog": {"sources": [{"id": "default", "payloads": [{"id": "ftpsrv", "name": "FTP", "icon_key": "k1"}]}]},
+   "icons": {"default": {"k1": "data:image/png;base64,..."}}}   # PM's UI routes /repository_payloads, /repository_icons
 Like the real PM it rejects POSTs without X-PLDMGR-Request: 1 or with a foreign Origin/Referer, and answers
 api_disabled (403) for everything except info when enabled is false. Every request is appended to the log."""
 import json, sys, time
@@ -52,10 +54,15 @@ class H(BaseHTTPRequestHandler):
             self.close_connection = True
             return
         info = s.get("info", {"version": "0.6.5", "api": 1, "enabled": True})
+        if u.path == "/repository_payloads" and method == "GET":
+            return self.reply(200, s.get("catalog", {"sources": []}))
+        if u.path == "/repository_icons" and method == "GET":
+            ic = s.get("icons", {}).get(q.get("source", ""))
+            return self.reply(200, {"icons": ic}) if ic is not None else self.reply(404, {"icons": {}})
         ep = u.path[len("/api/v1/"):] if u.path.startswith("/api/v1/") else None
         if ep == "info":
             return self.reply(200, dict(ok=True, **info)) if method == "GET" else self.err("method_not_allowed")
-        if ep not in ("status", "update", "launch"):
+        if ep not in ("status", "launch"):
             return self.err("not_found")
         if method == "POST":
             host = self.headers.get("Host", "")
@@ -86,11 +93,7 @@ class H(BaseHTTPRequestHandler):
         if "slot" not in q and len(slots) > 1:
             return self.err("ambiguous_slot")
         sl = next((x for x in slots if x["slot"] == q.get("slot")), slots[0] if slots else {"slot": "local/" + pid})
-        if ep == "launch":
-            return self.reply(200, {"ok": True, "slot": sl["slot"], "version": sl.get("installed_version", "")})
-        upd = bool(sl.get("update_available"))
-        return self.reply(200, {"ok": True, "updated": upd, "slot": sl["slot"],
-                                "previous_version": sl.get("installed_version", ""), "version": sl.get("latest_version", "")})
+        return self.reply(200, {"ok": True, "slot": sl["slot"], "version": sl.get("installed_version", "")})
     def do_GET(self):
         self.handle_any("GET")
     def do_POST(self):
