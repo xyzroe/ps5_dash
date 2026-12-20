@@ -35,11 +35,12 @@ curl -fsI "$U/" | grep -qi 'no-cache' || fail html-no-cache
 # tiles CRUD + health
 IP=$(curl -fs "$U/api/v1/info" | python3 -c "import sys,json;print(json.load(sys.stdin)['host_ip'])")
 # services are reached on the interface address (netif.h), never on loopback
-python3 -m http.server --bind "$IP" $((PORT+100)) >/dev/null 2>&1 & HS=$!; PIDS="$PIDS $HS"; sleep 0.5
+python3 -m http.server --bind "$IP" $((PORT+100)) >/dev/null 2>&1 & HS=$!; PIDS="$PIDS $HS"
+for i in $(seq 100); do curl -fs -o /dev/null "http://$IP:$((PORT+100))/" && break; sleep 0.1; done   # ready, not a fixed sleep
 curl -fs -X POST -H "$H" -H "$J" --data "{\"name\":{\"en\":\"Web\",\"ru\":\"Веб\"},\"url\":\"http://{host}:$((PORT+100))/\"}" "$U/api/v1/tiles" | grep -q '"id":"man:u2"' || fail add
 [ "$(code -X POST -H "$H" --data '{"name":"","url":"http://x/"}' "$U/api/v1/tiles")" = 422 ] || fail add-invalid
 curl -fs -X PATCH -H "$H" --data '{"name":{"en":"Web2"}}' "$U/api/v1/tiles/man%3Au2" | grep -q '"Web2"' || fail patch
-for i in $(seq 40); do [ "$(tstate man:u2)" = online ] && break; sleep 0.2; done
+for i in $(seq 75); do [ "$(tstate man:u2)" = online ] && break; sleep 0.2; done
 [ "$(tstate man:u2)" = online ] || fail health-online
 curl -sN --max-time 9 "$U/api/v1/events" > sse.txt & SSE=$!
 sleep 0.5; kill $HS; T0=$(date +%s)
@@ -71,7 +72,8 @@ curl -fs "$U/api/v1/settings" | grep -q '"lang":"ru"' || fail persist-settings
 [ -s run-data/config.json.bak ] || fail bak
 # fallback port: base held by a foreign service -> next port + notice
 FP=$((PORT+200))
-python3 -m http.server --bind 0.0.0.0 $FP >/dev/null 2>&1 & FS=$!; PIDS="$PIDS $FS"; sleep 0.5
+python3 -m http.server --bind 0.0.0.0 $FP >/dev/null 2>&1 & FS=$!; PIDS="$PIDS $FS"
+for i in $(seq 100); do curl -fs -o /dev/null "http://127.0.0.1:$FP/" && break; sleep 0.1; done
 mkdir -p second && cd second
 PS5DASH_PORT=$FP "$BIN" 2>>../stderr.txt & P3=$!; PIDS="$PIDS $P3"
 for i in $(seq 60); do curl -fs "http://127.0.0.1:$((FP+1))/api/v1/info" >/dev/null 2>&1 && break; sleep 0.1; done

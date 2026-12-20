@@ -26,6 +26,9 @@ typedef struct {
 int probe_port_is_quiet(int port);
 /* fills r; quiet=1: connect only. path for HTTP (NULL = "/"). Returns r->kind. */
 int probe_port(int port, int quiet, const char *path, int timeout_ms, probe_res_t *r);
+/* host tests: counts requests this process sent to probe_watch_port (a fake's byte counter also sees foreign
+   scanners on the same address, e.g. another ps5-dash under test, and made the quiet-port check flaky) */
+extern volatile int probe_watch_port, probe_watch_sends;
 void probe_free(probe_res_t *r);
 /* value of header `name` (case-insensitive) into out; 1 if present */
 int probe_header(const probe_res_t *r, const char *name, char *out, size_t cap);

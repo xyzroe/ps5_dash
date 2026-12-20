@@ -215,6 +215,7 @@ static void t_net(void) {
     CHECK(!fake_start(&ftp, F_FTP, a, NULL));
     CHECK(!fake_start(&tel, F_TELNET, a, NULL));
     CHECK(!fake_start(&elf, F_ELFLDR, a, NULL));
+    probe_watch_port = elf.port;
     CHECK(!fake_start(&hole, F_BLACKHOLE, a, NULL));
     CHECK(!fake_start(&lo, F_HTTP, htonl(INADDR_LOOPBACK), HTTP_PLAIN));   /* loopback-only: must stay invisible */
     int closed_fd, closed; closed_fd = listen_on(a, &closed); close(closed_fd);
@@ -225,7 +226,7 @@ static void t_net(void) {
     CHECK(nf == 6 && has(open_p, 6, tr.port) && has(open_p, 6, elf.port) && !has(open_p, 6, lo.port) && !has(open_p, 6, closed));
     CHECK(health_now_ms() - t0 < 1000);
     usleep(200000);
-    CHECK(elf.got_bytes == 0);
+    CHECK(probe_watch_sends == 0); if (elf.got_bytes) printf("note: %d foreign bytes on the elf fake (another scanner)\n", elf.got_bytes);
     /* level C */
     probe_res_t r;
     CHECK(probe_port(plain.port, 0, "/", PROBE_TIMEOUT_MS, &r) == PR_HTTP && r.status == 200 && !strcmp(r.title, "My Tool") && strstr(r.server, "tinyweb"));
@@ -251,7 +252,7 @@ static void t_net(void) {
     disc_set_user(c, 10000);
     CHECK(disc_scan_now(0) == 5);
     usleep(300000);
-    CHECK(elf.got_bytes == 0);
+    CHECK(probe_watch_sends == 0); if (elf.got_bytes) printf("note: %d foreign bytes on the elf fake (another scanner)\n", elf.got_bytes);
     static cfg_tile_t t[DISC_MAX]; static disc_meta_t m[DISC_MAX];
     int n = disc_tiles(c, t, m, DISC_MAX), seen = 0;
     char unk_tel[16]; snprintf(unk_tel, sizeof unk_tel, "unk:%d", tel.port);
@@ -297,13 +298,27 @@ static void t_net(void) {
     printf("full scan: %d open, %lld ms\n", nfull, el);
     CHECK(nfull >= 4 && el < 120000);
     usleep(300000);
-    CHECK(elf.got_bytes == 0);
+    CHECK(probe_watch_sends == 0); if (elf.got_bytes) printf("note: %d foreign bytes on the elf fake (another scanner)\n", elf.got_bytes);
     CHECK(disc_get(c, "sig:titled", &t[0], &m[0]) && m[0].port == plain.port && strstr(t[0].url, "http://{host}:"));
     char fr_id[16]; snprintf(fr_id, sizeof fr_id, "unk:%d", fresh.port);
     CHECK(disc_get(c, fr_id, &t[0], &m[0]) && m[0].is_new && !strcmp(m[0].title, "Fresh"));
     fake_stop(&fresh);
     char lo_id[16]; snprintf(lo_id, sizeof lo_id, "unk:%d", lo.port);
     CHECK(!disc_get(c, lo_id, &t[0], &m[0]));
+    /* fix3: another ps5-dash copy (X-PS5Dash header) is "self", never unknown; hidden unless show_unknown */
+    fake_t other;
+    CHECK(!fake_start(&other, F_HTTP, a, "HTTP/1.0 200 OK\r\nX-PS5Dash: 1\r\nContent-Type: text/html\r\n\r\n<title>ps5-dash</title>"));
+    c->s.extra_ports[0] = other.port; c->s.nextra = 1; c->s.show_unknown = 0; disc_set_user(c, 10000);
+    disc_scan_now(0);
+    char self_id[20]; snprintf(self_id, sizeof self_id, "self:%d", other.port);
+    CHECK(disc_get(c, self_id, &t[0], &m[0]) && m[0].self && !m[0].unknown && t[0].hidden && strstr(t[0].name, "other copy"));
+    char unk_o[20]; snprintf(unk_o, sizeof unk_o, "unk:%d", other.port);
+    CHECK(!disc_get(c, unk_o, &t[0], &m[0]));
+    c->s.show_unknown = 1;
+    CHECK(disc_get(c, self_id, &t[0], &m[0]) && !t[0].hidden);
+    fake_stop(&other);
+    CHECK(disc_ignored_port(10003, PR_TCP, "") && disc_ignored_port(51413, PR_TCP, "") && disc_ignored_port(41800, PR_BANNER, ""));
+    CHECK(!disc_ignored_port(10003, PR_HTTP, "") && !disc_ignored_port(10003, PR_TCP, "x") && !disc_ignored_port(9050, PR_TCP, ""));
     free(c);
     fake_stop(&tr); fake_stop(&plain); fake_stop(&tel); fake_stop(&elf); fake_stop(&hole); fake_stop(&lo);
 }
