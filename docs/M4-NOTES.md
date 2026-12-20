@@ -47,3 +47,25 @@ patterns/theme default, or for an own picture the average of its top quarter (ca
 dim overlay. Applies to the title, status/summary and header buttons (their background becomes translucent dark or
 light to match). Settings card "Header text": Auto, 8 swatches, hex input, contrast ratio hint with a warning
 below 4.5:1. Unit tests check AA contrast on the light and dark preset colours.
+
+## 5. Circle, Options and Cross on the PS5 browser (fix3, after the 189170e test)
+- **Circle / Escape** is handled by the page only when there is something to close: a dialog (top of the stack),
+  move mode, edit mode, the settings page. Then `preventDefault`. With nothing open the event is left untouched,
+  so the browser goes back in its history and on the last step closes itself, as in every other PS5 app.
+- **No history entries**: home/settings are an in-memory page switch (`app.go`), the header buttons are
+  `<button>`s, not `#/settings` links. A `#/settings` in the URL is still read once as a deep link and dropped with
+  `history.replaceState` (adds no entry). Dialogs, pickers and move mode never touch the history.
+- **Options (F3)** toggles our settings: closed -> open, open -> closed, both `preventDefault`. With a dialog open
+  F3 is not ours (no `preventDefault`), so the browser's own Options menu is never blocked for good.
+  If the browser opens its menu on Options anyway, our handler still only toggles the page: no stuck state.
+- **Cross in cursor mode**: the browser turns Cross into a native click at its (hidden) cursor, which after
+  D-pad navigation may sit over any element (probe S4: `click.target = BODY`). Input mode: any mapped key
+  (arrows, Enter, Escape, F-keys) -> `pad`; a real pointer movement (>= 6 px between mousemove events; the
+  synthetic mousemove after scrolling repeats the same coordinates and is ignored) or a touch -> `pointer`.
+  In `pad` mode a capture-phase `mousedown` outside the focused element is cancelled (the focus stays) and a
+  native `click` (detail >= 1) outside it is cancelled and replaced by `.click()` on `document.activeElement`.
+  `element.click()` and keyboard activation have detail 0 and are never redirected, so nothing fires twice.
+  Move mode still takes Cross first (as "ok").
+- **Image files on the console**: the native file input does not work there (probe `file_dialog=false`): on a
+  console (UA contains `PlayStation`) only the server-side disk picker is shown, for backgrounds and now also for
+  own icons (`POST /api/v1/icons/import`, PNG); a computer or phone gets both buttons.
