@@ -57,6 +57,12 @@
     },
     "signatures": {
      "type": "integer"
+    },
+    "host_ip": {
+     "type": "string"
+    },
+    "network": {
+     "type": "boolean"
     }
    }
   },
@@ -303,7 +309,72 @@
    }
   },
   "scan": {
-   "type": "object"
+   "type": "object",
+   "required": [
+    "available",
+    "status"
+   ],
+   "properties": {
+    "available": {
+     "type": "boolean"
+    },
+    "status": {
+     "enum": [
+      "idle",
+      "running"
+     ]
+    },
+    "mode": {
+     "enum": [
+      "quick",
+      "full",
+      null
+     ]
+    },
+    "done": {
+     "type": "integer"
+    },
+    "total": {
+     "type": "integer"
+    },
+    "found": {
+     "type": "integer"
+    },
+    "new": {
+     "type": "integer"
+    },
+    "lastAt": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "lastMs": {
+     "type": "integer"
+    },
+    "intervalS": {
+     "type": "integer"
+    },
+    "services": {
+     "type": "integer"
+    },
+    "processes": {
+     "type": "boolean"
+    },
+    "filedesc": {
+     "enum": [
+      "off",
+      "on",
+      "timeout"
+     ]
+    },
+    "hostIp": {
+     "type": "string"
+    },
+    "network": {
+     "type": "boolean"
+    }
+   }
   },
   "pldmgr": {
    "type": "object"
@@ -322,6 +393,66 @@
      "detail": {
       "type": "string"
      }
+    }
+   }
+  },
+  "shortcut": {
+   "type": "object",
+   "required": [
+    "titleId",
+    "state",
+    "present"
+   ],
+   "properties": {
+    "titleId": {
+     "const": "DASH10000"
+    },
+    "state": {
+     "enum": [
+      "idle",
+      "running",
+      "installed",
+      "unchanged",
+      "removed",
+      "failed",
+      "timeout"
+     ]
+    },
+    "present": {
+     "type": "boolean"
+    },
+    "port": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "ip": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "deeplink": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "error": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "hung": {
+     "type": "boolean"
+    },
+    "at": {
+     "type": [
+      "integer",
+      "null"
+     ]
     }
    }
   }
@@ -385,7 +516,8 @@
     "source": {
      "enum": [
       "manual",
-      "signature"
+      "signature",
+      "discovered"
      ]
     },
     "signatureId": {
@@ -454,6 +586,56 @@
       },
       "edit": {
        "type": "boolean"
+      },
+      "pin": {
+       "type": "boolean"
+      }
+     }
+    },
+    "discovery": {
+     "type": "object",
+     "required": [
+      "port",
+      "kind",
+      "unknown",
+      "new",
+      "inactive",
+      "present"
+     ],
+     "properties": {
+      "port": {
+       "type": "integer"
+      },
+      "kind": {
+       "enum": [
+        "http",
+        "banner",
+        "tcp"
+       ]
+      },
+      "unknown": {
+       "type": "boolean"
+      },
+      "new": {
+       "type": "boolean"
+      },
+      "inactive": {
+       "type": "boolean"
+      },
+      "present": {
+       "type": "boolean"
+      },
+      "title": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "firstSeen": {
+       "type": "integer"
+      },
+      "lastSeen": {
+       "type": "integer"
       }
      }
     }

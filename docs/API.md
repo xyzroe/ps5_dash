@@ -1,4 +1,4 @@
-# ps5-dash REST API `/api/v1` (contract, M1)
+# ps5-dash REST API `/api/v1` (contract, M1 + M2)
 
 Changed only in `main`. Types: `web/src/types.ts` (UI + mock server), JSON schemas: `docs/schemas/`.
 Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009, see `server.fallback_port`).
@@ -45,7 +45,11 @@ Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009, 
 | `DELETE tiles/{id}` | — | 200 `{ok, rev}` · 404 |
 | `POST tiles/{id}/launch`, `…/update` | — | 501 (M4, via Payload Manager) |
 | `GET diag` | — | attachment `ps5-dash-diag.json`: server, notices, tile count, SSE clients, log tail |
-| `POST scan` · `POST pm/refresh` · `POST icons` · `POST background` · `DELETE backgrounds/{name}` · `GET/POST shortcut` | — | 501 `not_implemented` (M2/M4) |
+| `POST scan` | `{mode: "quick"\|"full"}` (empty body = quick) | 202 `{ok, started, mode, scan: Scan}`; `started: false` = a scan is already running · 422 bad mode. Progress/result in SSE `scan` |
+| `POST discovered/{id}/pin` | optional `{signatureId}` ("this is …" for an unknown port) | 201 `{rev, tile}`: the found tile becomes a pinned config tile (`sig:<id>`, or `man:u<N>` "Service :port" for an unknown one) · 404 `no_such_tile` · 409 `duplicate`/`too_many_tiles` · 422 unknown signatureId |
+| `GET shortcut` | — | 200 `Shortcut` |
+| `POST shortcut` | `{action: "reinstall"\|"remove"}` | 202 `Shortcut` (work runs in its own thread; result in the next `GET shortcut`/`state`) · 422 |
+| `POST pm/refresh` · `POST icons` · `POST background` · `DELETE backgrounds/{name}` | — | 501 `not_implemented` (M4) |
 | `POST shutdown` | — | 202; used by a newer copy to take the port over (single instance) |
 | `GET /`, `/index.html`, `/assets/*` | — | embedded UI: gzip if `Accept-Encoding: gzip`, `ETag` + 304; HTML `no-cache`, `app-<hash>.*` immutable 1 year. Dev: files in `/data/ps5-dash/www/` override (notice `dev_mode`) |
 
@@ -54,23 +58,65 @@ Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009, 
 { "etag": "W/\"s12-c3\"", "config_rev": 3,
   "server": { "app": "ps5-dash", "version": "…", "platform": "ps5", "port": 10000, "base_port": 10000,
               "fallback_port": false, "took_over": false, "uptime": 42, "dev_mode": false,
-              "config_readonly": false, "signatures": 73 },
+              "config_readonly": false, "signatures": 73, "host_ip": "192.168.1.50", "network": true },
   "settings": { …config.settings… }, "groups": [],
   "tiles": [ { "id": "man:u1", "name": {"en": "NAS", "ru": "NAS"}, "icon": null, "url": "http://{host}:8080/",
                "state": "online", "rttMs": 3, "lastStatus": null, "version": null, "source": "manual",
                "signatureId": null, "check": {"type": "http", "port": 8080, "path": "/", "expect": []},
                "pinned": true, "hidden": false, "order": 0, "groupId": null,
                "actions": {"open": true, "launch": false, "update": false, "edit": true} } ],
-  "scan": {"available": false, "status": "idle"}, "pldmgr": {"available": false},
+  "scan": { "available": true, "status": "idle", "mode": "quick", "done": 68, "total": 68, "found": 3, "new": 1,
+            "lastAt": 1797731457, "lastMs": 420, "intervalS": 60, "services": 3, "processes": true,
+            "filedesc": "off", "hostIp": "192.168.1.50", "network": true },
+  "shortcut": { "titleId": "DASH10000", "state": "installed", "present": true, "port": 10000, "ip": "192.168.1.50",
+                "deeplink": "http://192.168.1.50:10000/", "error": null, "hung": false, "at": 1797731457 },
+  "pldmgr": {"available": false},
   "notices": [ {"code": "fallback_port", "detail": "port 10000 is busy, using 10001"} ] }
 ```
+- `host_ip`/`network`: the console interface address (see "Addresses" below); `network: false` = no interface, loopback
+  fallback, the UI shows "no network".
+- Found tiles (discovery layer, M2) come after the config tiles: `source: "discovered"`, `pinned: false`,
+  `actions.edit: false`, `actions.pin: true` and
+  `"discovery": {"port", "kind": "http|banner|tcp", "unknown", "new", "inactive", "present", "title", "firstSeen", "lastSeen"}`.
+  Ids: `sig:<signatureId>` (recognised) or `unk:<port>` (unknown: `name: null`, the client shows
+  "Unknown service :port"; `hidden: true` unless `settings.show_unknown`). A found service that the config already
+  covers (same signature, or a config tile checking the same port) is not repeated. `inactive`: not pinned and not seen
+  for 24 h (the UI puts it in a collapsed "Inactive" group); forgotten after 7 days.
+- `scan.status`: `idle` | `running`; `filedesc` (level A', opt-in): `off` | `on` | `timeout`.
+- `shortcut.state`: `idle` | `running` | `installed` | `unchanged` | `removed` | `failed` | `timeout`; `hung: true` = an
+  AppInstUtil call never returned, no further attempts until restart.
 - `state`: `checking` (new/changed check, not yet run) · `online` · `offline` · `unknown` (check `none`).
 - `lastStatus` (offline only): last HTTP status, `-1` refused, `-2` timeout, `-3` malformed reply.
 - Notice codes: `fallback_port`, `config_from_bak`, `config_broken`, `config_newer`, `dev_mode`,
   `signatures_invalid`, `health_failed`.
 
+## Addresses (owner requirement 2026-12-20)
+Every local connection - health, scan, probe, Payload Manager client - goes to the console **interface address**
+(`src/core/netif.c`: an UP non-loopback non-link-local IPv4, wired before wireless; re-read every 10 s, so a new
+address after rest mode is picked up), never to 127.0.0.1: services may listen on the interface only. Loopback is
+used only when no interface exists. Tile links: the UI replaces `{host}` with the page's host, or with
+`server.host_ip` when the page itself was opened via loopback. The home-screen deeplink is
+`http://<interface ip>:<port>/` and is rewritten when the address or the port changes.
+
+## Discovery (M2, docs/PLAN.md §3)
+- Level A: process names (`sysctl KERN_PROC`) every 5 s - adds one match point when `match.process` fits.
+- Level A' (opt-in, off by default): create `/data/ps5-dash/discovery-filedesc` - listening ports of all processes via
+  `KERN_PROC_FILEDESC`, in a task with a 3 s timeout (a hang disables it until restart).
+- Level B: quick scan of the ports of all signatures + manual tiles + `scan.extra_ports` + earlier found ports, minus
+  `scan.exclude_ports` and our own port: non-blocking connect, 32 at once, 250 ms; at start, every
+  `scan_interval_s` and on `POST scan`. Full scan 1–65535 only on `POST scan {mode:"full"}`: 64 at once, 20 ms pause
+  per 1024 ports, progress in SSE `scan` (at most every 0.4 s).
+- Level C: quiet ports (9020, 9021, 3232, 9081, 9090, 47991 and signatures with `quiet: true`) get a connect only -
+  nothing is sent or read. Others: 300 ms banner wait without sending (FTP `220`, telnet), else one
+  `GET <path> HTTP/1.0` (paths: `/` plus `match.http.path` of signatures listing the port), ≤ 32 KB within 1.5 s.
+- Match points: port listed in the signature, HTTP status (explicit, or implicit "< 500"), each `headers` regex,
+  `title`, `server`, `body` regexes, `banner` regex, `process` regex. A signature matches with ≥ `match.min`
+  (default 2) points, or when `match.http.strong` and all its explicit conditions hold; an explicit condition that
+  fails rules the signature out; quiet signatures match on their open port. Best score wins; a tie = unknown.
+  Regex dialect (`src/core/minire.c`): literals, `.`, classes, `\d \w \s`, `* + ?`, `^ $`, case-insensitive.
+
 ## Health checks
-On 127.0.0.1 (the console itself): `tcp` = connect, `http` = `GET path`, only the status line is read; ok = status in
+On the console interface address: `tcp` = connect, `http` = `GET path`, only the status line is read; ok = status in
 `expect`, or any status < 500 if `expect` is empty. Timeout 1.5 s. Online tiles every `health_interval_s` (5 s),
 offline ones every 30 s. Hysteresis: a failed check of an online tile is retried after 1 s; the second failure in a
 row makes it offline (a stopped service is offline after ≤ interval + ~2.5 s; one dropped connect does not blink).
@@ -81,5 +127,7 @@ row makes it offline (a stopped service is offline after ≤ interval + ~2.5 s; 
 - `state` `{etag, tiles: [Tile]}` — tiles whose status/rtt changed (replace by id).
 - `config` `{config_rev}` — configuration changed: reload `state`.
 - `resync` `{}` — the client fell more than 64 events behind: reload `state`.
-- `toast` `{code}` — reserved (M2+).
+- `scan` `Scan` — scan started / progress / finished (same object as `state.scan`).
+- `resync` `{reason: "discovery"|"netif"}` — found services or the interface address changed: reload `state`.
+- `toast` `{code}` — reserved.
 Fallback without EventSource or after 3 stream errors: `GET state` every 5 s with `If-None-Match`.
