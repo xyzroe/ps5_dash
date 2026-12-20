@@ -4,7 +4,6 @@
 #include "log.h"
 #include "registry.h"
 #include "sse.h"
-#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -17,6 +16,10 @@
 #include <unistd.h>
 
 static char g_dir[192];
+/* own ctype helpers: keep the ELF's import list unchanged (scripts/allowed-imports.txt) */
+static int c_space(int c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'; }
+static int c_alpha(int c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+static int c_lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;   /* name allocation + file writes */
 
 /* ---- validation (pure) ---- */
@@ -54,7 +57,7 @@ int media_sniff(const unsigned char *d, size_t n, int *w, int *h) {
     if (n >= 3 && d[0] == 0xef && d[1] == 0xbb && d[2] == 0xbf) i = 3;
     for (size_t k = i; k < n; k++) if (!d[k]) return MT_NONE;
     for (;;) {
-        while (i < n && isspace(d[i])) i++;
+        while (i < n && c_space(d[i])) i++;
         if (i + 4 < n && !memcmp(d + i, "<?xml", 5)) { const char *e = memchr(d + i, '>', n - i); if (!e) return MT_NONE; i = (size_t)((const unsigned char *)e - d) + 1; continue; }
         if (i + 3 < n && !memcmp(d + i, "<!--", 4)) {
             size_t k = i + 4; while (k + 2 < n && memcmp(d + k, "-->", 3)) k++;
@@ -62,7 +65,7 @@ int media_sniff(const unsigned char *d, size_t n, int *w, int *h) {
         }
         break;
     }
-    if (i + 4 < n && !memcmp(d + i, "<svg", 4) && (isspace(d[i + 4]) || d[i + 4] == '>')) return MT_SVG;
+    if (i + 4 < n && !memcmp(d + i, "<svg", 4) && (c_space(d[i + 4]) || d[i + 4] == '>')) return MT_SVG;
     return MT_NONE;
 }
 
@@ -78,22 +81,22 @@ int media_svg_safe(const char *s, size_t n) {
     for (int i = 0; bad[i]; i++) if (ci_find(s, n, bad[i])) return 0;
     /* event handler attributes: whitespace + on[a-z]+ = */
     for (size_t i = 1; i + 3 < n; i++) {
-        if (!isspace((unsigned char)s[i - 1]) || tolower((unsigned char)s[i]) != 'o' || tolower((unsigned char)s[i + 1]) != 'n') continue;
+        if (!c_space((unsigned char)s[i - 1]) || c_lower((unsigned char)s[i]) != 'o' || c_lower((unsigned char)s[i + 1]) != 'n') continue;
         size_t k = i + 2;
-        while (k < n && isalpha((unsigned char)s[k])) k++;
-        while (k < n && isspace((unsigned char)s[k])) k++;
+        while (k < n && c_alpha((unsigned char)s[k])) k++;
+        while (k < n && c_space((unsigned char)s[k])) k++;
         if (k > i + 2 && k < n && s[k] == '=') return 0;
     }
     /* external references: href / xlink:href / url( must be local (#...) */
     for (const char *p = s; (p = ci_find(p, n - (size_t)(p - s), "href")); p += 4) {
         const char *q = p + 4;
-        while (q < s + n && (isspace((unsigned char)*q) || *q == '=')) q++;
+        while (q < s + n && (c_space((unsigned char)*q) || *q == '=')) q++;
         if (q < s + n && (*q == '"' || *q == '\'')) q++;
         if (q < s + n && *q != '#') return 0;
     }
     for (const char *p = s; (p = ci_find(p, n - (size_t)(p - s), "url(")); p += 4) {
         const char *q = p + 4;
-        while (q < s + n && (isspace((unsigned char)*q) || *q == '"' || *q == '\'')) q++;
+        while (q < s + n && (c_space((unsigned char)*q) || *q == '"' || *q == '\'')) q++;
         if (q < s + n && *q != '#') return 0;
     }
     return 1;
