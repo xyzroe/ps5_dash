@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Discovery layer (docs/PLAN.md §3): scanner thread = level A (process names, every 5 s), optional A' (listening
-   ports per process, opt-in: file <data>/discovery-filedesc, run with a timeout), B (quick scan of known ports at
+/* Discovery layer (docs/PLAN.md §3): scanner thread = level A (process names, every 5 s), (A' listening ports per
+   process rejected: S2 FAIL on 12.60), B (quick scan of known ports at
    start, every scan_interval_s and on request; full 1-65535 only on request) and C (probe + signature match).
    Keeps what was found in memory and in <data>/state.json and turns it into runtime tiles the config does not
    already have ("sig:<id>" for recognised services, "unk:<port>" for unknown ones - hidden unless show_unknown).

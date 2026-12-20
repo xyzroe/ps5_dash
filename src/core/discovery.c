@@ -37,7 +37,7 @@ static int g_user_ports[MAX_USER], g_nuser, g_excl[CFG_MAX_PORTS], g_nexcl, g_se
 static char g_procs[MAX_PROCS][PLAT_COMM_MAX];
 static int g_nprocs = -1;
 /* scan status */
-static int g_running, g_req_full, g_req_quick, g_full_mode, g_done, g_total, g_found, g_new, g_aprime = -1;
+static int g_running, g_req_full, g_req_quick, g_full_mode, g_done, g_total, g_found, g_new;
 static long long g_last_at, g_last_ms, g_progress_ms;
 static char g_last_mode[8] = "";
 static void (*g_cb)(void), (*g_netif_cb)(void);
@@ -184,32 +184,8 @@ static void identify(int port, const char *const *procs, int nprocs, ident_t *ou
     }
 }
 
-/* level A' in a task with a timeout: KERN_PROC_FILEDESC over all processes may be slow or hang on some FW */
-static int g_ap_ports[256];
-static int ap_task(jbuf_t *j, void *arg) {
-    int k = plat_listen_ports(g_ap_ports, 256);
-    jb_obj_begin(j); jb_key(j, "ports"); jb_arr_begin(j);
-    for (int i = 0; i < k; i++) { jb_val_comma(j); jb_printf(j, "%d", g_ap_ports[i]); }
-    jb_arr_end(j); jb_kv_int(j, "n", k); jb_obj_end(j);
-    return k < 0;
-}
-static int g_ap_hung;
-static int aprime(int *out, int max) {
-    if (g_ap_hung) return -2;
-    jbuf_t j; jb_init(&j);
-    int rc = 0, tr = task_run_timeout(ap_task, NULL, 3000, &j, &rc), k = -1;
-    if (tr == 1) { g_ap_hung = 1; lg("discovery: level A' timed out, disabled until restart"); k = -2; }
-    else if (tr == 0 && !j.oom) {
-        jnode_t *o = jp_parse(j.buf, j.len, NULL, 0);
-        const jnode_t *a = jp_get(o, "ports");
-        k = 0;
-        for (const jnode_t *x = a ? a->child : NULL; x && k < max; x = x->next) out[k++] = (int)x->n;
-        if (jp_num(o, "n", -1) < 0) k = -1;
-        jp_free(o);
-    }
-    jb_free(&j);
-    return k;
-}
+/* level A' (listening ports per process, KERN_PROC_FILEDESC) was REJECTED on 12.60: S2a FAIL (sysctl error for 99 of
+   101 processes, no sockets), S2b pcblist ENOENT (docs/probe-12.60.json). The probe keeps the spike as a recorded result. */
 
 static int run_scan(int full) {
     static int ports[65536];       /* only the scanner thread (or a host test) runs scans */
@@ -235,17 +211,6 @@ static int run_scan(int full) {
     g_total = n;
     pthread_mutex_unlock(&mu);
     for (int i = 0; i < nprocs; i++) procv[i] = procs[i];
-    char flag[256]; struct stat st;
-    snprintf(flag, sizeof flag, "%s/discovery-filedesc", g_dir);
-    if (!full && !stat(flag, &st)) {          /* level A' (opt-in) */
-        static int lp[256];
-        int k = aprime(lp, 256);
-        pthread_mutex_lock(&mu);
-        g_aprime = k;
-        for (int i = 0; i < k; i++) n = add_port(ports, n, 65536, lp[i]);
-        g_total = n;
-        pthread_mutex_unlock(&mu);
-    }
     publish_scan();
     int found = full ? scan_ports(ports, n, SCAN_FULL_CONC, SCAN_TIMEOUT_MS, open_p, DISC_MAX * 2, g_quit, on_progress, NULL, 1024, 20)
                      : scan_ports(ports, n, SCAN_QUICK_CONC, SCAN_TIMEOUT_MS, open_p, DISC_MAX * 2, g_quit, on_progress, NULL, 0, 0);
@@ -309,7 +274,7 @@ void disc_scan_json(jbuf_t *j) {
     jb_kv_int(j, "intervalS", g_interval);
     jb_kv_int(j, "services", g_nd);
     jb_kv_bool(j, "processes", g_nprocs >= 0);
-    jb_kv_str(j, "filedesc", g_aprime == -1 ? "off" : g_aprime == -2 ? "timeout" : "on");
+    jb_kv_str(j, "filedesc", "off");   /* level A' rejected (S2 FAIL on 12.60); field kept for the schema */
     char ip[48]; int real = netif_ip(ip, sizeof ip);
     jb_kv_str(j, "hostIp", ip); jb_kv_bool(j, "network", real);
     jb_obj_end(j);
