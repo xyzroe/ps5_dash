@@ -14,9 +14,14 @@
 #define DISC_FORGET_S     (7 * 24 * 3600)
 #define DISC_PROC_S       5
 #define DISC_NETIF_S      10
+#define DISC_ID_WORKERS   8      /* level C probes in parallel (quick scan <= 3 s with 16 open ports) */
+#define DISC_SELF_SIG     "@self" /* marker in dentry.sig / state.json for our own copies */
+#define DISC_OWN_FIRST    10000  /* our base port .. fallback range */
+#define DISC_OWN_LAST     10009
 typedef struct {
     int port, kind;              /* kind: PR_* from svcprobe.h */
     int unknown, is_new, inactive, present;
+    int self;                    /* another ps5-dash copy (answers with X-PS5Dash): shown only with show_unknown */
     char title[128];
     long long first_seen, last_seen;
 } disc_meta_t;
@@ -35,6 +40,8 @@ void disc_scan_json(jbuf_t *j);
 /* runtime tiles for found services the config does not cover; returns the count */
 int disc_tiles(const cfg_t *c, cfg_tile_t *out, disc_meta_t *meta, int max);
 /* tile (as disc_tiles builds it) by id; 1 if found */
+/* 1 = never listed: silent sockets in our own port range, Transmission's BitTorrent peer ports */
+int disc_ignored_port(int port, int kind, const char *sig);
 int disc_get(const cfg_t *c, const char *id, cfg_tile_t *out, disc_meta_t *meta);
 /* host tests: run one scan synchronously (no thread needed); returns the number of found services */
 int disc_scan_now(int full);
