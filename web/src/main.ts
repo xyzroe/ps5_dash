@@ -57,6 +57,7 @@ installNav({
     if (app.editMode) { app.editMode = false; render(); return; }
     if (app.route === 'settings') location.hash = '#/';
   },
+  settings: function () { if (!modalOpen()) location.hash = app.route === 'settings' ? '#/' : '#/settings'; },
   menu: function (el) {
     const id = el.getAttribute('data-tile');
     const tile = app.state && app.state.tiles.filter(function (x) { return x.id === id; })[0];

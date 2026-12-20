@@ -149,3 +149,15 @@ test('console picker rows: roots, up, folders, pictures, size limit', () => {
   assert.equal(U.fmtSize(4096), '4 KB');
   assert.equal(U.fmtSize(4.5 * 1048576), '4.5 MB');
 });
+
+test('PS5 key map (probe S4, 12.60): key/keyCode, code is ignored', () => {
+  const k = (key, keyCode) => U.keyAction({ key, keyCode, code: 'Unidentified' });
+  assert.equal(k('ArrowUp', 38), 'up'); assert.equal(k(undefined, 40), 'down');
+  assert.equal(k('ArrowLeft', 37), 'left'); assert.equal(k('', 39), 'right');
+  assert.equal(k('Escape', 27), 'back'); assert.equal(k(undefined, 27), 'back');
+  assert.equal(k('F2', 113), 'menu'); assert.equal(k('F3', 114), 'settings');
+  assert.equal(k('F5', 116), 'prev'); assert.equal(k('F6', 117), 'next');
+  assert.equal(k('F7', 118), 'l2'); assert.equal(k('F8', 119), 'r2');
+  assert.equal(k('Enter', 13), 'ok');
+  assert.equal(k('a', 65), null);
+});

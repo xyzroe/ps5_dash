@@ -61,7 +61,6 @@ static int sp_s1(jbuf_t *j, void *a) { (void)a; return plat_spike_proclist(j); }
 static int sp_s2a(jbuf_t *j, void *a) { (void)a; return plat_spike_filedesc_sockets(j); }
 static int sp_s2b(jbuf_t *j, void *a) { (void)a; return plat_spike_pcblist(j); }
 static int sp_s6(jbuf_t *j, void *a) { (void)a; return plat_spike_shortcut(g_sc_action, g_port, j); }
-static int sp_s7(jbuf_t *j, void *a) { (void)a; return plat_spike_lang(j); }
 static int sp_s8(jbuf_t *j, void *a) { (void)a; return spike_pm(j); }
 
 typedef struct {
@@ -76,7 +75,6 @@ static spike_t g_spikes[] = {
     { "S2a", sp_s2a, 8000,  0 },
     { "S2b", sp_s2b, 5000,  0 },
     { "S6",  sp_s6,  15000, 0 },
-    { "S7",  sp_s7,  5000,  0 },
     { "S8",  sp_s8,  7000,  0 },
 };
 #define NSPIKES (sizeof g_spikes / sizeof *g_spikes)

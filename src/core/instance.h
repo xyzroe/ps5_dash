@@ -14,4 +14,10 @@ int instance_identify(int port, int rounds, int tmo_ms);
 int instance_acquire(int base, int span, int *port, int *took_over);
 /* background: every ~3 s tries to bind base; on success swaps srv's listening socket and calls on_moved(base) */
 int instance_reclaim_start(int base, http_server_t *srv, void (*on_moved)(int port), volatile int *quit);
+/* logs pid/ppid/stat/flag/threads/name of a peer; 1 if it is STOPPED (stat 4) */
+int instance_log_peer(int pid, const char *when);
+/* "" or why the base port could not be taken (shown in the fallback notification / notice) */
+const char *instance_busy_reason(void);
+/* the quit flag (SIGTERM / shutdown): the take-over loop gives up when a newer copy asks us to quit */
+void instance_set_quit(volatile int *q);
 #endif
