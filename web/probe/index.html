@@ -42,7 +42,7 @@ textarea,input[type=text]{font:inherit;font-size:18px;background:#0c0f15;color:#
   <pre id="report-view" style="display:none"></pre>
 </div>
 
-<div class="card"><h2>Сервер: S1, S2, S7, S8</h2><div id="srv"></div>
+<div class="card"><h2>Сервер: S1, S2, S8</h2><div id="srv"></div>
 <div class="row small">S8 catalog id: <input type="text" id="pm-id" value="ps5-dash" style="width:240px"></div></div>
 
 <div class="card"><h2>S3 — возможности WebKit</h2>
@@ -131,7 +131,7 @@ function initQuestions() {
 
 /* ---- server spikes ---- */
 var SRV = [['S1', 'Процессы (sysctl KERN_PROC)'], ['S2a', 'Сокеты процессов (KERN_PROC_FILEDESC)'],
-           ['S2b', 'TCP pcblist (LISTEN-порты)'], ['S7', 'Язык консоли (dlsym, опц.)'], ['S8', 'Payload Manager info/status']];
+           ['S2b', 'TCP pcblist (LISTEN-порты)'], ['S8', 'Payload Manager info/status']];
 function srvRow(id, title) {
   return '<div class="row" id="row-' + id + '"><span class="st WAIT" id="st-' + id + '">—</span><b>' + id + '</b> ' + esc(title) +
     ' <span class="small muted" id="ms-' + id + '"></span> <button data-run="' + id + '">Запустить</button>' +
@@ -144,7 +144,6 @@ function summary(id, d) {
     if (id === 'S2a') return d.inet_sockets + ' inet-сокетов из ' + d.socket_entries + ' (' + d.procs_ok + '/' + d.procs + ' процессов): ' +
       d.sockets.map(function (s) { return s.name + ':' + s.local_port; }).join(', ');
     if (id === 'S2b') return 'LISTEN: ' + (d.listen || []).join(', ') + ' (записей ' + d.records + ', несовпадений длины ' + d.len_mismatch + ')';
-    if (id === 'S7') return 'lang_id=' + d.lang_id + ' (' + d.lang + ')';
     if (id === 'S8') return 'info HTTP ' + d.info.http + ', status HTTP ' + d.status.http;
   } catch (e) {}
   return '';
@@ -220,14 +219,14 @@ function s3() {
 }
 
 /* ---- S4: key codes ---- */
-var KEYS = ['↑ Вверх', '↓ Вниз', '← Влево', '→ Вправо', '✕ Крест', '○ Круг', '□ Квадрат', '△ Треугольник', 'Options', 'L1', 'R1', 'L2', 'R2'];
+var KEYS = ['↑ Вверх', '↓ Вниз', '← Влево', '→ Вправо', '✕ Крест — нажмите, ожидается click, не клавиша', '○ Круг', '□ Квадрат', '△ Треугольник', 'Options', 'L1', 'R1', 'L2', 'R2'];
 var s4i = -1, s4timer = null;
 function keyRec(e) { return { key: e.key || null, code: e.code || null, keyCode: e.keyCode || 0, which: e.which || 0, type: e.type }; }
 function s4render() {
   var h = '';
   for (var i = 0; i < KEYS.length; i++) {
     var t = S.s4.targets[KEYS[i]];
-    h += '<tr><td>' + esc(KEYS[i]) + '</td><td>' + (t ? (t.missed ? badge('SKIP') : esc('key=' + t.key + ' code=' + t.code + ' keyCode=' + t.keyCode)) : '—') + '</td></tr>';
+    h += '<tr><td>' + esc(KEYS[i]) + '</td><td>' + (t ? (t.missed ? badge('SKIP') : t.type === 'click' ? badge('PASS') + ' ' + esc('click on ' + t.target) : esc('key=' + t.key + ' code=' + t.code + ' keyCode=' + t.keyCode)) : '—') + '</td></tr>';
   }
   $('s4-tab').innerHTML = h;
 }
@@ -248,6 +247,13 @@ function onKey(e) {
   }
 }
 document.addEventListener('keydown', onKey, true);
+/* 12.60 (report 0bf6fe7): Cross sends NO key event, only a native click on the focused element */
+document.addEventListener('click', function (e) {
+  if (s4i < 0 || KEYS[s4i].indexOf('✕') !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  var r = { key: null, code: null, keyCode: 0, which: 0, type: 'click', target: (e.target && e.target.tagName) || null, detail: e.detail };
+  S.s4.log.push(r); S.s4.targets[KEYS[s4i]] = r; s4render(); s4next();
+}, true);
 document.addEventListener('keyup', function (e) { if (s4i >= 0) { S.s4.log.push(keyRec(e)); e.preventDefault(); } }, true);
 window.addEventListener('popstate', function () { S.s4.log.push({ type: 'popstate' }); if (s4i >= 0) { history.pushState({ p: 1 }, ''); } });
 function pollPads() {
@@ -303,7 +309,7 @@ document.addEventListener('click', function (e) {
 });
 $('run-all').onclick = function () {
   s3(); s5start();
-  var queue = ['S1', 'S2a', 'S2b', 'S7', 'S8'];
+  var queue = ['S1', 'S2a', 'S2b', 'S8'];
   (function next() {
     var id = queue.shift();
     if (!id) { run('S6', '&action=status'); return; }
