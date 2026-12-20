@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "netclient.h"
+#include "netif.h"
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -36,7 +37,7 @@ int net_http_req(const char *method, int port, const char *path, const char *ext
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
     struct sockaddr_in a; memset(&a, 0, sizeof a);
     a.sin_family = AF_INET; a.sin_port = htons((unsigned short)port);
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    a.sin_addr.s_addr = netif_addr();
     int rc = -1;
     char *raw = NULL;
     if (connect(fd, (struct sockaddr *)&a, sizeof a) && errno != EINPROGRESS) goto out;
@@ -45,9 +46,10 @@ int net_http_req(const char *method, int port, const char *path, const char *ext
     if (left <= 0 || poll(&pf, 1, (int)left) <= 0) { rc = -2; goto out; }
     int err = 0; socklen_t el = sizeof err;
     if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &el) || err) goto out;
-    char req[640];
-    int n = snprintf(req, sizeof req, "%s %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n%sContent-Length: 0\r\nConnection: close\r\n\r\n",
-                     method, path, port, extra_headers ? extra_headers : "");
+    char req[640], hip[48];
+    netif_ip(hip, sizeof hip);
+    int n = snprintf(req, sizeof req, "%s %s HTTP/1.1\r\nHost: %s:%d\r\n%sContent-Length: 0\r\nConnection: close\r\n\r\n",
+                     method, path, hip, port, extra_headers ? extra_headers : "");
     if (n < 0 || (size_t)n >= sizeof req) { rc = -3; goto out; }
     for (int off = 0; off < n;) {
         pf.events = POLLOUT; left = deadline - now_ms();

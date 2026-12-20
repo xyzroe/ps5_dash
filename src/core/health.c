@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "health.h"
 #include "log.h"
+#include "netif.h"
 #include "registry.h"
 #include <arpa/inet.h>
 #include <errno.h>
@@ -44,7 +45,7 @@ int health_check_tcp(int port, int timeout_ms, int *rtt_ms, int *status) {
     if (fd < 0) return 0;
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
     struct sockaddr_in a; memset(&a, 0, sizeof a);
-    a.sin_family = AF_INET; a.sin_port = htons((unsigned short)port); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    netif_sockaddr(&a, port);
     int ok = 0;
     if (!connect(fd, (struct sockaddr *)&a, sizeof a)) ok = 1;
     else if (errno == EINPROGRESS) {
@@ -67,7 +68,7 @@ int health_check_http(int port, const char *path, const int *expect, int nexpect
     if (fd < 0) return 0;
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
     struct sockaddr_in a; memset(&a, 0, sizeof a);
-    a.sin_family = AF_INET; a.sin_port = htons((unsigned short)port); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    netif_sockaddr(&a, port);
     struct pollfd pf = { fd, POLLOUT, 0 };
     char buf[256]; size_t got = 0;
     int st = -1;
@@ -75,7 +76,8 @@ int health_check_http(int port, const char *path, const int *expect, int nexpect
     if (poll(&pf, 1, (int)(deadline - health_now_ms())) != 1) { st = -2; goto out; }
     int e = 0; socklen_t el = sizeof e;
     if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &e, &el) || e) goto out;
-    int n = snprintf(buf, sizeof buf, "GET %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nUser-Agent: ps5-dash-health\r\nConnection: close\r\n\r\n", path, port);
+    char hip[48]; netif_ip(hip, sizeof hip);
+    int n = snprintf(buf, sizeof buf, "GET %s HTTP/1.1\r\nHost: %s:%d\r\nUser-Agent: ps5-dash-health\r\nConnection: close\r\n\r\n", path, hip, port);
     if (n <= 0 || (size_t)n >= sizeof buf || send(fd, buf, (size_t)n, 0) != n) { st = -3; goto out; }
     st = -2;
     while (got < sizeof buf - 1) {
