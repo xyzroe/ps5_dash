@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Spatial navigation for the D-pad / gamepad / keyboard (docs/PLAN.md §5.3): Arrow* moves focus to the nearest
 // focusable element in that direction (projection distance + lateral deviation), Enter = activate, Escape = back,
-// F2 / "m" = tile menu (Square key code is confirmed by spike S4). Elements take part with the attribute data-nav;
+// F2 / "m" = tile menu, F3 = settings, F5/F6 (L1/R1) = previous/next group; key map in keys.ts (probe S4, 12.60).
+// Cross sends no key on the PS5, only a native click: move mode takes that click as "ok". Elements take part with the attribute data-nav;
 // an open dialog ([data-nav-scope]) traps the focus. Gamepad API is polled only if present (feature-detect).
+import { isDir, keyAction } from './keys';
 export type Dir = 'left' | 'right' | 'up' | 'down';
 export interface Rect { left: number; top: number; width: number; height: number }
 
@@ -29,9 +31,7 @@ export function pickNext(from: Rect, cands: Rect[], dir: Dir): number {
   return best;
 }
 
-const KEYS: { [k: string]: Dir } = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Left: 'left', Right: 'right', Up: 'up', Down: 'down' };
 let sawKeys = false;   // the browser already maps the D-pad to arrow keys: then the Gamepad API is ignored
-const CODES: { [k: number]: Dir } = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
 
 function visible(el: HTMLElement): boolean {
   if ((el as any).disabled) return false;
@@ -76,6 +76,8 @@ export interface NavHandlers {
   back(): void; menu(el: HTMLElement): void;
   /** modes that take the D-pad over (tile move mode): return true if consumed */
   intercept?(k: Dir | 'ok' | 'back'): boolean;
+  /** Options (F3): open the settings */
+  settings?(): void;
 }
 
 function isTextInput(el: Element | null): boolean {
@@ -87,24 +89,48 @@ function isTextInput(el: Element | null): boolean {
   return type === 'text' || type === 'number' || type === 'url' || type === 'search';
 }
 
+/** L1/R1: focus the first element of the previous/next tile group (section.group), wrapping */
+export function jumpGroup(step: number): boolean {
+  const groups = Array.prototype.slice.call(scopeRoot().querySelectorAll('section.group, section.tiles')) as HTMLElement[];
+  if (groups.length < 2) return false;
+  const cur = document.activeElement as HTMLElement | null;
+  let idx = -1;
+  for (let i = 0; i < groups.length; i++) if (cur && groups[i].contains(cur)) idx = i;
+  for (let k = 1; k <= groups.length; k++) {
+    const g = groups[((idx < 0 ? (step > 0 ? -1 : 0) : idx) + step * k + groups.length * k) % groups.length];
+    const f = g.querySelector('[data-nav]') as HTMLElement | null;
+    if (f && visible(f)) { focusEl(f); return true; }
+  }
+  return false;
+}
+
 export function installNav(handlers: NavHandlers): void {
   document.addEventListener('keydown', function (e: KeyboardEvent) {
-    const dir = KEYS[e.key] || CODES[e.keyCode];
+    const act = keyAction(e);
+    const dir = isDir(act) ? act : null;
     const active = document.activeElement;
-    const ik: Dir | 'ok' | 'back' | null = dir || (e.key === 'Enter' || e.keyCode === 13 ? 'ok' : e.key === 'Escape' || e.key === 'Esc' || e.keyCode === 27 ? 'back' : null);
-    if (ik && handlers.intercept && !isTextInput(active) && handlers.intercept(ik)) { e.preventDefault(); return; }
+    const text = isTextInput(active);
+    const ik: Dir | 'ok' | 'back' | null = dir || (act === 'ok' ? 'ok' : act === 'back' ? 'back' : null);
+    if (ik && handlers.intercept && !text && handlers.intercept(ik)) { e.preventDefault(); return; }
     if (dir) {
       sawKeys = true;
       // inside a text field left/right edit the text; up/down still navigate
-      if (isTextInput(active) && (dir === 'left' || dir === 'right')) return;
+      if (text && (dir === 'left' || dir === 'right')) return;
       if (move(dir)) e.preventDefault();
       return;
     }
-    if (e.key === 'Escape' || e.key === 'Esc' || e.keyCode === 27) { e.preventDefault(); handlers.back(); return; }
-    if ((e.key === 'F2' || e.keyCode === 113 || (e.key === 'm' && !isTextInput(active))) && active && (active as HTMLElement).hasAttribute('data-tile')) {
-      e.preventDefault(); handlers.menu(active as HTMLElement);
+    if (act === 'back') { e.preventDefault(); handlers.back(); return; }
+    if ((act === 'menu' || (e.key === 'm' && !text)) && active && (active as HTMLElement).hasAttribute('data-tile')) {
+      e.preventDefault(); handlers.menu(active as HTMLElement); return;
     }
+    if (act === 'settings' && handlers.settings) { e.preventDefault(); handlers.settings(); return; }
+    if ((act === 'prev' || act === 'next') && !text) { if (jumpGroup(act === 'next' ? 1 : -1)) e.preventDefault(); }
   });
+  // Cross on the PS5 = a click on the focused element, with no key event: a mode that owns "ok" (tile move) gets it
+  // first, so the tile link does not open while moving
+  document.addEventListener('click', function (e: MouseEvent) {
+    if (handlers.intercept && handlers.intercept('ok')) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
   pollGamepad(handlers);
 }
 
