@@ -2,7 +2,8 @@
 // API types (contract: docs/API.md, JSON schemas: docs/schemas/). Shared by the UI and the mock server.
 export type LangMap = { [lang: string]: string };
 export type TileState = 'online' | 'offline' | 'checking' | 'unknown';
-export type CheckType = 'http' | 'tcp' | 'none';
+/** http: GET path; a service that accepts but answers no HTTP counts as online (server health.c); none: off */
+export type CheckType = 'http' | 'none';
 
 export interface Check { type: CheckType; port: number; path: string; expect: number[] }
 
@@ -14,7 +15,6 @@ export interface Tile {
   state: TileState;
   rttMs: number | null;
   lastStatus: number | null;
-  version: string | null;
   source: 'manual' | 'signature' | 'discovered';
   /** only on tiles of the discovery layer (not in config yet) */
   discovery?: Discovery;
@@ -24,33 +24,32 @@ export interface Tile {
   hidden: boolean;
   order: number;
   groupId: string | null;
-  actions: { open: boolean; launch: boolean; update: boolean; edit: boolean; pin?: boolean };
+  /** pin: a found tile can be added to the config; unpin: a config tile from a signature can go back to the found
+   *  layer; stop: running payload with a known process (server pstop.h) */
+  actions: { open: boolean; launch: boolean; stop?: boolean; edit: boolean; pin?: boolean; unpin?: boolean };
   /** Payload Manager binding (signature pm_id or manual); pm = cached PM status, null without pm_id */
   pm_id?: string | null;
   pm?: TilePm | null;
+  /** the payload's icon from Payload Manager, cached by the server (/icon/pm/<key>.<ext>), null if none */
+  pm_icon?: string | null;
 }
-export interface PmSlot {
-  slot: string; kind: string; installed_version: string; latest_version: string | null;
-  update_available: boolean; updatable: boolean; reason: string | null; stale: boolean;
-}
-export interface TilePm {
-  id: string; known: boolean; installed: boolean; error: string | null; task: 'launch' | 'update' | null;
-  slots: PmSlot[]; installed_version: string | null; latest_version: string | null; update_available: boolean; stale: boolean;
-}
+export interface PmSlot { slot: string; kind: string }
+export interface TilePm { id: string; known: boolean; installed: boolean; error: string | null; task: 'launch' | null; slots: PmSlot[] }
+/** GET /api/v1/pm/catalog: what Payload Manager can offer for a tile binding */
+export interface PmCatalog { payloads: { id: string; name: string; installed: boolean }[] }
 export interface PmState {
   checked?: boolean; available: boolean; reachable?: boolean; enabled?: boolean; api?: number; version?: string | null;
   error?: 'pm_unavailable' | 'pm_api_disabled' | 'pm_too_old' | null; detail?: string | null; host?: string | null; port?: number;
-  checked_at?: number; refreshed_at?: number; refreshing?: boolean; tasks?: { id: string; tile: string; action: string }[];
+  checked_at?: number; catalog?: number; tasks?: { id: string; tile: string; action: string }[];
 }
 export interface MediaItem { name: string; url: string; w?: number; h?: number }
 export interface MediaState {
   patterns: MediaItem[]; backgrounds: MediaItem[]; icons: MediaItem[];
   limits: { icon_bytes: number; background_bytes: number; icons: number; backgrounds: number };
 }
-/** SSE "task": progress / result of a launch or update through Payload Manager */
+/** SSE "task": progress / result of a launch through Payload Manager */
 export interface TaskEvent {
-  id: string; tile: string; pm_id: string; action: 'launch' | 'update'; status: 'running' | 'done' | 'error';
-  elapsed_s: number; code: string | null; updated?: boolean; version?: string; previous_version?: string;
+  id: string; tile: string; pm_id: string; action: 'launch'; status: 'running' | 'done' | 'error'; elapsed_s: number; code: string | null;
 }
 
 export interface Settings {
@@ -62,6 +61,8 @@ export interface Settings {
   background: { kind: 'color' | 'pattern' | 'upload'; value: string; fit: 'cover' | 'contain' | 'tile'; dim: number; blur?: number; scale?: number };
   tile_alpha?: number;
   header_color?: string;   // 'auto' | #rrggbb
+  /** default tile icon: Payload Manager's icon of the payload, or a built-in glyph by keywords */
+  icon_source?: 'pm' | 'builtin';
   health_interval_s: number;
   scan_interval_s: number;
   show_offline: boolean;
@@ -89,6 +90,8 @@ export interface ServerInfo {
   fallback_port: boolean; took_over: boolean; uptime: number; dev_mode: boolean; config_readonly: boolean; signatures: number;
   /** console LAN address (interface); links and host:port use it, not location.hostname; network=false: no interface (loopback fallback) */
   host_ip?: string; network?: boolean;
+  /** project page (build constant REPO_URL) for the footer */
+  repo?: string;
 }
 
 export interface Group { id: string; name: LangMap; order: number; collapsed: boolean }

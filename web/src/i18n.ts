@@ -7,7 +7,6 @@ import ru from '../locales/ru.json';
 
 type Dict = { [k: string]: string };
 const LOCALES: { [lang: string]: Dict } = { en: en as Dict, ru: ru as Dict };
-export const LANGS = ['en', 'ru'];
 let cur = 'en';
 
 export function pluralForm(lang: string, n: number): string {

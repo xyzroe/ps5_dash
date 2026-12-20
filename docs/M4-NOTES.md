@@ -55,9 +55,9 @@ below 4.5:1. Unit tests check AA contrast on the light and dark preset colours.
 - **No history entries**: home/settings are an in-memory page switch (`app.go`), the header buttons are
   `<button>`s, not `#/settings` links. A `#/settings` in the URL is still read once as a deep link and dropped with
   `history.replaceState` (adds no entry). Dialogs, pickers and move mode never touch the history.
-- **Options (F3)** toggles our settings: closed -> open, open -> closed, both `preventDefault`. With a dialog open
-  F3 is not ours (no `preventDefault`), so the browser's own Options menu is never blocked for good.
-  If the browser opens its menu on Options anyway, our handler still only toggles the page: no stuck state.
+- **Options (F3)**: superseded in ux3 (owner) — the app does not handle F3 at all (no `preventDefault`, no hint): it
+  belongs to the browser. Settings open with the header button (D-pad reachable). The touchpad click code is being
+  measured by the probe (S4 «Тачпад»); no touchpad action until it is known.
 - **Cross in cursor mode**: the browser turns Cross into a native click at its (hidden) cursor, which after
   D-pad navigation may sit over any element (probe S4: `click.target = BODY`). Input mode: any mapped key
   (arrows, Enter, Escape, F-keys) -> `pad`; a real pointer movement (>= 6 px between mousemove events; the

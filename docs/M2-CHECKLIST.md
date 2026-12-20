@@ -83,7 +83,7 @@ stat 4 - only go away with a restart).
 4. Probe: S7 is gone, "Run all" does not bring the payload down. S4: on "✕ Cross" press Cross - the row shows
    PASS "click on BUTTON" (Cross sends no key, only a click).
 5. Dashboard with the controller: ✕ opens a tile; □ (F2) tile menu -> Move, D-pad, ✕ finishes the move (does not open
-   the tile); ○ back; Options (F3) opens/closes the settings; L1/R1 jump between tile groups.
+   the tile); ○ back; Options (F3) is left to the browser (ux3); L1/R1 jump between tile groups.
 Send: the log file (or GET /api/v1/diag) and a photo/list of the processes if two copies are left.
 
 ## fix-nav-config (после 189170e): навигация, конфиг, сканер
