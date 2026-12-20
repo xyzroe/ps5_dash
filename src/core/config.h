@@ -35,6 +35,8 @@ typedef struct {
     char lang[8], theme[8], accent[8], tile_size[2];
     char bg_kind[8], bg_value[128], bg_fit[8];
     double bg_dim;
+    int bg_blur;            /* px, 0..20 (M4) */
+    int tile_alpha;         /* tile background opacity in %, 40..100 (M4) */
     int health_interval_s, scan_interval_s, show_offline, show_unknown;
     int extra_ports[CFG_MAX_PORTS], nextra, exclude_ports[CFG_MAX_PORTS], nexclude;
 } cfg_settings_t;

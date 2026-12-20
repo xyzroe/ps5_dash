@@ -1,0 +1,330 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "media.h"
+#include "api.h"
+#include "log.h"
+#include "registry.h"
+#include "sse.h"
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static char g_dir[192];
+static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;   /* name allocation + file writes */
+
+/* ---- validation (pure) ---- */
+static unsigned be16(const unsigned char *p) { return (unsigned)p[0] << 8 | p[1]; }
+static unsigned be32(const unsigned char *p) { return (unsigned)p[0] << 24 | (unsigned)p[1] << 16 | (unsigned)p[2] << 8 | p[3]; }
+
+int media_sniff(const unsigned char *d, size_t n, int *w, int *h) {
+    *w = *h = 0;
+    static const unsigned char png[8] = { 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a };
+    if (n >= 33 && !memcmp(d, png, 8) && !memcmp(d + 12, "IHDR", 4)) {
+        *w = (int)be32(d + 16); *h = (int)be32(d + 20);
+        if (*w <= 0 || *h <= 0) return MT_NONE;
+        if (n < 45 || memcmp(d + n - 8, "IEND", 4)) return MT_NONE;   /* truncated */
+        return MT_PNG;
+    }
+    if (n >= 4 && d[0] == 0xff && d[1] == 0xd8 && d[2] == 0xff) {
+        size_t i = 2;
+        while (i + 9 < n) {
+            if (d[i] != 0xff) return MT_NONE;
+            unsigned m = d[i + 1];
+            if (m == 0xff) { i++; continue; }
+            if (m == 0xd8 || (m >= 0xd0 && m <= 0xd7) || m == 0x01) { i += 2; continue; }
+            unsigned len = be16(d + i + 2);
+            if (len < 2) return MT_NONE;
+            if ((m >= 0xc0 && m <= 0xcf) && m != 0xc4 && m != 0xc8 && m != 0xcc) {
+                *h = (int)be16(d + i + 5); *w = (int)be16(d + i + 7);
+                return *w > 0 && *h > 0 ? MT_JPEG : MT_NONE;
+            }
+            i += 2 + len;
+        }
+        return MT_NONE;
+    }
+    /* SVG: text; skip BOM/whitespace/XML declaration/comments, root element must be <svg */
+    size_t i = 0;
+    if (n >= 3 && d[0] == 0xef && d[1] == 0xbb && d[2] == 0xbf) i = 3;
+    for (size_t k = i; k < n; k++) if (!d[k]) return MT_NONE;
+    for (;;) {
+        while (i < n && isspace(d[i])) i++;
+        if (i + 4 < n && !memcmp(d + i, "<?xml", 5)) { const char *e = memchr(d + i, '>', n - i); if (!e) return MT_NONE; i = (size_t)((const unsigned char *)e - d) + 1; continue; }
+        if (i + 3 < n && !memcmp(d + i, "<!--", 4)) {
+            size_t k = i + 4; while (k + 2 < n && memcmp(d + k, "-->", 3)) k++;
+            if (k + 2 >= n) return MT_NONE; i = k + 3; continue;
+        }
+        break;
+    }
+    if (i + 4 < n && !memcmp(d + i, "<svg", 4) && (isspace(d[i + 4]) || d[i + 4] == '>')) return MT_SVG;
+    return MT_NONE;
+}
+
+static const char *ci_find(const char *s, size_t n, const char *needle) {
+    size_t m = strlen(needle);
+    for (size_t i = 0; i + m <= n; i++) if (!strncasecmp(s + i, needle, m)) return s + i;
+    return NULL;
+}
+
+int media_svg_safe(const char *s, size_t n) {
+    static const char *const bad[] = { "<script", "javascript:", "<foreignobject", "<!entity", "<!doctype", "<iframe",
+                                       "<embed", "<object", "data:text/html", "@import", NULL };
+    for (int i = 0; bad[i]; i++) if (ci_find(s, n, bad[i])) return 0;
+    /* event handler attributes: whitespace + on[a-z]+ = */
+    for (size_t i = 1; i + 3 < n; i++) {
+        if (!isspace((unsigned char)s[i - 1]) || tolower((unsigned char)s[i]) != 'o' || tolower((unsigned char)s[i + 1]) != 'n') continue;
+        size_t k = i + 2;
+        while (k < n && isalpha((unsigned char)s[k])) k++;
+        while (k < n && isspace((unsigned char)s[k])) k++;
+        if (k > i + 2 && k < n && s[k] == '=') return 0;
+    }
+    /* external references: href / xlink:href / url( must be local (#...) */
+    for (const char *p = s; (p = ci_find(p, n - (size_t)(p - s), "href")); p += 4) {
+        const char *q = p + 4;
+        while (q < s + n && (isspace((unsigned char)*q) || *q == '=')) q++;
+        if (q < s + n && (*q == '"' || *q == '\'')) q++;
+        if (q < s + n && *q != '#') return 0;
+    }
+    for (const char *p = s; (p = ci_find(p, n - (size_t)(p - s), "url(")); p += 4) {
+        const char *q = p + 4;
+        while (q < s + n && (isspace((unsigned char)*q) || *q == '"' || *q == '\'')) q++;
+        if (q < s + n && *q != '#') return 0;
+    }
+    return 1;
+}
+
+int media_name_ok(const char *name, char prefix) {
+    if (name[0] != prefix) return 0;
+    size_t k = 1;
+    while (name[k] >= '0' && name[k] <= '9') k++;
+    if (k == 1 || k > 7) return 0;
+    const char *e = name + k;
+    if (prefix == 'u') return !strcmp(e, ".png") || !strcmp(e, ".svg");
+    return !strcmp(e, ".jpg") || !strcmp(e, ".png");
+}
+
+static int builtin_name_ok(const char *n) {
+    size_t k = strspn(n, "abcdefghijklmnopqrstuvwxyz0123456789-");
+    return k > 0 && k <= 40;
+}
+
+/* ---- files ---- */
+static void sub_path(char *out, size_t cap, const char *sub, const char *name) {
+    snprintf(out, cap, "%s/%s%s%s", g_dir, sub, name ? "/" : "", name ? name : "");
+}
+
+static int write_atomic(const char *path, const void *d, size_t n) {
+    char tmp[300]; snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return -1;
+    const char *p = d; size_t left = n;
+    while (left) { ssize_t w = write(fd, p, left); if (w < 0) { if (errno == EINTR) continue; close(fd); unlink(tmp); return -1; } p += w; left -= (size_t)w; }
+    if (fsync(fd) || close(fd)) { unlink(tmp); return -1; }
+    if (rename(tmp, path)) { unlink(tmp); return -1; }
+    return 0;
+}
+
+/* names in <data>/<sub> accepted by media_name_ok(prefix); returns count, fills up to max */
+static int list_dir(const char *sub, char prefix, char (*names)[24], int max, int *maxnum) {
+    char p[256]; sub_path(p, sizeof p, sub, NULL);
+    DIR *d = opendir(p);
+    int n = 0;
+    if (maxnum) *maxnum = 0;
+    if (!d) return 0;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (strlen(e->d_name) >= 24 || !media_name_ok(e->d_name, prefix)) continue;
+        int num = atoi(e->d_name + 1);
+        if (maxnum && num > *maxnum) *maxnum = num;
+        if (n < max) snprintf(names[n], 24, "%s", e->d_name);
+        n++;
+    }
+    closedir(d);
+    /* stable order: by number */
+    for (int i = 1; i < n && i < max; i++)
+        for (int k = i; k > 0 && atoi(names[k] + 1) < atoi(names[k - 1] + 1); k--) {
+            char t[24]; memcpy(t, names[k], 24); memcpy(names[k], names[k - 1], 24); memcpy(names[k - 1], t, 24);
+        }
+    return n;
+}
+
+static int disk_photo(const char *name) {
+    char p[256], f[64]; snprintf(f, sizeof f, "%s.jpg", name); sub_path(p, sizeof p, "bg", f);
+    struct stat st; return !stat(p, &st) && S_ISREG(st.st_mode) && st.st_size > 0;
+}
+
+void media_init(const char *data_dir) {
+    snprintf(g_dir, sizeof g_dir, "%s", data_dir);
+    static const char *const subs[] = { "icons", "backgrounds", "bg" };
+    char p[256];
+    for (int i = 0; i < 3; i++) { sub_path(p, sizeof p, subs[i], NULL); mkdir(p, 0755); }
+    /* first run: write embedded photos to <data>/bg/ (BG_EMBED=0 builds then still have them) */
+    int wrote = 0;
+    for (unsigned i = 0; i < g_media_nbuiltin; i++) {
+        const media_builtin_t *b = &g_media_builtin[i];
+        if (strcmp(b->kind, "photo") || !b->data || disk_photo(b->name)) continue;
+        char f[64]; snprintf(f, sizeof f, "%s.jpg", b->name); sub_path(p, sizeof p, "bg", f);
+        if (!write_atomic(p, b->data, b->len)) wrote++;
+    }
+    if (wrote) lg("media: wrote %d built-in backgrounds to %s/bg", wrote, g_dir);
+}
+
+void media_state_json(jbuf_t *j) {
+    char names[MEDIA_MAX_ICONS][24];
+    jb_obj_begin(j);
+    jb_key(j, "photos"); jb_arr_begin(j);
+    for (unsigned i = 0; i < g_media_nbuiltin; i++) {
+        const media_builtin_t *b = &g_media_builtin[i];
+        if (strcmp(b->kind, "photo") || (!b->data && !disk_photo(b->name))) continue;
+        jb_val_comma(j); jb_obj_begin(j);
+        jb_kv_str(j, "name", b->name); jb_printf(j, ",\"url\":\"/bg/b/%s.jpg\"", b->name);
+        jb_kv_str(j, "title", b->title); jb_kv_str(j, "author", b->author);
+        jb_obj_end(j);
+    }
+    jb_arr_end(j);
+    jb_key(j, "patterns"); jb_arr_begin(j);
+    for (unsigned i = 0; i < g_media_nbuiltin; i++) {
+        const media_builtin_t *b = &g_media_builtin[i];
+        if (strcmp(b->kind, "pattern")) continue;
+        jb_val_comma(j); jb_obj_begin(j);
+        jb_kv_str(j, "name", b->name); jb_printf(j, ",\"url\":\"/bg/p/%s.svg\"", b->name);
+        jb_obj_end(j);
+    }
+    jb_arr_end(j);
+    pthread_mutex_lock(&g_mu);
+    int n = list_dir("backgrounds", 'b', names, MEDIA_MAX_ICONS, NULL);
+    jb_key(j, "backgrounds"); jb_arr_begin(j);
+    for (int i = 0; i < n && i < MEDIA_MAX_ICONS; i++) { jb_val_comma(j); jb_obj_begin(j); jb_kv_str(j, "name", names[i]); jb_printf(j, ",\"url\":\"/bg/u/%s\"", names[i]); jb_obj_end(j); }
+    jb_arr_end(j);
+    n = list_dir("icons", 'u', names, MEDIA_MAX_ICONS, NULL);
+    jb_key(j, "icons"); jb_arr_begin(j);
+    for (int i = 0; i < n && i < MEDIA_MAX_ICONS; i++) { jb_val_comma(j); jb_obj_begin(j); jb_kv_str(j, "name", names[i]); jb_printf(j, ",\"url\":\"/icon/%s\"", names[i]); jb_obj_end(j); }
+    jb_arr_end(j);
+    pthread_mutex_unlock(&g_mu);
+    jb_key(j, "limits"); jb_obj_begin(j);
+    jb_kv_int(j, "icon_bytes", MEDIA_ICON_MAX); jb_kv_int(j, "background_bytes", MEDIA_BG_MAX);
+    jb_kv_int(j, "icons", MEDIA_MAX_ICONS); jb_kv_int(j, "backgrounds", MEDIA_MAX_BGS);
+    jb_obj_end(j);
+    jb_obj_end(j);
+}
+
+/* ---- handlers ---- */
+static void media_changed(void) { registry_bump(); sse_publish("media", "{}"); }
+
+static void upload(http_conn_t *c, const http_req_t *r, int icon) {
+    const unsigned char *d = (const unsigned char *)r->body;
+    size_t n = r->body_len, lim = icon ? MEDIA_ICON_MAX : MEDIA_BG_MAX;
+    if (!n) { http_send_error_detail(c->fd, 400, "empty_body", "send the file as the request body"); return; }
+    if (n > lim) { http_send_error(c->fd, 413, "too_large"); return; }
+    int w, h, t = media_sniff(d, n, &w, &h);
+    int ok_type = icon ? (t == MT_PNG || t == MT_SVG) : (t == MT_PNG || t == MT_JPEG);
+    if (!ok_type) { http_send_error_detail(c->fd, 415, "unsupported_type", icon ? "PNG or SVG" : "JPEG or PNG"); return; }
+    int dim = icon ? MEDIA_ICON_DIM : MEDIA_BG_DIM;
+    if (w > dim || h > dim) { char m[48]; snprintf(m, sizeof m, "max %dx%d", dim, dim); http_send_error_detail(c->fd, 422, "too_big_dimensions", m); return; }
+    if (t == MT_SVG && !media_svg_safe((const char *)d, n)) { http_send_error_detail(c->fd, 422, "unsafe_svg", "scripts, event handlers and external references are not allowed"); return; }
+    const char *sub = icon ? "icons" : "backgrounds";
+    char names[MEDIA_MAX_ICONS][24], name[24], p[256];
+    pthread_mutex_lock(&g_mu);
+    int maxnum = 0, cnt = list_dir(sub, icon ? 'u' : 'b', names, MEDIA_MAX_ICONS, &maxnum);
+    if (cnt >= (icon ? MEDIA_MAX_ICONS : MEDIA_MAX_BGS)) {
+        pthread_mutex_unlock(&g_mu);
+        http_send_error(c->fd, 409, icon ? "too_many_icons" : "too_many_backgrounds"); return;
+    }
+    snprintf(name, sizeof name, "%c%d.%s", icon ? 'u' : 'b', maxnum + 1, t == MT_PNG ? "png" : t == MT_SVG ? "svg" : "jpg");
+    sub_path(p, sizeof p, sub, name);
+    int rc = write_atomic(p, d, n);
+    pthread_mutex_unlock(&g_mu);
+    if (rc) { lg("media: write %s failed (errno %d)", p, errno); http_send_error(c->fd, 500, "save_failed"); return; }
+    lg("media: stored %s (%zu bytes, %dx%d)", p, n, w, h);
+    char out[200];
+    if (icon) snprintf(out, sizeof out, "{\"ok\":true,\"name\":\"%s\",\"url\":\"/icon/%s\",\"icon\":\"upload:%s\"}", name, name, name);
+    else snprintf(out, sizeof out, "{\"ok\":true,\"name\":\"%s\",\"url\":\"/bg/u/%s\",\"background\":{\"kind\":\"upload\",\"value\":\"%s\"}}", name, name, name);
+    http_send_json(c->fd, 201, out);
+    media_changed();
+}
+void media_h_icon_upload(http_conn_t *c, const http_req_t *r) { upload(c, r, 1); }
+void media_h_bg_upload(http_conn_t *c, const http_req_t *r) { upload(c, r, 0); }
+
+static void remove_item(http_conn_t *c, const http_req_t *r, const char *prefix_path, const char *sub, char prefix) {
+    char name[64] = "", p[256];
+    const char *raw = r->path + strlen(prefix_path);
+    if (http_url_decode(raw, strlen(raw), name, sizeof name) <= 0 || !media_name_ok(name, prefix)) {
+        http_send_error(c->fd, 400, "bad_name"); return;
+    }
+    sub_path(p, sizeof p, sub, name);
+    pthread_mutex_lock(&g_mu);
+    int rc = unlink(p);
+    pthread_mutex_unlock(&g_mu);
+    if (rc) { http_send_error(c->fd, 404, "not_found"); return; }
+    lg("media: removed %s", p);
+    if (prefix == 'b') api_background_removed(name);
+    http_send_json(c->fd, 200, "{\"ok\":true}");
+    media_changed();
+}
+void media_h_icon_delete(http_conn_t *c, const http_req_t *r) { remove_item(c, r, "/api/v1/icons/", "icons", 'u'); }
+void media_h_bg_delete(http_conn_t *c, const http_req_t *r) { remove_item(c, r, "/api/v1/backgrounds/", "backgrounds", 'b'); }
+
+static const char *ctype_of(const char *name) {
+    const char *e = strrchr(name, '.');
+    if (!e) return "application/octet-stream";
+    return !strcmp(e, ".png") ? "image/png" : !strcmp(e, ".svg") ? "image/svg+xml" : "image/jpeg";
+}
+#define SVG_HDRS "X-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox\r\n"
+
+static int send_file(http_conn_t *c, const http_req_t *r, const char *path, const char *name, int immutable) {
+    struct stat st;
+    if (stat(path, &st) || !S_ISREG(st.st_mode) || st.st_size > MEDIA_BG_MAX) return -1;
+    char etag[64], extra[300];
+    snprintf(etag, sizeof etag, "\"f%lld-%lld\"", (long long)st.st_size, (long long)st.st_mtime);
+    const char *ct = ctype_of(name);
+    snprintf(extra, sizeof extra, "ETag: %s\r\n%s", etag, !strcmp(ct, "image/svg+xml") ? SVG_HDRS : "X-Content-Type-Options: nosniff\r\n");
+    if (r->inm[0] && !strcmp(r->inm, etag)) { http_send(c->fd, 304, NULL, extra, NULL, 0); return 0; }
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    char *buf = malloc((size_t)st.st_size + 1);
+    size_t got = buf ? fread(buf, 1, (size_t)st.st_size, f) : 0;
+    fclose(f);
+    if (!buf || got != (size_t)st.st_size) { free(buf); return -1; }
+    http_send_cached(c->fd, 200, ct, extra, buf, got, immutable);
+    free(buf);
+    return 0;
+}
+
+void media_h_get(http_conn_t *c, const http_req_t *r) {
+    char name[64] = "", p[256];
+    const char *path = r->path;
+    int ok = -1;
+    if (!strncmp(path, "/icon/", 6)) {
+        snprintf(name, sizeof name, "%s", path + 6);
+        if (media_name_ok(name, 'u')) { sub_path(p, sizeof p, "icons", name); ok = send_file(c, r, p, name, 0); }
+    } else if (!strncmp(path, "/bg/u/", 6)) {
+        snprintf(name, sizeof name, "%s", path + 6);
+        if (media_name_ok(name, 'b')) { sub_path(p, sizeof p, "backgrounds", name); ok = send_file(c, r, p, name, 0); }
+    } else if (!strncmp(path, "/bg/b/", 6) || !strncmp(path, "/bg/p/", 6)) {
+        int photo = path[4] == 'b';
+        snprintf(name, sizeof name, "%s", path + 6);
+        char *dot = strrchr(name, '.');
+        if (dot && !strcmp(dot, photo ? ".jpg" : ".svg")) {
+            *dot = 0;
+            if (builtin_name_ok(name)) {
+                if (photo) { char f[64]; snprintf(f, sizeof f, "%s.jpg", name); sub_path(p, sizeof p, "bg", f); ok = send_file(c, r, p, f, 0); }
+                for (unsigned i = 0; ok < 0 && i < g_media_nbuiltin; i++) {
+                    const media_builtin_t *b = &g_media_builtin[i];
+                    if (!b->data || strcmp(b->kind, photo ? "photo" : "pattern") || strcmp(b->name, name)) continue;
+                    char extra[240];
+                    snprintf(extra, sizeof extra, "ETag: %s\r\n%s", b->etag, photo ? "" : SVG_HDRS);
+                    if (r->inm[0] && !strcmp(r->inm, b->etag)) http_send(c->fd, 304, NULL, extra, NULL, 0);
+                    else http_send_cached(c->fd, 200, b->ctype, extra, b->data, b->len, 0);
+                    ok = 0;
+                }
+            }
+        }
+    }
+    if (ok < 0) http_send_error(c->fd, 404, "not_found");
+}

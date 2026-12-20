@@ -2,6 +2,9 @@
 #include "api.h"
 #include "config.h"
 #include "health.h"
+#include "hostaddr.h"
+#include "pldmgr.h"
+#include "media.h"
 #include "json.h"
 #include "jsonp.h"
 #include "log.h"
@@ -51,7 +54,13 @@ static void tile_runtime_json(jbuf_t *j, const cfg_tile_t *raw) {
     jb_kv_str(j, "state", has ? health_state_name(h.state) : "unknown");
     if (has && h.rtt_ms >= 0) jb_kv_int(j, "rttMs", h.rtt_ms); else jb_kv_raw(j, "rttMs", NULL);
     if (has && h.state == HS_OFFLINE) jb_kv_int(j, "lastStatus", h.status); else jb_kv_raw(j, "lastStatus", NULL);
+    int pm_launch = 0, pm_update = 0;
+    jbuf_t pm; jb_init(&pm);
+    pldmgr_tile_json(&pm, t.pm_id, has && h.state == HS_ONLINE, &pm_launch, &pm_update);
     jb_kv_raw(j, "version", NULL);
+    jb_kv_str(j, "pm_id", t.pm_id[0] ? t.pm_id : NULL);
+    jb_kv_raw(j, "pm", pm.oom ? NULL : pm.buf);
+    jb_free(&pm);
     jb_kv_str(j, "source", raw->sig[0] ? "signature" : "manual");
     jb_kv_str(j, "signatureId", raw->sig[0] ? raw->sig : NULL);
     jb_key(j, "check"); jb_obj_begin(j);
@@ -62,7 +71,7 @@ static void tile_runtime_json(jbuf_t *j, const cfg_tile_t *raw) {
     jb_kv_bool(j, "pinned", t.pinned); jb_kv_bool(j, "hidden", t.hidden); jb_kv_int(j, "order", t.order);
     jb_kv_str(j, "groupId", t.group[0] ? t.group : NULL);
     jb_key(j, "actions"); jb_obj_begin(j);
-    jb_kv_bool(j, "open", t.url[0] != 0); jb_kv_bool(j, "launch", 0); jb_kv_bool(j, "update", 0); jb_kv_bool(j, "edit", 1);
+    jb_kv_bool(j, "open", t.url[0] != 0); jb_kv_bool(j, "launch", pm_launch); jb_kv_bool(j, "update", pm_update); jb_kv_bool(j, "edit", 1);
     jb_obj_end(j);
     jb_obj_end(j);
 }
@@ -85,6 +94,8 @@ static void server_json(jbuf_t *j) {
     jb_kv_int(j, "uptime", (long long)(time(NULL) - g_ctx.start));
     jb_kv_bool(j, "dev_mode", static_dev_active()); jb_kv_bool(j, "config_readonly", g_readonly);
     jb_kv_int(j, "signatures", registry_sig_count());
+    char ip[48]; hostaddr_ip(ip, sizeof ip);
+    jb_kv_str(j, "host_ip", ip);
     jb_obj_end(j);
 }
 
@@ -109,7 +120,8 @@ static void state_json(jbuf_t *j) {
     for (int i = 0; i < g_cfg->ntiles; i++) { jb_val_comma(j); tile_runtime_json(j, &g_cfg->tiles[i]); }
     jb_arr_end(j);
     jb_key(j, "scan"); jb_obj_begin(j); jb_kv_bool(j, "available", 0); jb_kv_str(j, "status", "idle"); jb_obj_end(j);
-    jb_key(j, "pldmgr"); jb_obj_begin(j); jb_kv_bool(j, "available", 0); jb_obj_end(j);
+    jb_key(j, "pldmgr"); pldmgr_state_json(j);
+    jb_key(j, "media"); media_state_json(j);
     jb_key(j, "notices"); notices_json(j);
     jb_obj_end(j);
 }
@@ -169,6 +181,7 @@ static int commit(http_conn_t *c, cfg_t *nc) {
     memcpy(g_cfg, nc, sizeof *nc);
     registry_set_interval(g_cfg->s.health_interval_s);
     registry_sync(g_cfg);
+    pldmgr_kick();
     char d[48]; snprintf(d, sizeof d, "{\"config_rev\":%ld}", g_cfg->rev);
     sse_publish("config", d);
     return 0;
@@ -309,6 +322,8 @@ static void h_tiles_post(http_conn_t *c, const http_req_t *r) {
     jp_free(b);
 }
 
+static void tile_pm_action(http_conn_t *c, const http_req_t *r, const char *id, const char *action);
+
 /* /api/v1/tiles/<id>[/<action>] : PATCH, DELETE, POST launch|update (M4) */
 static void h_tile_item(http_conn_t *c, const http_req_t *r) {
     char raw[200], id[64], action[24] = "";
@@ -320,7 +335,7 @@ static void h_tile_item(http_conn_t *c, const http_req_t *r) {
     if (is_post != (action[0] != 0)) { http_send_error(c->fd, action[0] ? 405 : 404, action[0] ? "method_not_allowed" : "not_found"); return; }
     if (is_post) {
         if (strcmp(action, "launch") && strcmp(action, "update")) { http_send_error(c->fd, 404, "not_found"); return; }
-        http_send_error_detail(c->fd, 501, "not_implemented", "launch/update via Payload Manager arrives in M4");
+        tile_pm_action(c, r, id, action);
         return;
     }
     jnode_t *b = NULL;
@@ -350,6 +365,73 @@ static void h_tile_item(http_conn_t *c, const http_req_t *r) {
     pthread_mutex_unlock(&g_mu);
     free(nc);
     jp_free(b);
+}
+
+/* POST tiles/{id}/{launch|update} [?slot=<slot key>] -> Payload Manager task (pldmgr.c) */
+static void tile_pm_action(http_conn_t *c, const http_req_t *r, const char *id, const char *action) {
+    char slot[128] = "", pm_id[PM_ID_MAX] = "", task[16] = "";
+    http_query_get(r->query, "slot", slot, sizeof slot);
+    pthread_mutex_lock(&g_mu);
+    int idx = cfg_tile_find(g_cfg, id), online = 0;
+    if (idx >= 0) {
+        cfg_tile_t t; registry_resolve(&g_cfg->tiles[idx], &t);
+        snprintf(pm_id, sizeof pm_id, "%s", t.pm_id);
+        health_t h; online = registry_health(t.id, &h) && h.state == HS_ONLINE;
+    }
+    pthread_mutex_unlock(&g_mu);
+    if (idx < 0) { http_send_error_detail(c->fd, 404, "no_such_tile", id); return; }
+    const char *err = NULL;
+    int code = pldmgr_action(id, pm_id, online, action, slot, task, sizeof task, &err);
+    if (code == 202) {
+        char d[96]; snprintf(d, sizeof d, "{\"ok\":true,\"task\":\"%s\"}", task);
+        http_send_json(c->fd, 202, d);
+    } else http_send_error(c->fd, code, err ? err : "internal_error");
+}
+
+static void h_pm_refresh(http_conn_t *c, const http_req_t *r) {
+    if (pldmgr_refresh() == 202) http_send_json(c->fd, 202, "{\"ok\":true}");
+    else http_send_error(c->fd, 409, "busy");
+}
+
+/* pm_ids of all tiles (signature pm_id or manual binding), deduplicated; called by the pldmgr thread */
+static int api_pm_ids(char (*ids)[PM_ID_MAX], int max) {
+    int n = 0;
+    pthread_mutex_lock(&g_mu);
+    for (int i = 0; g_cfg && i < g_cfg->ntiles && n < max; i++) {
+        cfg_tile_t t; registry_resolve(&g_cfg->tiles[i], &t);
+        if (!t.pm_id[0]) continue;
+        int dup = 0;
+        for (int k = 0; k < n && !dup; k++) dup = !strcmp(ids[k], t.pm_id);
+        if (!dup) snprintf(ids[n++], PM_ID_MAX, "%s", t.pm_id);
+    }
+    pthread_mutex_unlock(&g_mu);
+    return n;
+}
+
+static void on_pm_change(void) {
+    registry_bump();
+    sse_publish("pldmgr", "{}");
+}
+
+/* media.c removed or changed a background that the settings point at: fall back to the default */
+void api_background_removed(const char *value) {
+    pthread_mutex_lock(&g_mu);
+    if (g_cfg && !strcmp(g_cfg->s.bg_value, value) && !g_readonly) {
+        cfg_t *nc = cfg_copy();
+        if (nc) {
+            cfg_t def; cfg_defaults(&def);
+            snprintf(nc->s.bg_kind, sizeof nc->s.bg_kind, "%s", def.s.bg_kind);
+            snprintf(nc->s.bg_value, sizeof nc->s.bg_value, "%s", def.s.bg_value);
+            char err[160]; nc->rev = g_cfg->rev + 1;
+            if (!cfg_save(g_dir, nc, err, sizeof err)) {
+                memcpy(g_cfg, nc, sizeof *nc);
+                char d[48]; snprintf(d, sizeof d, "{\"config_rev\":%ld}", g_cfg->rev);
+                sse_publish("config", d);
+            }
+            free(nc);
+        }
+    }
+    pthread_mutex_unlock(&g_mu);
 }
 
 static void h_diag(http_conn_t *c, const http_req_t *r) {
@@ -406,10 +488,11 @@ const http_route_t api_routes[] = {
     { "POST",   "/api/v1/tiles/*",       h_tile_item },
     { "GET",    "/api/v1/diag",          h_diag },
     { "POST",   "/api/v1/scan",          h_not_impl },
-    { "POST",   "/api/v1/pm/refresh",    h_not_impl },
-    { "POST",   "/api/v1/icons",         h_not_impl },
-    { "POST",   "/api/v1/background",    h_not_impl },
-    { "DELETE", "/api/v1/backgrounds/*", h_not_impl },
+    { "POST",   "/api/v1/pm/refresh",    h_pm_refresh },
+    { "POST",   "/api/v1/icons",         media_h_icon_upload },
+    { "DELETE", "/api/v1/icons/*",       media_h_icon_delete },
+    { "POST",   "/api/v1/background",    media_h_bg_upload },
+    { "DELETE", "/api/v1/backgrounds/*", media_h_bg_delete },
     { "GET",    "/api/v1/shortcut",      h_not_impl },
     { "POST",   "/api/v1/shortcut",      h_not_impl },
     { "POST",   "/api/v1/shutdown",      h_shutdown },
@@ -418,6 +501,8 @@ const http_route_t api_routes[] = {
     { "PUT",    "/api/*",                h_api_404 },
     { "PATCH",  "/api/*",                h_api_404 },
     { "DELETE", "/api/*",                h_api_404 },
+    { "GET",    "/bg/*",                 media_h_get },
+    { "GET",    "/icon/*",               media_h_get },
     { "GET",    "/*",                    h_static },
 };
 const size_t api_nroutes = sizeof api_routes / sizeof *api_routes;
@@ -439,6 +524,7 @@ void api_init(const api_ctx_t *ctx, const char *data_dir) {
     else if (rc == CFG_BROKEN) api_notice("config_broken", notice);
     else if (rc == CFG_NEWER) api_notice("config_newer", notice);
     registry_on_change(on_tile_change);
+    media_init(data_dir);
     pthread_mutex_lock(&g_mu);
     registry_set_interval(g_cfg->s.health_interval_s);
     registry_sync(g_cfg);
@@ -451,6 +537,8 @@ void api_set_server(int port, int base_port, int took_over) {
     pthread_mutex_lock(&g_mu);
     g_ctx.port = port; g_ctx.base_port = base_port; g_ctx.took_over = took_over;
     pthread_mutex_unlock(&g_mu);
+    pldmgr_on_change(on_pm_change);
+    if (pldmgr_start(g_ctx.quit, api_pm_ids, 0)) api_notice("pldmgr_failed", "Payload Manager thread could not start");
     if (port != base_port) {
         char d[96]; snprintf(d, sizeof d, "port %d is busy, using %d", base_port, port);
         api_notice("fallback_port", d);

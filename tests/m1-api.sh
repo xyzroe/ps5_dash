@@ -56,7 +56,7 @@ curl -fs "$U/api/v1/export" -o export.json || fail export
 curl -fs "$U/api/v1/state" | grep -q 'man:u2' && fail deleted-still-there
 curl -fs -X POST -H "$H" -H "$J" --data @export.json "$U/api/v1/import" | grep -q '"ok":true' || fail import
 curl -fs "$U/api/v1/state" | grep -q '"Web2"' || fail import-content
-[ "$(code -X POST -H "$H" "$U/api/v1/tiles/man:u2/launch")" = 501 ] || fail launch-501
+[ "$(code -X POST -H "$H" "$U/api/v1/tiles/man:u2/launch")" = 409 ] || fail launch-no-pm-id   # M4: tile without pm_id
 [ "$(code "$U/api/v1/shortcut")" = 501 ] || fail shortcut-501
 curl -fs "$U/api/v1/diag" | grep -q '"log"' || fail diag
 # persistence: restart (takeover by a new copy) keeps tiles and settings
