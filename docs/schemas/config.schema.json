@@ -220,7 +220,7 @@
       "type": "string",
       "maxLength": 255,
       "pattern": "^https?://[^\\s\"<>\\\\]+$",
-      "description": "{host} = host of the page"
+      "description": "{host} = host of the page. A manual tile without url but with check.port gets http://{host}:<port>/ on load"
      },
      "icon": {
       "type": [

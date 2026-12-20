@@ -514,6 +514,7 @@ const http_route_t api_routes[] = {
     { "POST",   "/api/v1/discovered/*",  h_discovered },
     { "POST",   "/api/v1/pm/refresh",    h_pm_refresh },
     { "POST",   "/api/v1/icons",         media_h_icon_upload },
+    { "POST",   "/api/v1/icons/import",  fspick_h_import_icon },
     { "DELETE", "/api/v1/icons/*",       media_h_icon_delete },
     { "POST",   "/api/v1/background",    media_h_bg_upload },
     { "POST",   "/api/v1/background/import", fspick_h_import },
@@ -546,9 +547,10 @@ void api_init(const api_ctx_t *ctx, const char *data_dir) {
     g_readonly = rc == CFG_NEWER;
     pthread_mutex_unlock(&g_mu);
     lg("config: %s (rev %ld, %d tiles)", rc == CFG_LOADED ? "loaded" : rc == CFG_DEFAULTS ? "defaults (no config.json yet)" :
-       rc == CFG_FROM_BAK ? "restored from .bak" : rc == CFG_NEWER ? "newer schema, read-only" : "broken, defaults", c->rev, c->ntiles);
+       rc == CFG_FROM_BAK ? "restored from .bak" : rc == CFG_REPAIRED ? "loaded, bad tiles dropped" : rc == CFG_NEWER ? "newer schema, read-only" : "broken, defaults", c->rev, c->ntiles);
     if (rc == CFG_FROM_BAK) api_notice("config_from_bak", notice);
     else if (rc == CFG_BROKEN) api_notice("config_broken", notice);
+    else if (rc == CFG_REPAIRED) { api_notice("config_repaired", notice); lg("config: %s", notice); }
     else if (rc == CFG_NEWER) api_notice("config_newer", notice);
     registry_on_change(on_tile_change);
     registry_set_extra(extra_tiles);
