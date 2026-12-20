@@ -5,6 +5,7 @@
    resolved at run time with kernel_dynlib_* so the ELF has no extra NEEDED entries. */
 #include "../core/platform.h"
 #include "../core/log.h"
+#include "../core/netif.h"
 #include <errno.h>
 #include <netinet/in.h>
 #include <stddef.h>
@@ -325,22 +326,30 @@ int plat_spike_shortcut(const char *action, int port, jbuf_t *j) {
     if (rc) { jb_kv_str(j, "error", "init"); goto done; }
 
     if (!strcmp(action, "create")) {
-        char pj[512];
+        char pj[512], ip[48];
+        if (!netif_ip(ip, sizeof ip)) snprintf(ip, sizeof ip, "127.0.0.1");
+        jb_kv_str(j, "deeplink_ip", ip);
         int n = snprintf(pj, sizeof pj,
             "{\n  \"titleId\": \"" TILE_ID "\",\n  \"applicationCategoryType\": 65536,\n"
-            "  \"deeplinkUri\": \"http://127.0.0.1:%d/\",\n"
+            "  \"deeplinkUri\": \"http://%s:%d/\",\n"
             "  \"localizedParameters\": {\n    \"defaultLanguage\": \"en-US\",\n"
-            "    \"en-US\": { \"titleName\": \"PS5 Dash\" }\n  }\n}\n", port);
+            "    \"en-US\": { \"titleName\": \"PS5 Dash\" }\n  }\n}\n", ip, port);
         mkdir("/user/app", 0755); mkdir(TILE_DIR, 0755); mkdir(TILE_SYS, 0755);
         if (write_file(TILE_SYS "/param.json", pj, (size_t)n) ||
             write_file(TILE_SYS "/icon0.png", g_icon0_png, g_icon0_png_len)) {
             jb_kv_str(j, "error", "write"); jb_kv_int(j, "errno", errno); goto done;
         }
-        /* Wudg3Xe3heE = sceAppInstUtilAppInstallTitleDir (only this folder) */
+        /* Wudg3Xe3heE = sceAppInstUtilAppInstallTitleDir; not exported on 12.60 -> AppInstallAll (Payload Manager, Leonida) */
         int (*dir)(const char *, const char *, void *) = dsym("libSceAppInstUtil.sprx", "Wudg3Xe3heE", 1);
         jb_kv_bool(j, "title_dir_resolved", dir != NULL);
-        if (!dir) { jb_kv_str(j, "error", "resolve_title_dir"); goto done; }
-        rc = dir(TILE_ID, "/user/app/", NULL);
+        if (dir) rc = dir(TILE_ID, "/user/app/", NULL);
+        else {
+            int (*all)(void *) = dsym("libSceAppInstUtil.sprx", "sceAppInstUtilAppInstallAll", 0);
+            jb_kv_bool(j, "install_all_resolved", all != NULL);
+            if (!all) { jb_kv_str(j, "error", "resolve_install"); goto done; }
+            rc = all(NULL);
+            jb_kv_str(j, "method", "install_all");
+        }
         lg("shortcut: install %s (port %d) -> 0x%08x", TILE_ID, port, (unsigned)rc);
         jb_kv_int(j, "install_rc", rc);
         jb_kv_int(j, "port", port);
@@ -373,7 +382,7 @@ int ps5_load_lib(const char *lib) {
     return r;
 }
 
-/* ---- M2: level A (process names) and A' (listening ports, opt-in) ---- */
+/* ---- M2: level A (process names); A' (KERN_PROC_FILEDESC ports) rejected, S2 FAIL on 12.60 ---- */
 int plat_proclist(char (*names)[PLAT_COMM_MAX], int max) {
     proc_t *v = NULL;
     int n = proc_list(&v), k = 0;
@@ -385,32 +394,25 @@ int plat_proclist(char (*names)[PLAT_COMM_MAX], int max) {
     return n < 0 ? -1 : k;
 }
 
-int plat_listen_ports(int *ports, int max) {
+/* ---- single instance: other copies of our ELFs by EXACT process name (S1 works on 12.60) ----
+   elfldr names every payload "payload.elf" unless it renames itself (Transmission, Leonida, Payload Manager:
+   syscall(SYS_thr_set_name, -1, name)); builds before this fix did not, so they cannot be told from foreign payloads
+   and are never touched. */
+#include <sys/syscall.h>
+void plat_set_process_name(const char *name) { syscall(SYS_thr_set_name, -1, name); }
+
+int plat_peer_pids(int *pids, int max) {
+    static const char *const ours[] = { "ps5-dash.elf", "ps5-dash-probe.elf" };
     proc_t *v = NULL;
-    int n = proc_list(&v), k = 0;
-    if (n < 0) return -1;
+    int n = proc_list(&v), k = 0, self = getpid();
     for (int i = 0; i < n && k < max; i++) {
-        if (v[i].pid <= 1 || v[i].stat == 5) continue;
-        int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_FILEDESC, v[i].pid };
-        size_t len = 0;
-        char *b = sysctl_alloc(mib, 4, &len);
-        if (!b) continue;
-        for (char *p = b; p + offsetof(struct kinfo_file, kf_path) <= b + len && k < max;) {
-            struct kinfo_file *kf = (struct kinfo_file *)p;
-            if (kf->kf_structsize <= 0 || p + kf->kf_structsize > b + len) break;
-            p += kf->kf_structsize;
-            if (kf->kf_type != KF_TYPE_SOCKET || kf->kf_sock_type != SOCK_STREAM) continue;
-            int fam = 0, port = sa_port(&kf->kf_sa_local, &fam);
-            if (port <= 0) continue;
-            /* listening sockets have no peer: kf_sa_peer port 0 */
-            int pfam = 0, peer = sa_port(&kf->kf_sa_peer, &pfam);
-            if (peer > 0) continue;
-            int dup = 0;
-            for (int q = 0; q < k; q++) if (ports[q] == port) dup = 1;
-            if (!dup) ports[k++] = port;
-        }
-        free(b);
+        if (v[i].pid == self || v[i].stat == 5) continue;
+        for (size_t q = 0; q < sizeof ours / sizeof *ours; q++)
+            if (!strcmp(v[i].comm, ours[q])) { pids[k++] = v[i].pid; break; }
     }
     free(v);
-    return k;
+    return n < 0 ? -1 : k;
 }
+
+#include <signal.h>
+int plat_kill(int pid, int sig) { return kill(pid, sig); }

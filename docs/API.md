@@ -1,7 +1,7 @@
 # ps5-dash REST API `/api/v1` (contract, M1 + M2 + M4)
 
 Changed only in `main`. Types: `web/src/types.ts` (UI + mock server), JSON schemas: `docs/schemas/`.
-Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009, see `server.fallback_port`).
+Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009 only while a foreign service holds 10000, see `server.fallback_port`; the copy moves back to 10000 by itself when it is free, the `fallback_port` notice disappears and the shortcut is rewritten).
 
 ## Conventions
 - JSON UTF-8 everywhere; request bodies up to 64 KB, headers up to 8 KB; `Transfer-Encoding: chunked` → 400.
@@ -54,7 +54,7 @@ Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009, 
 | `POST discovered/{id}/pin` | optional `{signatureId}` ("this is …" for an unknown port) | 201 `{rev, tile}`: the found tile becomes a pinned config tile (`sig:<id>`, or `man:u<N>` "Service :port" for an unknown one) · 404 `no_such_tile` · 409 `duplicate`/`too_many_tiles` · 422 unknown signatureId |
 | `GET shortcut` | — | 200 `Shortcut` |
 | `POST shortcut` | `{action: "reinstall"\|"remove"}` | 202 `Shortcut` (work runs in its own thread; result in the next `GET shortcut`/`state`) · 422 |
-| `POST shutdown` | — | 202; used by a newer copy to take the port over (single instance) |
+| `POST shutdown` | — | 202; used by a newer copy to take the port over (single instance). A newer copy also finds older ones by process name (`ps5-dash.elf` / `ps5-dash-probe.elf`) and sends SIGTERM (same graceful quit), SIGKILL after 3 s |
 | `GET /`, `/index.html`, `/assets/*` | — | embedded UI: gzip if `Accept-Encoding: gzip`, `ETag` + 304; HTML `no-cache`, `app-<hash>.*` immutable 1 year. Dev: files in `/data/ps5-dash/www/` override (notice `dev_mode`) |
 | `GET /bg/b/<name>.jpg` · `/bg/p/<name>.svg` · `/bg/u/b<N>.jpg\|png` · `/icon/u<N>.png\|svg` | — | built-in photos (from `/data/ps5-dash/bg/` if present, else embedded), patterns (embedded), uploads; `ETag`/304; SVG with `Content-Security-Policy: default-src 'none'; sandbox` and `nosniff`. Names are validated strictly (no paths) |
 
@@ -112,7 +112,7 @@ Task errors (`code` in SSE `task`) are PM's own codes (`busy`, `ambiguous_slot`,
   "Unknown service :port"; `hidden: true` unless `settings.show_unknown`). A found service that the config already
   covers (same signature, or a config tile checking the same port) is not repeated. `inactive`: not pinned and not seen
   for 24 h (the UI puts it in a collapsed "Inactive" group); forgotten after 7 days.
-- `scan.status`: `idle` | `running`; `filedesc` (level A', opt-in): `off` | `on` | `timeout`.
+- `scan.status`: `idle` | `running`; `filedesc`: always `off` (level A' rejected: S2 FAIL on PS5 12.60; the field stays for schema compatibility).
 - `shortcut.state`: `idle` | `running` | `installed` | `unchanged` | `removed` | `failed` | `timeout`; `hung: true` = an
   AppInstUtil call never returned, no further attempts until restart.
 - `state`: `checking` (new/changed check, not yet run) · `online` · `offline` · `unknown` (check `none`).
@@ -133,8 +133,8 @@ used only when no interface exists. Tile links: the UI replaces `{host}` with th
 
 ## Discovery (M2, docs/PLAN.md §3)
 - Level A: process names (`sysctl KERN_PROC`) every 5 s - adds one match point when `match.process` fits.
-- Level A' (opt-in, off by default): create `/data/ps5-dash/discovery-filedesc` - listening ports of all processes via
-  `KERN_PROC_FILEDESC`, in a task with a 3 s timeout (a hang disables it until restart).
+- Level A' (listening ports per process, `KERN_PROC_FILEDESC`) was removed: on PS5 12.60 it failed for 99 of 101
+  processes and `net.inet.tcp.pcblist` returned ENOENT (`docs/probe-12.60.json`). Only the probe keeps the spike.
 - Level B: quick scan of the ports of all signatures + manual tiles + `scan.extra_ports` + earlier found ports, minus
   `scan.exclude_ports` and our own port: non-blocking connect, 32 at once, 250 ms; at start, every
   `scan_interval_s` and on `POST scan`. Full scan 1–65535 only on `POST scan {mode:"full"}`: 64 at once, 20 ms pause

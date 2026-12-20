@@ -916,7 +916,7 @@
    "kind": "tcp",
    "quiet": true,
    "match": {
-    "process": null,
+    "process": "^elfldr",
     "http": null,
     "banner": null,
     "version": null
@@ -1708,7 +1708,7 @@
    "kind": "http",
    "quiet": false,
    "match": {
-    "process": null,
+    "process": "^homescreenmanager",
     "http": {
      "path": "/",
      "status": null,
@@ -1886,7 +1886,7 @@
    "kind": "http",
    "quiet": false,
    "match": {
-    "process": null,
+    "process": "^leonida",
     "http": {
      "path": "/",
      "status": null,
@@ -3587,7 +3587,7 @@
    "kind": "http",
    "quiet": false,
    "match": {
-    "process": null,
+    "process": "^pldmgr",
     "http": {
      "path": "/api/v1/info",
      "status": 200,
@@ -5289,7 +5289,7 @@
    "kind": "http",
    "quiet": false,
    "match": {
-    "process": null,
+    "process": "^web-file-mgr",
     "http": {
      "path": "/",
      "status": null,
@@ -7734,7 +7734,7 @@
    "kind": "http",
    "quiet": false,
    "match": {
-    "process": null,
+    "process": "^transmission",
     "http": {
      "path": "/transmission/rpc",
      "status": 409,

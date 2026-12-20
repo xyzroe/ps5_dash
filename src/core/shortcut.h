@@ -10,7 +10,7 @@
 #include <stddef.h>
 #define SHORTCUT_TITLEID   "DASH10000"
 #define SHORTCUT_NAME      "PS5 Dash"
-#define SHORTCUT_TIMEOUT_MS 20000
+#define SHORTCUT_TIMEOUT_MS 45000   /* AppInstallAll (12.60) re-registers every folder; Transmission allows 40 s */
 enum { SC_IDLE = 0, SC_RUNNING, SC_INSTALLED, SC_UNCHANGED, SC_REMOVED, SC_FAILED, SC_TIMEOUT };
 const char *shortcut_state_name(int st);
 /* param.json text; returns its length or -1 */
