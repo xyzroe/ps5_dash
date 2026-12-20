@@ -71,6 +71,18 @@ int plat_peer_pids(int *pids, int max) {
     return k;
 }
 int plat_kill(int pid, int sig) { return kill(pid, sig); }
+int plat_proc_pids(int *pids, char (*names)[PLAT_COMM_MAX], int max) {
+    const char *e = getenv("PS5DASH_TEST_PROCS");
+    if (!e || !*e) return -1;
+    int k = 0;
+    for (const char *p = e; *p && k < max;) {
+        int pid = 0, used = 0; char nm[PLAT_COMM_MAX];
+        if (sscanf(p, "%d:%23[^,]%n", &pid, nm, &used) != 2) break;
+        if (kill(pid, 0) == 0) { pids[k] = pid; snprintf(names[k], PLAT_COMM_MAX, "%s", nm); k++; }   /* alive only */
+        p += used; if (*p == ',') p++;
+    }
+    return k;
+}
 int plat_proc_info(int pid, int *ppid, int *stat, long *flag, int *nthreads, char *name, size_t cap) {
     char cmd[96], line[512], st[16], comm[400];
     snprintf(cmd, sizeof cmd, "ps -o ppid=,stat=,comm= -p %d 2>/dev/null", pid);

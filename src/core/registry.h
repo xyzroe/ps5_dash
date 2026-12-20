@@ -19,6 +19,10 @@ void registry_init(void);
 /* parses signatures.json (schema 1); returns the number of signatures or -1 */
 int registry_load_signatures(const char *json, size_t len);
 int registry_sig_count(void);
+/* check this tile as soon as possible (after stop) */
+void registry_recheck(const char *id);
+/* match.process regex of a signature into out; 1 if it has one */
+int registry_sig_process(const char *sig, char *out, size_t cap);
 /* effective tile: signature fields fill what the tile leaves empty (name, url, check, icon, pm_id) */
 void registry_resolve(const cfg_tile_t *t, cfg_tile_t *out);
 

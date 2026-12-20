@@ -10,7 +10,7 @@ import { h, icon } from './h';
 import { GLYPH_NAMES, glyphSvg } from './icons';
 import { getLang, pickName, t } from './i18n';
 import { saveLayout } from './order';
-import { pickConsoleFile } from './picker';
+import { pickConsole } from './picker';
 import { ACCENTS, BG_COLORS, HEADER_COLORS, applyAppearance, autoHeaderColor, bgStyle, clampScale, contrast, effectiveBg, parseHex, resolveTheme } from './theme';
 import { Group, Settings } from './types';
 
@@ -133,7 +133,7 @@ export function backgroundCard(): HTMLElement {
     }), ups.length ? null : h('p.hint', { text: t('bg.none_uploaded') }));
     const picked = function (name: string) { toast(t('picker.imported')); save({ background: { kind: 'upload', value: name } as Bg }); };
     grid = h('div', null, grid, h('div.row-btns.bg-src', null,
-      h('button.btn.primary', { type: 'button', 'data-nav': '', id: 'bg-pick-console', onClick: function () { pickConsoleFile(lim, picked); } },
+      h('button.btn.primary', { type: 'button', 'data-nav': '', id: 'bg-pick-console', onClick: function () { pickConsole({ kind: 'picture', maxBytes: lim, onPick: function (path) { return api.importBackground(path).then(function (r) { closeModal(); picked(r.data.name); }); } }); } },
         icon('folder'), h('span', { text: t('bg.pick_console') })),
       // the console's native file input does not work (probe: file_dialog=false): server picker only there
       isConsole ? null : fileButton(t('bg.upload'), 'image/jpeg,image/png', lim, function (f) {
@@ -240,7 +240,7 @@ export function chooseGroup(tileId: string): void {
 }
 
 /* ---- icon picker ---- */
-export function iconPicker(current: string | null, onPick: (v: string | null) => void): void {
+export function iconPicker(current: string | null, onPick: (v: string | null) => void, hasPm?: boolean): void {
   const m = app.state!.media;
   const cell = function (val: string | null, inner: HTMLElement | string, label: string) {
     const b = h('button.icon-cell', { type: 'button', 'data-nav': '', role: 'radio', 'aria-checked': String(val === current), 'aria-label': label, title: label,
@@ -251,11 +251,14 @@ export function iconPicker(current: string | null, onPick: (v: string | null) =>
   const body = h('div', null,
     h('div.icon-grid', { role: 'radiogroup' },
       cell(null, h('span.icon-auto', { text: 'A' }), t('icon.auto')),
+      hasPm ? cell('pm', h('span.icon-auto', { text: 'PM' }), t('icon.pm')) : null,
       GLYPH_NAMES.map(function (g) { return cell('glyph:' + g, glyphSvg(g), g); }),
       (m ? m.icons : []).map(function (ic) { return cell('upload:' + ic.name, h('img', { src: ic.url, alt: '' }), ic.name); })),
     h('div.row-btns.icon-src', null,
       h('button.btn', { type: 'button', 'data-nav': '', id: 'icon-pick-console', onClick: function () {
-        pickConsoleFile(m ? m.limits.icon_bytes : 262144, function (_n, res) { closeModal(); onPick(res.icon); toast(t('icon.uploaded')); app.refresh(); }, api.importIcon);
+        pickConsole({ kind: 'picture', maxBytes: m ? m.limits.icon_bytes : 262144, onPick: function (path) {
+          return api.importIcon(path).then(function (res) { closeModal(); onPick(res.data.icon); toast(t('icon.uploaded')); app.refresh(); });
+        } });
       } }, icon('folder'), h('span', { text: t('bg.pick_console') })),
       isConsole ? null : fileButton(t('icon.upload'), 'image/png,image/svg+xml', m ? m.limits.icon_bytes : 262144, function (f) {
         api.uploadIcon(f).then(function (r) { closeModal(); onPick(r.data.icon); toast(t('icon.uploaded')); app.refresh(); }, function (e) { toast(errText(e), 'error'); });

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Tile icons: built-in monochrome glyphs (own SVG paths, GPL), uploaded PNG/SVG (/icon/u<N>.png|svg) and a letter
-// avatar as the fallback. Tile.icon values: "glyph:<name>", "upload:<file>", or a signature icon id, which is
-// mapped to a glyph by keywords (logos of third-party payloads are not shipped: licences unknown).
+// Tile icons: the payload's icon from Payload Manager (cached by the server, /icon/pm/...), built-in monochrome
+// glyphs (own SVG paths, GPL), uploaded PNG/SVG (/icon/u<N>.png|svg) and a letter avatar as the fallback.
+// Tile.icon values: "pm", "glyph:<name>", "upload:<file>", or empty / a signature icon id (auto by settings.icon_source;
+// glyph by keywords). Logos of third-party payloads are not shipped: PM serves them from its catalogs.
 import { h } from './h';
 
 export const GLYPHS: { [k: string]: string } = {
@@ -48,17 +49,22 @@ export function glyphSvg(name: string): string {
 
 function hue(s: string): number { let x = 7; for (let i = 0; i < s.length; i++) x = (x * 31 + s.charCodeAt(i)) % 9973; return (x * 137) % 360; }
 
-/** the icon element of a tile: <span.tile-icon> with an image, a glyph or a letter */
-export function tileIcon(icon: string | null, name: string, sigId: string | null): HTMLElement {
+/** the icon element of a tile: <span.tile-icon> with an image, a glyph or a letter.
+ *  icon: "upload:<file>" (own), "glyph:<name>" (built-in), "pm" (Payload Manager), null / signature icon id = auto:
+ *  the global source decides (pm: the payload's icon from Payload Manager if the server has one, else a glyph). */
+export function tileIcon(icon: string | null, name: string, sigId: string | null, pmIcon?: string | null, source?: string): HTMLElement {
   const el = h('span.tile-icon', { 'aria-hidden': 'true', style: 'background:hsl(' + hue(name) + ',45%,42%)' });
   const v = icon || '';
-  if (v.indexOf('upload:') === 0 && /^u\d+\.(png|svg)$/.test(v.slice(7))) {
+  const img = function (src: string) {
     el.className += ' has-img';
     el.removeAttribute('style');
-    el.appendChild(h('img', { src: '/icon/' + v.slice(7), alt: '' }));
+    el.appendChild(h('img', { src: src, alt: '' }));
     return el;
-  }
-  const g = v.indexOf('glyph:') === 0 ? v.slice(6) : glyphFor(v) || glyphFor(sigId || '');
+  };
+  if (v.indexOf('upload:') === 0 && /^u\d+\.(png|svg)$/.test(v.slice(7))) return img('/icon/' + v.slice(7));
+  const pmOk = !!pmIcon && /^\/icon\/pm\/[A-Za-z0-9_-]+\.(png|jpg|svg)$/.test(pmIcon);
+  if (pmOk && (v === 'pm' || (v.indexOf('glyph:') !== 0 && (source || 'pm') === 'pm'))) return img(pmIcon!);
+  const g = v.indexOf('glyph:') === 0 ? v.slice(6) : glyphFor(v === 'pm' ? '' : v) || glyphFor(sigId || '');
   if (g && GLYPHS[g]) { el.className += ' has-glyph'; el.innerHTML = glyphSvg(g); return el; }
   el.textContent = name.charAt(0).toUpperCase();
   return el;

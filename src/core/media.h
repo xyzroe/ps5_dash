@@ -55,4 +55,6 @@ void media_h_icon_delete(http_conn_t *c, const http_req_t *r);
 void media_h_bg_upload(http_conn_t *c, const http_req_t *r);
 void media_h_bg_delete(http_conn_t *c, const http_req_t *r);
 void media_h_get(http_conn_t *c, const http_req_t *r);     /* GET /bg/..., /icon/... */
+/* GET of a cached file <dir>/<key>.<png|jpg|svg> (Payload Manager icons), 404 otherwise */
+void media_send_cached(http_conn_t *c, const http_req_t *r, const char *dir, const char *name);
 #endif

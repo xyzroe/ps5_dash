@@ -108,7 +108,7 @@ static void h_discovered(http_conn_t *c, const http_req_t *r) {
         nt.pinned = 1; nt.hidden = 0; nt.order = g_cfg->ntiles;
         if (want_sig && *want_sig) {
             snprintf(nt.sig, sizeof nt.sig, "%s", want_sig);
-            nt.url[0] = 0; nt.check_type = CHECK_TCP; nt.check_path[0] = 0;
+            nt.url[0] = 0; nt.check_type = CHECK_HTTP; strcpy(nt.check_path, "/");   /* on the found port */
             cfg_tile_t probe; registry_resolve(&nt, &probe);
             if (!probe.name[0]) { http_send_error_detail(c->fd, 422, "invalid", "unknown signatureId"); free(nc); nc = NULL; }
             snprintf(nt.id, sizeof nt.id, "sig:%.35s", want_sig);

@@ -40,3 +40,16 @@ export function countByState(tiles: Tile[]): { online: number; offline: number }
   for (let i = 0; i < tiles.length; i++) { if (tiles[i].state === 'online') on++; else if (tiles[i].state === 'offline') off++; }
   return { online: on, offline: off };
 }
+
+/** pure: "<scheme>://<host>:<port><path>" -> parts (the tile form asks only port + path; host stays {host}) */
+export function splitUrl(url: string): { scheme: string; host: string; port: number | null; path: string } {
+  const m = /^([a-z][a-z0-9+.-]*):\/\/([^/:?#]+)(?::(\d+))?([^#]*)$/i.exec(url || '');
+  if (!m) return { scheme: 'http', host: '{host}', port: null, path: '/' };
+  return { scheme: m[1].toLowerCase(), host: m[2], port: m[3] ? parseInt(m[3], 10) : null, path: m[4] || '/' };
+}
+
+/** pure: parts -> url; the path always starts with "/" */
+export function buildUrl(scheme: string, host: string, port: number, path: string): string {
+  const p = (path || '/').trim();
+  return (scheme || 'http') + '://' + (host || '{host}') + ':' + port + (p.charAt(0) === '/' ? p : '/' + p);
+}

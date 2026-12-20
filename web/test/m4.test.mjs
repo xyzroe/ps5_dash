@@ -43,19 +43,40 @@ const key = (w, k, code) => w.document.dispatchEvent(new w.KeyboardEvent('keydow
 
 const btnText = (d, txt, scope) => Array.from((scope || d).querySelectorAll('button')).find((b) => b.textContent.trim() === txt);
 
-test('PM: launch/update only where the server allows; click starts a task', async () => {
+test('PM: launch / stop only where the server allows; no versions; PM icon; stop asks first', async () => {
   const mock = await startMock({ scenario: 'pm' });
   const w = await open(mock); const d = w.document;
   assert.ok(d.querySelector('[data-act="launch"][data-for="man:u3"]'), 'launch on offline installed tile');
-  assert.ok(d.querySelector('[data-act="update"][data-for="man:u3"]'));
-  assert.match(d.querySelector('[data-act="update"][data-for="man:u3"]').textContent, /v1\.1/);
-  assert.equal(d.querySelector('[data-act][data-for="man:u2"]'), null, 'no buttons on the running tile');
-  assert.match(d.querySelector('[data-wrap="man:u3"] .badge').textContent, /v1\.1/);
-  assert.ok(d.querySelector('[data-tile="man:u3"] .tile-icon.has-glyph svg'), 'glyph icon');
+  assert.equal(d.querySelector('[data-act="update"]'), null, 'no update button');
+  assert.equal(d.querySelector('.badge'), null, 'no version badge');
+  assert.equal(d.querySelector('[data-act="launch"][data-for="man:u2"]'), null, 'no launch on the running tile');
+  assert.ok(d.querySelector('[data-act="stop"][data-for="man:u2"]'), 'stop on the running payload');
+  assert.ok(d.querySelector('[data-tile="man:u3"] .tile-icon.has-glyph svg'), 'explicit glyph icon');
+  assert.equal(d.querySelector('[data-tile="man:u2"] .tile-icon img').getAttribute('src'), '/icon/pm/k1.png', 'icon from Payload Manager');
+  assert.ok(d.querySelector('[data-tile="man:u2"] .tile-flags .flag-pin'), 'pinned mark in the flags row');
   d.querySelector('[data-act="launch"][data-for="man:u3"]').click();
   await until(() => mock.state.log.some((x) => x.m === 'POST launch' && x.id === 'man:u3'));
   await until(() => /Launching/.test((d.getElementById('toast') || {}).textContent || ''));
+  d.querySelector('[data-act="stop"][data-for="man:u2"]').click();
+  await until(() => d.querySelector('.modal'));
+  assert.equal(mock.state.log.some((x) => x.m === 'POST stop'), false, 'nothing before the confirmation');
+  btnText(d, 'Stop', d.querySelector('.modal')).click();
+  await until(() => mock.state.log.some((x) => x.m === 'POST stop' && x.id === 'man:u2'));
+  await until(() => /stopped/.test((d.getElementById('toast') || {}).textContent || ''));
   mock.close();
+});
+
+test('icon source: builtin setting shows glyphs instead of PM icons; per tile "pm" wins', async () => {
+  const mock = await startMock({ scenario: 'pm' });
+  mock.state.settings.icon_source = 'builtin';
+  const w = await open(mock); const d = w.document;
+  assert.equal(d.querySelector('[data-tile="man:u2"] .tile-icon img'), null);
+  mock.close();
+  const m2 = await startMock({ scenario: 'pm' });
+  m2.state.settings.icon_source = 'builtin'; m2.state.tiles[1].icon = 'pm';
+  const w2 = await open(m2);
+  assert.equal(w2.document.querySelector('[data-tile="man:u2"] .tile-icon img').getAttribute('src'), '/icon/pm/k1.png');
+  m2.close();
 });
 
 test('PM: API off -> settings hint, no buttons; host_ip used for host:port', async () => {
@@ -67,7 +88,7 @@ test('PM: API off -> settings hint, no buttons; host_ip used for host:port', asy
   w.location.hash = '#/settings';
   await until(() => d.getElementById('card-pm'));
   assert.match(d.getElementById('card-pm').textContent, /Turn on the API/);
-  assert.ok(d.getElementById('pm-refresh').hasAttribute('disabled'));
+  assert.equal(d.getElementById('pm-refresh'), null, 'no "check for updates"');
   mock.close();
 });
 
@@ -116,7 +137,7 @@ test('move mode: tile menu -> Move, arrow right, Enter saves the order in one PU
   mock.close();
 });
 
-test('PS5 Cross (a click, no key event) finishes move mode instead of opening the tile; Options (F3) opens settings', async () => {
+test('PS5 Cross (a click, no key event) finishes move mode instead of opening the tile', async () => {
   const mock = await startMock();
   const w = await open(mock); const d = w.document;
   let opened = 0; w.open = () => { opened++; return null; };
@@ -133,8 +154,6 @@ test('PS5 Cross (a click, no key event) finishes move mode instead of opening th
   assert.equal(d.querySelector('[data-moving="1"]'), null);
   assert.equal(opened, 0, 'tile link not opened');
   assert.equal(w.location.hash, hash0, 'no navigation');
-  key(w, 'F3', 114);
-  await until(() => d.querySelector('.settings'));
   mock.close();
 });
 

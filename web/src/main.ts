@@ -68,8 +68,6 @@ installNav({
     if (app.route === 'settings') { go('home'); return true; }
     return false;
   },
-  // F3 toggles our settings; with a dialog open it is left to the browser (docs/M4-NOTES.md)
-  settings: function () { if (modalOpen()) return false; go(app.route === 'settings' ? 'home' : 'settings'); return true; },
   menu: function (el) {
     const id = el.getAttribute('data-tile');
     const tile = app.state && app.state.tiles.filter(function (x) { return x.id === id; })[0];
