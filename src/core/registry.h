@@ -1,0 +1,38 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Registry: layers -> runtime tiles. M1 layers: manual tiles and signature tiles from config.json (signature data
+   embedded in the ELF supplies name/url/check); the discovery layer (scan) arrives in M2. Also owns the health state
+   of every tile and the state revision used for ETag/SSE. Thread-safe. */
+#ifndef PS5DASH_REGISTRY_H
+#define PS5DASH_REGISTRY_H
+#include "config.h"
+#include "health.h"
+
+typedef struct {
+    char id[40];
+    unsigned gen;                        /* config generation the job belongs to (stale reports are ignored) */
+    int check_type, port;
+    char path[128];
+    int expect[8], nexpect;
+} reg_job_t;
+
+void registry_init(void);
+/* parses signatures.json (schema 1); returns the number of signatures or -1 */
+int registry_load_signatures(const char *json, size_t len);
+int registry_sig_count(void);
+/* effective tile: signature fields fill what the tile leaves empty (name, url, check, icon, pm_id) */
+void registry_resolve(const cfg_tile_t *t, cfg_tile_t *out);
+
+/* config changed: add/remove/reset health entries (entries whose check is unchanged keep their state) */
+void registry_sync(const cfg_t *c);
+void registry_set_interval(int online_iv_s);
+/* 1 + job if some check is due (the entry is marked in flight), else 0 */
+int registry_next_due(long long now_ms, reg_job_t *job);
+void registry_report(const char *id, unsigned gen, int ok, int rtt_ms, int status, long long now_ms);
+/* 1 + copy if the tile has a health entry */
+int registry_health(const char *id, health_t *out);
+
+long registry_rev(void);
+void registry_bump(void);
+/* called (outside the lock) when a tile's visible state changed */
+void registry_on_change(void (*cb)(const char *id));
+#endif

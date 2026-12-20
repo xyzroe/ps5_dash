@@ -1,0 +1,458 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "api.h"
+#include "config.h"
+#include "health.h"
+#include "json.h"
+#include "jsonp.h"
+#include "log.h"
+#include "registry.h"
+#include "sse.h"
+#include "static.h"
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAX_NOTICES 8
+static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;   /* config + notices */
+static cfg_t *g_cfg;
+static int g_readonly;           /* config.json is from a newer version: never overwrite */
+static api_ctx_t g_ctx;
+static char g_dir[192];
+static struct { char code[32]; char detail[200]; } g_notice[MAX_NOTICES];
+static int g_nnotice;
+
+void api_notice(const char *code, const char *detail) {
+    pthread_mutex_lock(&g_mu);
+    int i;
+    for (i = 0; i < g_nnotice && strcmp(g_notice[i].code, code); i++) {}
+    if (i == g_nnotice && g_nnotice < MAX_NOTICES) g_nnotice++;
+    if (i < MAX_NOTICES) {
+        snprintf(g_notice[i].code, sizeof g_notice[i].code, "%s", code);
+        snprintf(g_notice[i].detail, sizeof g_notice[i].detail, "%s", detail ? detail : "");
+    }
+    pthread_mutex_unlock(&g_mu);
+    lg("notice %s: %s", code, detail ? detail : "");
+    registry_bump();
+}
+
+/* ---- runtime tile (cfg lock held) ---- */
+static void tile_runtime_json(jbuf_t *j, const cfg_tile_t *raw) {
+    static const char *const types[] = { "none", "tcp", "http" };
+    cfg_tile_t t;
+    registry_resolve(raw, &t);
+    health_t h; memset(&h, 0, sizeof h); h.rtt_ms = -1;
+    int has = registry_health(t.id, &h);
+    jb_obj_begin(j);
+    jb_kv_str(j, "id", t.id);
+    jb_kv_raw(j, "name", t.name[0] ? t.name : NULL);
+    jb_kv_str(j, "icon", t.icon[0] ? t.icon : NULL);
+    jb_kv_str(j, "url", t.url);
+    jb_kv_str(j, "state", has ? health_state_name(h.state) : "unknown");
+    if (has && h.rtt_ms >= 0) jb_kv_int(j, "rttMs", h.rtt_ms); else jb_kv_raw(j, "rttMs", NULL);
+    if (has && h.state == HS_OFFLINE) jb_kv_int(j, "lastStatus", h.status); else jb_kv_raw(j, "lastStatus", NULL);
+    jb_kv_raw(j, "version", NULL);
+    jb_kv_str(j, "source", raw->sig[0] ? "signature" : "manual");
+    jb_kv_str(j, "signatureId", raw->sig[0] ? raw->sig : NULL);
+    jb_key(j, "check"); jb_obj_begin(j);
+    jb_kv_str(j, "type", types[t.check_type]); jb_kv_int(j, "port", t.check_port); jb_kv_str(j, "path", t.check_path);
+    jb_key(j, "expect"); jb_arr_begin(j);
+    for (int i = 0; i < t.nexpect; i++) { jb_val_comma(j); jb_printf(j, "%d", t.expect[i]); }
+    jb_arr_end(j); jb_obj_end(j);
+    jb_kv_bool(j, "pinned", t.pinned); jb_kv_bool(j, "hidden", t.hidden); jb_kv_int(j, "order", t.order);
+    jb_kv_str(j, "groupId", t.group[0] ? t.group : NULL);
+    jb_key(j, "actions"); jb_obj_begin(j);
+    jb_kv_bool(j, "open", t.url[0] != 0); jb_kv_bool(j, "launch", 0); jb_kv_bool(j, "update", 0); jb_kv_bool(j, "edit", 1);
+    jb_obj_end(j);
+    jb_obj_end(j);
+}
+
+static void notices_json(jbuf_t *j) {
+    jb_arr_begin(j);
+    for (int i = 0; i < g_nnotice; i++) {
+        jb_val_comma(j); jb_obj_begin(j);
+        jb_kv_str(j, "code", g_notice[i].code); jb_kv_str(j, "detail", g_notice[i].detail);
+        jb_obj_end(j);
+    }
+    jb_arr_end(j);
+}
+
+static void server_json(jbuf_t *j) {
+    jb_obj_begin(j);
+    jb_kv_str(j, "app", g_ctx.app); jb_kv_str(j, "version", g_ctx.version); jb_kv_str(j, "platform", g_ctx.platform);
+    jb_kv_int(j, "port", g_ctx.port); jb_kv_int(j, "base_port", g_ctx.base_port);
+    jb_kv_bool(j, "fallback_port", g_ctx.port != g_ctx.base_port); jb_kv_bool(j, "took_over", g_ctx.took_over);
+    jb_kv_int(j, "uptime", (long long)(time(NULL) - g_ctx.start));
+    jb_kv_bool(j, "dev_mode", static_dev_active()); jb_kv_bool(j, "config_readonly", g_readonly);
+    jb_kv_int(j, "signatures", registry_sig_count());
+    jb_obj_end(j);
+}
+
+static void state_etag(char *out, size_t cap) { snprintf(out, cap, "W/\"s%ld-c%ld\"", registry_rev(), g_cfg->rev); }
+
+static void state_json(jbuf_t *j) {
+    char etag[64]; state_etag(etag, sizeof etag);
+    jb_obj_begin(j);
+    jb_kv_str(j, "etag", etag);
+    jb_kv_int(j, "config_rev", g_cfg->rev);
+    jb_key(j, "server"); server_json(j);
+    jb_key(j, "settings"); cfg_settings_json(j, &g_cfg->s);
+    jb_key(j, "groups"); jb_arr_begin(j);
+    for (int i = 0; i < g_cfg->ngroups; i++) {
+        const cfg_group_t *g = &g_cfg->groups[i];
+        jb_val_comma(j); jb_obj_begin(j);
+        jb_kv_str(j, "id", g->id); jb_kv_raw(j, "name", g->name); jb_kv_int(j, "order", g->order); jb_kv_bool(j, "collapsed", g->collapsed);
+        jb_obj_end(j);
+    }
+    jb_arr_end(j);
+    jb_key(j, "tiles"); jb_arr_begin(j);
+    for (int i = 0; i < g_cfg->ntiles; i++) { jb_val_comma(j); tile_runtime_json(j, &g_cfg->tiles[i]); }
+    jb_arr_end(j);
+    jb_key(j, "scan"); jb_obj_begin(j); jb_kv_bool(j, "available", 0); jb_kv_str(j, "status", "idle"); jb_obj_end(j);
+    jb_key(j, "pldmgr"); jb_obj_begin(j); jb_kv_bool(j, "available", 0); jb_obj_end(j);
+    jb_key(j, "notices"); notices_json(j);
+    jb_obj_end(j);
+}
+
+/* health change -> SSE "state" patch with the one tile */
+static void on_tile_change(const char *id) {
+    jbuf_t j; jb_init(&j);
+    pthread_mutex_lock(&g_mu);
+    int i = cfg_tile_find(g_cfg, id);
+    if (i >= 0) {
+        char etag[64]; state_etag(etag, sizeof etag);
+        jb_obj_begin(&j); jb_kv_str(&j, "etag", etag);
+        jb_key(&j, "tiles"); jb_arr_begin(&j); jb_val_comma(&j); tile_runtime_json(&j, &g_cfg->tiles[i]); jb_arr_end(&j);
+        jb_obj_end(&j);
+    }
+    pthread_mutex_unlock(&g_mu);
+    if (i >= 0 && !j.oom) sse_publish("state", j.buf);
+    jb_free(&j);
+}
+
+static void send_jbuf(int fd, int code, jbuf_t *j, const char *extra) {
+    if (j->oom) http_send_error(fd, 500, "oom");
+    else http_send(fd, code, "application/json; charset=utf-8", extra, j->buf, j->len);
+    jb_free(j);
+}
+
+/* parsed JSON body or NULL (400 already sent) */
+static jnode_t *body_json(http_conn_t *c, const http_req_t *r) {
+    char err[96];
+    if (!r->body_len) { http_send_error_detail(c->fd, 400, "invalid_json", "empty body"); return NULL; }
+    jnode_t *n = jp_parse(r->body, r->body_len, err, sizeof err);
+    if (!n) http_send_error_detail(c->fd, 400, "invalid_json", err);
+    else if (n->t != JN_OBJ) { jp_free(n); n = NULL; http_send_error_detail(c->fd, 400, "invalid_json", "expected an object"); }
+    return n;
+}
+
+/* optional "rev" in the body must equal the current config rev (lock held) */
+static int rev_ok(http_conn_t *c, const jnode_t *b) {
+    const jnode_t *rv = jp_get(b, "rev");
+    if (!rv) return 1;
+    if (jp_is_int(rv) && (long)rv->n == g_cfg->rev) return 1;
+    char d[64]; snprintf(d, sizeof d, "current rev is %ld", g_cfg->rev);
+    http_send_error_detail(c->fd, 409, "rev_conflict", d);
+    return 0;
+}
+
+/* lock held: save nc as the new config (rev+1), swap, resync. 0 ok (nothing sent), -1 error response sent */
+static int commit(http_conn_t *c, cfg_t *nc) {
+    if (g_readonly) { http_send_error_detail(c->fd, 409, "config_readonly", "config.json is from a newer ps5-dash"); return -1; }
+    char err[160];
+    nc->rev = g_cfg->rev + 1;
+    if (cfg_save(g_dir, nc, err, sizeof err)) {
+        lg("config: save failed: %s", err);
+        http_send_error_detail(c->fd, 500, "save_failed", err);
+        return -1;
+    }
+    memcpy(g_cfg, nc, sizeof *nc);
+    registry_set_interval(g_cfg->s.health_interval_s);
+    registry_sync(g_cfg);
+    char d[48]; snprintf(d, sizeof d, "{\"config_rev\":%ld}", g_cfg->rev);
+    sse_publish("config", d);
+    return 0;
+}
+
+static cfg_t *cfg_copy(void) { cfg_t *n = malloc(sizeof *n); if (n) memcpy(n, g_cfg, sizeof *n); return n; }
+
+static void h_state(http_conn_t *c, const http_req_t *r) {
+    jbuf_t j; jb_init(&j);
+    char etag[64], extra[96];
+    pthread_mutex_lock(&g_mu);
+    state_etag(etag, sizeof etag);
+    int same = r->inm[0] && !strcmp(r->inm, etag);
+    if (!same) state_json(&j);
+    pthread_mutex_unlock(&g_mu);
+    snprintf(extra, sizeof extra, "ETag: %s\r\n", etag);
+    if (same) { http_send(c->fd, 304, NULL, extra, NULL, 0); jb_free(&j); return; }
+    send_jbuf(c->fd, 200, &j, extra);
+}
+
+static void h_events(http_conn_t *c, const http_req_t *r) {
+    char hello[96];
+    pthread_mutex_lock(&g_mu);
+    char etag[64]; state_etag(etag, sizeof etag);
+    pthread_mutex_unlock(&g_mu);
+    jbuf_t j; jb_init(&j); jb_obj_begin(&j); jb_kv_str(&j, "etag", etag); jb_obj_end(&j);
+    snprintf(hello, sizeof hello, "%s", j.oom ? "{}" : j.buf);
+    jb_free(&j);
+    if (sse_serve(c->fd, g_ctx.quit, "hello", hello) < 0) http_send_error_detail(c->fd, 503, "sse_busy", "too many event streams; use polling");
+}
+
+static void h_info(http_conn_t *c, const http_req_t *r) {
+    jbuf_t j; jb_init(&j);
+    pthread_mutex_lock(&g_mu);
+    server_json(&j);
+    pthread_mutex_unlock(&g_mu);
+    send_jbuf(c->fd, 200, &j, NULL);
+}
+
+static void h_settings_get(http_conn_t *c, const http_req_t *r) {
+    jbuf_t j; jb_init(&j);
+    pthread_mutex_lock(&g_mu);
+    jb_obj_begin(&j); jb_kv_int(&j, "rev", g_cfg->rev); jb_key(&j, "settings"); cfg_settings_json(&j, &g_cfg->s); jb_obj_end(&j);
+    pthread_mutex_unlock(&g_mu);
+    send_jbuf(c->fd, 200, &j, NULL);
+}
+
+static void h_settings_put(http_conn_t *c, const http_req_t *r) {
+    jnode_t *b = body_json(c, r);
+    if (!b) return;
+    const jnode_t *s = jp_get(b, "settings");
+    if (!s) s = b;                                  /* {"settings":{..},"rev":N} or the bare settings object */
+    char err[160];
+    pthread_mutex_lock(&g_mu);
+    cfg_t *nc = rev_ok(c, b) ? cfg_copy() : NULL;
+    if (nc && cfg_settings_from_json(&nc->s, s, 1, err, sizeof err)) { http_send_error_detail(c->fd, 422, "invalid", err); free(nc); nc = NULL; }
+    if (nc && !commit(c, nc)) {
+        jbuf_t j; jb_init(&j);
+        jb_obj_begin(&j); jb_kv_int(&j, "rev", g_cfg->rev); jb_key(&j, "settings"); cfg_settings_json(&j, &g_cfg->s); jb_obj_end(&j);
+        pthread_mutex_unlock(&g_mu);
+        send_jbuf(c->fd, 200, &j, NULL);
+    } else pthread_mutex_unlock(&g_mu);
+    free(nc);
+    jp_free(b);
+}
+
+static void h_config_get(http_conn_t *c, const http_req_t *r) {
+    jbuf_t j; jb_init(&j);
+    pthread_mutex_lock(&g_mu);
+    cfg_write_json(&j, g_cfg);
+    pthread_mutex_unlock(&g_mu);
+    send_jbuf(c->fd, 200, &j, NULL);
+}
+
+/* PUT config (rev must match) and POST import (rev ignored) */
+static void replace_config(http_conn_t *c, const http_req_t *r, int check_rev) {
+    jnode_t *b = body_json(c, r);
+    if (!b) return;
+    char err[160];
+    cfg_t *nc = malloc(sizeof *nc);
+    pthread_mutex_lock(&g_mu);
+    if (!nc) http_send_error(c->fd, 503, "oom");
+    else if (check_rev && !jp_get(b, "rev")) http_send_error_detail(c->fd, 428, "rev_required", "PUT config needs the current rev");
+    else if (check_rev && !rev_ok(c, b)) {}
+    else if (cfg_from_json(nc, b, err, sizeof err)) http_send_error_detail(c->fd, 422, "invalid", err);
+    else if (!commit(c, nc)) {
+        char d[64]; snprintf(d, sizeof d, "{\"ok\":true,\"rev\":%ld}", g_cfg->rev);
+        http_send_json(c->fd, 200, d);
+        lg("config: %s (rev %ld, %d tiles)", check_rev ? "replaced" : "imported", g_cfg->rev, g_cfg->ntiles);
+    }
+    pthread_mutex_unlock(&g_mu);
+    free(nc);
+    jp_free(b);
+}
+static void h_config_put(http_conn_t *c, const http_req_t *r) { replace_config(c, r, 1); }
+static void h_import(http_conn_t *c, const http_req_t *r) { replace_config(c, r, 0); }
+
+static void h_export(http_conn_t *c, const http_req_t *r) {
+    jbuf_t j; jb_init(&j);
+    pthread_mutex_lock(&g_mu);
+    cfg_write_json(&j, g_cfg);
+    pthread_mutex_unlock(&g_mu);
+    send_jbuf(c->fd, 200, &j, "Content-Disposition: attachment; filename=\"ps5-dash-config.json\"\r\n");
+}
+
+static void send_tile(http_conn_t *c, int code, int idx) {   /* lock held */
+    jbuf_t j; jb_init(&j);
+    jb_obj_begin(&j); jb_kv_int(&j, "rev", g_cfg->rev); jb_key(&j, "tile"); tile_runtime_json(&j, &g_cfg->tiles[idx]); jb_obj_end(&j);
+    send_jbuf(c->fd, code, &j, NULL);
+}
+
+static void h_tiles_post(http_conn_t *c, const http_req_t *r) {
+    jnode_t *b = body_json(c, r);
+    if (!b) return;
+    const jnode_t *t = jp_get(b, "tile");
+    if (!t) t = b;
+    char err[160];
+    pthread_mutex_lock(&g_mu);
+    cfg_t *nc = rev_ok(c, b) ? cfg_copy() : NULL;
+    if (nc && nc->ntiles >= CFG_MAX_TILES) { http_send_error_detail(c->fd, 409, "too_many_tiles", "64 tiles max"); free(nc); nc = NULL; }
+    if (nc) {
+        cfg_tile_t *nt = &nc->tiles[nc->ntiles];
+        memset(nt, 0, sizeof *nt);
+        int maxo = -1;
+        for (int i = 0; i < nc->ntiles; i++) if (nc->tiles[i].order > maxo) maxo = nc->tiles[i].order;
+        if (cfg_tile_from_json(nt, t, 0, err, sizeof err)) { http_send_error_detail(c->fd, 422, "invalid", err); free(nc); nc = NULL; }
+        else {
+            if (!jp_get(t, "order")) nt->order = maxo + 1;
+            if (nt->sig[0]) snprintf(nt->id, sizeof nt->id, "sig:%.35s", nt->sig);
+            else snprintf(nt->id, sizeof nt->id, "man:u%d", nc->next_id++);
+            if (cfg_tile_find(nc, nt->id) >= 0) { http_send_error_detail(c->fd, 409, "duplicate", nt->id); free(nc); nc = NULL; }
+            else nc->ntiles++;
+        }
+    }
+    if (nc && !commit(c, nc)) { lg("tiles: added %s", g_cfg->tiles[g_cfg->ntiles - 1].id); send_tile(c, 201, g_cfg->ntiles - 1); }
+    pthread_mutex_unlock(&g_mu);
+    free(nc);
+    jp_free(b);
+}
+
+/* /api/v1/tiles/<id>[/<action>] : PATCH, DELETE, POST launch|update (M4) */
+static void h_tile_item(http_conn_t *c, const http_req_t *r) {
+    char raw[200], id[64], action[24] = "";
+    snprintf(raw, sizeof raw, "%s", r->path + strlen("/api/v1/tiles/"));
+    char *slash = strchr(raw, '/');
+    if (slash) { *slash = 0; snprintf(action, sizeof action, "%s", slash + 1); }
+    if (http_url_decode(raw, strlen(raw), id, sizeof id) <= 0) { http_send_error(c->fd, 404, "not_found"); return; }
+    int is_post = !strcmp(r->method, "POST");
+    if (is_post != (action[0] != 0)) { http_send_error(c->fd, action[0] ? 405 : 404, action[0] ? "method_not_allowed" : "not_found"); return; }
+    if (is_post) {
+        if (strcmp(action, "launch") && strcmp(action, "update")) { http_send_error(c->fd, 404, "not_found"); return; }
+        http_send_error_detail(c->fd, 501, "not_implemented", "launch/update via Payload Manager arrives in M4");
+        return;
+    }
+    jnode_t *b = NULL;
+    if (!strcmp(r->method, "PATCH") && !(b = body_json(c, r))) return;
+    char err[160];
+    pthread_mutex_lock(&g_mu);
+    int idx = cfg_tile_find(g_cfg, id);
+    cfg_t *nc = NULL;
+    if (idx < 0) http_send_error_detail(c->fd, 404, "no_such_tile", id);
+    else if ((!b || rev_ok(c, b)) && (nc = cfg_copy())) {
+        if (b) {
+            const jnode_t *t = jp_get(b, "tile");
+            if (cfg_tile_from_json(&nc->tiles[idx], t ? t : b, 1, err, sizeof err)) {
+                http_send_error_detail(c->fd, 422, "invalid", err); free(nc); nc = NULL;
+            } else snprintf(nc->tiles[idx].id, sizeof nc->tiles[idx].id, "%s", g_cfg->tiles[idx].id);  /* id is immutable */
+            if (nc && !commit(c, nc)) send_tile(c, 200, idx);
+        } else {
+            memmove(&nc->tiles[idx], &nc->tiles[idx + 1], sizeof(cfg_tile_t) * (size_t)(nc->ntiles - idx - 1));
+            nc->ntiles--;
+            if (!commit(c, nc)) {
+                char d[64]; snprintf(d, sizeof d, "{\"ok\":true,\"rev\":%ld}", g_cfg->rev);
+                http_send_json(c->fd, 200, d);
+                lg("tiles: deleted %s", id);
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_mu);
+    free(nc);
+    jp_free(b);
+}
+
+static void h_diag(http_conn_t *c, const http_req_t *r) {
+    char *tail = malloc(8192);
+    jbuf_t j; jb_init(&j);
+    pthread_mutex_lock(&g_mu);
+    jb_obj_begin(&j);
+    jb_key(&j, "server"); server_json(&j);
+    jb_key(&j, "notices"); notices_json(&j);
+    jb_kv_int(&j, "tiles", g_cfg->ntiles);
+    jb_kv_int(&j, "sse_clients", sse_clients());
+    pthread_mutex_unlock(&g_mu);
+    if (tail) { log_tail(tail, 8192); jb_kv_str(&j, "log", tail); }
+    jb_obj_end(&j);
+    free(tail);
+    send_jbuf(c->fd, 200, &j, "Content-Disposition: attachment; filename=\"ps5-dash-diag.json\"\r\n");
+}
+
+static void h_not_impl(http_conn_t *c, const http_req_t *r) {
+    const char *m = "arrives in a later milestone";
+    if (!strncmp(r->path, "/api/v1/scan", 12)) m = "service scan arrives in M2";
+    else if (!strncmp(r->path, "/api/v1/shortcut", 16)) m = "home screen shortcut arrives in M2";
+    else if (!strncmp(r->path, "/api/v1/pm", 10)) m = "Payload Manager integration arrives in M4";
+    else m = "uploads (icons/backgrounds) arrive in M4";
+    http_send_error_detail(c->fd, 501, "not_implemented", m);
+}
+
+static void h_shutdown(http_conn_t *c, const http_req_t *r) {
+    lg("shutdown requested (newer copy takes the port over)");
+    http_send_json(c->fd, 202, "{\"ok\":true}");
+    *g_ctx.quit = 1;
+    sse_wake_all();
+}
+
+static void h_api_404(http_conn_t *c, const http_req_t *r) { http_send_error(c->fd, 404, "not_found"); }
+
+static void h_static(http_conn_t *c, const http_req_t *r) {
+    if (static_serve(c->fd, r, r->path) < 0) http_send_error(c->fd, 404, "not_found");
+}
+
+const http_route_t api_routes[] = {
+    { "GET",    "/api/v1/state",         h_state },
+    { "GET",    "/api/v1/events",        h_events },
+    { "GET",    "/api/v1/info",          h_info },
+    { "GET",    "/api/v1/settings",      h_settings_get },
+    { "PUT",    "/api/v1/settings",      h_settings_put },
+    { "GET",    "/api/v1/config",        h_config_get },
+    { "PUT",    "/api/v1/config",        h_config_put },
+    { "GET",    "/api/v1/export",        h_export },
+    { "POST",   "/api/v1/import",        h_import },
+    { "POST",   "/api/v1/tiles",         h_tiles_post },
+    { "PATCH",  "/api/v1/tiles/*",       h_tile_item },
+    { "DELETE", "/api/v1/tiles/*",       h_tile_item },
+    { "POST",   "/api/v1/tiles/*",       h_tile_item },
+    { "GET",    "/api/v1/diag",          h_diag },
+    { "POST",   "/api/v1/scan",          h_not_impl },
+    { "POST",   "/api/v1/pm/refresh",    h_not_impl },
+    { "POST",   "/api/v1/icons",         h_not_impl },
+    { "POST",   "/api/v1/background",    h_not_impl },
+    { "DELETE", "/api/v1/backgrounds/*", h_not_impl },
+    { "GET",    "/api/v1/shortcut",      h_not_impl },
+    { "POST",   "/api/v1/shortcut",      h_not_impl },
+    { "POST",   "/api/v1/shutdown",      h_shutdown },
+    { "GET",    "/api/*",                h_api_404 },
+    { "POST",   "/api/*",                h_api_404 },
+    { "PUT",    "/api/*",                h_api_404 },
+    { "PATCH",  "/api/*",                h_api_404 },
+    { "DELETE", "/api/*",                h_api_404 },
+    { "GET",    "/*",                    h_static },
+};
+const size_t api_nroutes = sizeof api_routes / sizeof *api_routes;
+
+void api_init(const api_ctx_t *ctx, const char *data_dir) {
+    g_ctx = *ctx;
+    snprintf(g_dir, sizeof g_dir, "%s", data_dir);
+    cfg_t *c = malloc(sizeof *c);
+    if (!c) { lg("api: out of memory for config"); abort(); }
+    char notice[300];
+    int rc = cfg_load(data_dir, c, notice, sizeof notice);
+    pthread_mutex_lock(&g_mu);
+    g_cfg = c;
+    g_readonly = rc == CFG_NEWER;
+    pthread_mutex_unlock(&g_mu);
+    lg("config: %s (rev %ld, %d tiles)", rc == CFG_LOADED ? "loaded" : rc == CFG_DEFAULTS ? "defaults (no config.json yet)" :
+       rc == CFG_FROM_BAK ? "restored from .bak" : rc == CFG_NEWER ? "newer schema, read-only" : "broken, defaults", c->rev, c->ntiles);
+    if (rc == CFG_FROM_BAK) api_notice("config_from_bak", notice);
+    else if (rc == CFG_BROKEN) api_notice("config_broken", notice);
+    else if (rc == CFG_NEWER) api_notice("config_newer", notice);
+    registry_on_change(on_tile_change);
+    pthread_mutex_lock(&g_mu);
+    registry_set_interval(g_cfg->s.health_interval_s);
+    registry_sync(g_cfg);
+    pthread_mutex_unlock(&g_mu);
+}
+
+int api_config_port(void) { pthread_mutex_lock(&g_mu); int p = g_cfg->s.port; pthread_mutex_unlock(&g_mu); return p; }
+
+void api_set_server(int port, int base_port, int took_over) {
+    pthread_mutex_lock(&g_mu);
+    g_ctx.port = port; g_ctx.base_port = base_port; g_ctx.took_over = took_over;
+    pthread_mutex_unlock(&g_mu);
+    if (port != base_port) {
+        char d[96]; snprintf(d, sizeof d, "port %d is busy, using %d", base_port, port);
+        api_notice("fallback_port", d);
+    }
+}

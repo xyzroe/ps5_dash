@@ -1,0 +1,76 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* config.json (schema 1, docs/PLAN.md §6): model, validation, migrations, atomic save (tmp + fsync + rename, previous
+   file kept as config.json.bak). cfg_t is ~100 KB: always heap-allocate it (worker stacks are 256 KB). */
+#ifndef PS5DASH_CONFIG_H
+#define PS5DASH_CONFIG_H
+#include "json.h"
+#include "jsonp.h"
+
+#define CFG_SCHEMA      1
+#define CFG_MAX_TILES   64
+#define CFG_MAX_GROUPS  16
+#define CFG_MAX_PORTS   32
+#define CFG_NAME_MAX    256     /* serialized {"lang":"text",...} object */
+
+enum { CHECK_NONE = 0, CHECK_TCP = 1, CHECK_HTTP = 2 };
+
+typedef struct {
+    char id[40];            /* "man:u1" (manual) or "sig:<signature id>" */
+    char sig[48];           /* signatureId or "" */
+    char name[CFG_NAME_MAX];/* JSON object, "" = none (signature name is used) */
+    char url[256];
+    char icon[96];
+    int check_type, check_port;
+    char check_path[128];
+    int expect[8], nexpect; /* empty = any status < 500 */
+    char pm_id[48];
+    int pinned, hidden, order;
+    char group[32];
+} cfg_tile_t;
+
+typedef struct { char id[32]; char name[CFG_NAME_MAX]; int order, collapsed; } cfg_group_t;
+
+typedef struct {
+    int port;
+    char lang[8], theme[8], accent[8], tile_size[2];
+    char bg_kind[8], bg_value[128], bg_fit[8];
+    double bg_dim;
+    int health_interval_s, scan_interval_s, show_offline, show_unknown;
+    int extra_ports[CFG_MAX_PORTS], nextra, exclude_ports[CFG_MAX_PORTS], nexclude;
+} cfg_settings_t;
+
+typedef struct {
+    int schema_version;
+    long rev;
+    int next_id;            /* counter for man:u<N> ids */
+    cfg_settings_t s;
+    int ngroups, ntiles;
+    cfg_group_t groups[CFG_MAX_GROUPS];
+    cfg_tile_t tiles[CFG_MAX_TILES];
+} cfg_t;
+
+void cfg_defaults(cfg_t *c);
+
+/* in-place migration of a parsed document to CFG_SCHEMA; returns the source version, -1 invalid, -2 newer */
+int cfg_migrate(jnode_t *root);
+/* full document -> c (runs cfg_migrate on a copy-free basis: root is modified). 0 ok, else err filled */
+int cfg_from_json(cfg_t *c, jnode_t *root, char *err, size_t cap);
+/* partial=1: only present keys change (PUT settings / PATCH tile) */
+int cfg_settings_from_json(cfg_settings_t *s, const jnode_t *o, int partial, char *err, size_t cap);
+int cfg_tile_from_json(cfg_tile_t *t, const jnode_t *o, int partial, char *err, size_t cap);
+
+void cfg_write_json(jbuf_t *j, const cfg_t *c);
+void cfg_settings_json(jbuf_t *j, const cfg_settings_t *s);
+void cfg_tile_json(jbuf_t *j, const cfg_tile_t *t);
+int cfg_tile_find(const cfg_t *c, const char *id);   /* index or -1 */
+
+enum { CFG_LOADED = 0, CFG_DEFAULTS = 1, CFG_FROM_BAK = 2, CFG_BROKEN = 3, CFG_NEWER = 4 };
+/* loads <dir>/config.json (falls back to .bak). notice gets a human-readable reason for non-0 results.
+   CFG_BROKEN: the bad file was renamed to config.json.broken. CFG_NEWER: file kept, do not save over it. */
+int cfg_load(const char *dir, cfg_t *c, char *notice, size_t cap);
+/* 0 ok, -1 error (errno kept); err gets the failing step */
+int cfg_save(const char *dir, const cfg_t *c, char *err, size_t cap);
+
+/* first-port-of-url helper: "http://{host}:8080/x" -> 8080; scheme default otherwise; -1 bad */
+int cfg_url_port(const char *url);
+#endif

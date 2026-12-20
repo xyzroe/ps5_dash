@@ -93,7 +93,12 @@ static void t_csrf(void) {
     strcpy(r.origin, "http://10.0.0.2:10000.evil"); CHECK(!http_mutation_allowed(&r));
     r.origin[0] = 0; strcpy(r.referer, "http://10.0.0.2:10000/probe"); CHECK(http_mutation_allowed(&r));
     strcpy(r.referer, "http://other/probe"); CHECK(!http_mutation_allowed(&r));
-    strcpy(r.xreq, "1"); CHECK(http_mutation_allowed(&r));
+    strcpy(r.referer, "http://10.0.0.2:10000"); CHECK(http_mutation_allowed(&r));
+    strcpy(r.referer, "http://10.0.0.2:10000@evil/"); CHECK(!http_mutation_allowed(&r));
+    strcpy(r.xreq, "1"); CHECK(!http_mutation_allowed(&r));        /* a bad Referer is not rescued by the marker */
+    r.referer[0] = 0; CHECK(http_mutation_allowed(&r));             /* no Origin/Referer: marker */
+    strcpy(r.fetch_site, "cross-site"); CHECK(!http_mutation_allowed(&r));
+    r.fetch_site[0] = 0; strcpy(r.origin, "null"); CHECK(!http_mutation_allowed(&r));
 }
 
 static void h_dummy(http_conn_t *c, const http_req_t *r) { (void)r; http_send_json(c->fd, 200, "{\"ok\":1}"); }

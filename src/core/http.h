@@ -7,7 +7,7 @@
 
 #define HTTP_MAX_HEADER 8192
 #define HTTP_MAX_BODY   (64 * 1024)
-#define HTTP_MAX_CONN   16
+#define HTTP_MAX_CONN   24     /* worker threads; SSE streams take at most SSE_MAX_CLIENTS of them */
 
 typedef struct {
     char method[8];
@@ -17,6 +17,10 @@ typedef struct {
     char origin[160];
     char referer[256];
     char xreq[8];          /* X-PS5Dash-Request */
+    char fetch_site[24];   /* Sec-Fetch-Site */
+    char inm[80];          /* If-None-Match */
+    char ctype[80];        /* Content-Type */
+    int gzip_ok;           /* Accept-Encoding contains gzip */
     long content_length;   /* -1 = none */
     const char *body;      /* set by the server after reading the body */
     size_t body_len;
@@ -28,7 +32,9 @@ int http_parse_request(const char *buf, size_t len, http_req_t *r);
 /* value of `key` in an x-www-form-urlencoded query, decoded; returns length or -1 if absent */
 int http_query_get(const char *query, const char *key, char *out, size_t cap);
 int http_url_decode(const char *in, size_t n, char *out, size_t cap);
-/* 1 if a state-changing request may proceed: Origin/Referer host equals Host, or X-PS5Dash-Request: 1 */
+/* 1 if a state-changing request may proceed (same rules as Payload Manager's http_server.c): Sec-Fetch-Site
+   cross-site -> no; Origin present -> must be exactly http://<Host>; else Referer present -> http://<Host>/...;
+   else X-PS5Dash-Request: 1. CSRF protection only, not authentication. */
 int http_mutation_allowed(const http_req_t *r);
 
 typedef struct http_conn { int fd; void *user; } http_conn_t;
@@ -46,8 +52,11 @@ const http_route_t *http_route_find(const http_route_t *routes, size_t n, const 
 const char *http_status_text(int code);
 /* full response with Content-Length; extra = additional header lines each ending in \r\n (or NULL) */
 int http_send(int fd, int code, const char *ctype, const char *extra, const void *body, size_t len);
+/* same, Cache-Control: immutable (1 year) when immutable != 0 */
+int http_send_cached(int fd, int code, const char *ctype, const char *extra, const void *body, size_t len, int immutable);
 int http_send_json(int fd, int code, const char *json);
-int http_send_error(int fd, int code, const char *error_code);  /* {"error":"<code>"} */
+int http_send_error(int fd, int code, const char *error_code);  /* {"error":{"code":"<code>"}} */
+int http_send_error_detail(int fd, int code, const char *error_code, const char *detail);
 int http_write_all(int fd, const void *buf, size_t len);
 
 typedef struct {

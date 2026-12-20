@@ -1,0 +1,153 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "registry.h"
+#include "jsonp.h"
+#include "log.h"
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    char id[40];
+    reg_job_t job;
+    health_t h;
+    int busy;
+} entry_t;
+
+static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+static entry_t g_e[CFG_MAX_TILES];
+static int g_n;
+static unsigned g_gen;
+static long g_rev = 1;
+static int g_iv = 5;
+static jnode_t *g_sigs;          /* signatures array */
+static int g_nsigs;
+static void (*g_cb)(const char *id);
+
+void registry_init(void) { pthread_mutex_lock(&mu); g_n = 0; g_rev++; pthread_mutex_unlock(&mu); }
+void registry_on_change(void (*cb)(const char *id)) { g_cb = cb; }
+long registry_rev(void) { pthread_mutex_lock(&mu); long r = g_rev; pthread_mutex_unlock(&mu); return r; }
+void registry_bump(void) { pthread_mutex_lock(&mu); g_rev++; pthread_mutex_unlock(&mu); }
+void registry_set_interval(int s) { pthread_mutex_lock(&mu); g_iv = s < 2 ? 2 : s; pthread_mutex_unlock(&mu); }
+int registry_sig_count(void) { return g_nsigs; }
+
+int registry_load_signatures(const char *json, size_t len) {
+    char err[96];
+    jnode_t *root = jp_parse(json, len, err, sizeof err);
+    if (!root) { lg("registry: signatures.json invalid: %s", err); return -1; }
+    const jnode_t *arr = jp_get(root, "signatures");
+    if (jp_num(root, "schema_version", 0) != 1 || !arr || arr->t != JN_ARR) {
+        lg("registry: signatures.json: unsupported schema"); jp_free(root); return -1;
+    }
+    pthread_mutex_lock(&mu);
+    jp_free(g_sigs);
+    g_sigs = root;
+    g_nsigs = arr->count;
+    pthread_mutex_unlock(&mu);
+    return g_nsigs;
+}
+
+static const jnode_t *sig_find(const char *id) {
+    const jnode_t *arr = jp_get(g_sigs, "signatures");
+    for (const jnode_t *s = arr ? arr->child : NULL; s; s = s->next) if (!strcmp(jp_str(s, "id", ""), id)) return s;
+    return NULL;
+}
+
+void registry_resolve(const cfg_tile_t *t, cfg_tile_t *out) {
+    *out = *t;
+    if (!t->sig[0]) return;
+    pthread_mutex_lock(&mu);
+    const jnode_t *s = sig_find(t->sig);
+    if (s) {
+        if (!out->name[0]) {
+            const jnode_t *nm = jp_get(s, "name");
+            jbuf_t j; jb_init(&j); jp_write(&j, nm);
+            if (!j.oom && j.len < sizeof out->name) memcpy(out->name, j.buf, j.len + 1);
+            jb_free(&j);
+        }
+        if (!out->url[0]) snprintf(out->url, sizeof out->url, "%s", jp_str(s, "url", ""));
+        if (!out->icon[0]) snprintf(out->icon, sizeof out->icon, "%s", jp_str(s, "icon", ""));
+        if (!out->pm_id[0]) snprintf(out->pm_id, sizeof out->pm_id, "%s", jp_str(s, "pm_id", ""));
+        const jnode_t *p0 = jp_at(jp_get(s, "ports"), 0);
+        if (out->check_type == CHECK_NONE && p0 && jp_num(p0, "port", 0) > 0) {
+            out->check_port = (int)jp_num(p0, "port", 0);
+            const jnode_t *http = jp_get(jp_get(s, "match"), "http");
+            if (!strcmp(jp_str(s, "kind", ""), "http") || http) {
+                out->check_type = CHECK_HTTP;
+                snprintf(out->check_path, sizeof out->check_path, "%s", jp_str(http, "path", "/"));
+            } else out->check_type = CHECK_TCP;
+            out->nexpect = 0;
+        }
+    }
+    pthread_mutex_unlock(&mu);
+}
+
+static int same_job(const reg_job_t *a, const reg_job_t *b) {
+    return a->check_type == b->check_type && a->port == b->port && !strcmp(a->path, b->path) &&
+           a->nexpect == b->nexpect && !memcmp(a->expect, b->expect, sizeof(int) * (size_t)a->nexpect);
+}
+
+void registry_sync(const cfg_t *c) {
+    static entry_t next[CFG_MAX_TILES];   /* only called under the config lock: one caller at a time */
+    int nn = 0;
+    for (int i = 0; i < c->ntiles; i++) {
+        cfg_tile_t t;
+        registry_resolve(&c->tiles[i], &t);
+        if (t.check_type == CHECK_NONE || t.check_port <= 0) continue;
+        entry_t *e = &next[nn++];
+        memset(e, 0, sizeof *e);
+        snprintf(e->id, sizeof e->id, "%s", t.id);
+        snprintf(e->job.id, sizeof e->job.id, "%s", t.id);
+        e->job.check_type = t.check_type; e->job.port = t.check_port;
+        snprintf(e->job.path, sizeof e->job.path, "%s", t.check_path);
+        e->job.nexpect = t.nexpect; memcpy(e->job.expect, t.expect, sizeof e->job.expect);
+        e->h.state = HS_CHECKING; e->h.rtt_ms = -1;
+    }
+    pthread_mutex_lock(&mu);
+    g_gen++;
+    for (int i = 0; i < nn; i++) {
+        next[i].job.gen = g_gen;
+        for (int k = 0; k < g_n; k++)
+            if (!strcmp(g_e[k].id, next[i].id) && same_job(&g_e[k].job, &next[i].job)) { next[i].h = g_e[k].h; break; }
+    }
+    memcpy(g_e, next, sizeof(entry_t) * (size_t)nn);
+    g_n = nn;
+    g_rev++;
+    pthread_mutex_unlock(&mu);
+}
+
+int registry_next_due(long long now, reg_job_t *job) {
+    int found = 0;
+    pthread_mutex_lock(&mu);
+    int best = -1;
+    for (int i = 0; i < g_n; i++)
+        if (!g_e[i].busy && g_e[i].h.next_ms <= now && (best < 0 || g_e[i].h.next_ms < g_e[best].h.next_ms)) best = i;
+    if (best >= 0) { g_e[best].busy = 1; *job = g_e[best].job; found = 1; }
+    pthread_mutex_unlock(&mu);
+    return found;
+}
+
+void registry_report(const char *id, unsigned gen, int ok, int rtt, int status, long long now) {
+    int changed = 0;
+    pthread_mutex_lock(&mu);
+    for (int i = 0; i < g_n; i++) {
+        if (strcmp(g_e[i].id, id)) continue;
+        g_e[i].busy = 0;
+        if (g_e[i].job.gen != gen) break;                /* config changed meanwhile */
+        int old_rtt = g_e[i].h.rtt_ms;
+        changed = health_step(&g_e[i].h, ok, rtt, status, now, g_iv);
+        if (changed) lg("health: %s %s (port %d, status %d)", id, health_state_name(g_e[i].h.state), g_e[i].job.port, status);
+        if (changed || (old_rtt >= 0 && rtt >= 0 && (rtt / 50) != (old_rtt / 50))) { g_rev++; changed = 1; }
+        break;
+    }
+    pthread_mutex_unlock(&mu);
+    if (changed && g_cb) g_cb(id);
+}
+
+int registry_health(const char *id, health_t *out) {
+    int found = 0;
+    pthread_mutex_lock(&mu);
+    for (int i = 0; i < g_n; i++) if (!strcmp(g_e[i].id, id)) { *out = g_e[i].h; found = 1; break; }
+    pthread_mutex_unlock(&mu);
+    return found;
+}

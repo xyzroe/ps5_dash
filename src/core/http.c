@@ -15,6 +15,12 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+/* own ctype helpers: isalnum/isalpha are real imports on the PS5 libc and not in the verified import list */
+static int c_alpha(int c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+static int c_digit(int c) { return c >= '0' && c <= '9'; }
+static int c_alnum(int c) { return c_alpha(c) || c_digit(c); }
+
+
 #ifdef MSG_NOSIGNAL
 #define MSG_NOSIGNAL_COMPAT MSG_NOSIGNAL
 #else
@@ -70,6 +76,12 @@ int http_parse_request(const char *buf, size_t len, http_req_t *r) {
         else if (HDR("Origin")) copy_trim(r->origin, sizeof r->origin, v, vn);
         else if (HDR("Referer")) copy_trim(r->referer, sizeof r->referer, v, vn);
         else if (HDR("X-PS5Dash-Request")) copy_trim(r->xreq, sizeof r->xreq, v, vn);
+        else if (HDR("Sec-Fetch-Site")) copy_trim(r->fetch_site, sizeof r->fetch_site, v, vn);
+        else if (HDR("If-None-Match")) copy_trim(r->inm, sizeof r->inm, v, vn);
+        else if (HDR("Content-Type")) copy_trim(r->ctype, sizeof r->ctype, v, vn);
+        else if (HDR("Accept-Encoding")) {
+            for (size_t i = 0; i + 4 <= vn; i++) if (!strncasecmp(v + i, "gzip", 4)) { r->gzip_ok = 1; break; }
+        }
         else if (HDR("Transfer-Encoding")) return -1;          /* chunked bodies not supported */
         else if (HDR("Content-Length")) {
             char tmp[24]; copy_trim(tmp, sizeof tmp, v, vn);
@@ -127,20 +139,22 @@ int http_query_get(const char *query, const char *key, char *out, size_t cap) {
     return -1;
 }
 
-/* host[:port] part of an absolute URL "scheme://host[:port]/..." */
-static int url_host_eq(const char *url, const char *host) {
-    const char *s = strstr(url, "://");
-    if (!s || !host[0]) return 0;
-    s += 3;
-    size_t n = strcspn(s, "/?#");
-    return strlen(host) == n && !strncasecmp(s, host, n);
+/* exact authority match against Host (Payload Manager rules): http:// only, no prefix/suffix tricks, no userinfo */
+static int same_origin(const char *value, const char *host, int referer) {
+    if (!value || !host || !host[0] || strncmp(value, "http://", 7)) return 0;
+    for (const unsigned char *p = (const unsigned char *)host; *p; p++)
+        if (!c_alnum(*p) && *p != '.' && *p != '-' && *p != ':' && *p != '[' && *p != ']') return 0;
+    const char *authority = value + 7;
+    size_t n = strcspn(authority, "/?#");
+    if (strlen(host) != n || strncasecmp(authority, host, n)) return 0;
+    return referer ? (!authority[n] || authority[n] == '/') : authority[n] == 0;
 }
 
 int http_mutation_allowed(const http_req_t *r) {
-    if (!strcmp(r->xreq, "1")) return 1;
-    if (r->origin[0]) return url_host_eq(r->origin, r->host);
-    if (r->referer[0]) return url_host_eq(r->referer, r->host);
-    return 0;
+    if (!strcmp(r->fetch_site, "cross-site")) return 0;
+    if (r->origin[0]) return same_origin(r->origin, r->host, 0);
+    if (r->referer[0]) return same_origin(r->referer, r->host, 1);
+    return !strcmp(r->xreq, "1");
 }
 
 const http_route_t *http_route_find(const http_route_t *routes, size_t n, const char *method,
@@ -161,7 +175,9 @@ const http_route_t *http_route_find(const http_route_t *routes, size_t n, const 
 
 const char *http_status_text(int code) {
     switch (code) {
-    case 200: return "OK"; case 202: return "Accepted"; case 204: return "No Content";
+    case 200: return "OK"; case 201: return "Created"; case 202: return "Accepted"; case 204: return "No Content";
+    case 304: return "Not Modified"; case 409: return "Conflict"; case 415: return "Unsupported Media Type";
+    case 422: return "Unprocessable Entity"; case 428: return "Precondition Required"; case 501: return "Not Implemented";
     case 400: return "Bad Request"; case 403: return "Forbidden"; case 404: return "Not Found";
     case 405: return "Method Not Allowed"; case 408: return "Request Timeout"; case 413: return "Payload Too Large";
     case 431: return "Request Header Fields Too Large"; case 500: return "Internal Server Error";
@@ -181,11 +197,16 @@ int http_write_all(int fd, const void *buf, size_t len) {
 }
 
 int http_send(int fd, int code, const char *ctype, const char *extra, const void *body, size_t len) {
+    return http_send_cached(fd, code, ctype, extra, body, len, 0);
+}
+
+int http_send_cached(int fd, int code, const char *ctype, const char *extra, const void *body, size_t len, int immutable) {
     char h[768];
     int n = snprintf(h, sizeof h,
                      "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\n"
-                     "Cache-Control: no-cache\r\nX-PS5Dash: 1\r\nConnection: close\r\n%s\r\n",
-                     code, http_status_text(code), ctype ? ctype : "text/plain", len, extra ? extra : "");
+                     "Cache-Control: %s\r\nX-PS5Dash: 1\r\nConnection: close\r\n%s\r\n",
+                     code, http_status_text(code), ctype ? ctype : "text/plain", len,
+                     immutable ? "public, max-age=31536000, immutable" : "no-cache", extra ? extra : "");
     if (n < 0 || (size_t)n >= sizeof h) return -1;
     if (http_write_all(fd, h, (size_t)n)) return -1;
     return len ? http_write_all(fd, body, len) : 0;
@@ -195,11 +216,18 @@ int http_send_json(int fd, int code, const char *json) {
     return http_send(fd, code, "application/json; charset=utf-8", NULL, json, strlen(json));
 }
 
-int http_send_error(int fd, int code, const char *error_code) {
-    char b[160];
-    snprintf(b, sizeof b, "{\"error\":\"%s\"}", error_code);
-    return http_send_json(fd, code, b);
+int http_send_error_detail(int fd, int code, const char *error_code, const char *detail) {
+    jbuf_t j; jb_init(&j);
+    jb_obj_begin(&j); jb_key(&j, "error"); jb_obj_begin(&j);
+    jb_kv_str(&j, "code", error_code);
+    if (detail) jb_kv_str(&j, "detail", detail);
+    jb_obj_end(&j); jb_obj_end(&j);
+    int rc = http_send_json(fd, code, j.oom ? "{\"error\":{\"code\":\"oom\"}}" : j.buf);
+    jb_free(&j);
+    return rc;
 }
+
+int http_send_error(int fd, int code, const char *error_code) { return http_send_error_detail(fd, code, error_code, NULL); }
 
 int http_listen(int port) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -211,7 +239,7 @@ int http_listen(int port) {
     a.sin_family = AF_INET;
     a.sin_port = htons((unsigned short)port);
     a.sin_addr.s_addr = htonl(INADDR_ANY);
-    if (bind(fd, (struct sockaddr *)&a, sizeof a) || listen(fd, 32)) {
+    if (bind(fd, (struct sockaddr *)&a, sizeof a) || listen(fd, 64)) {
         int e = errno; close(fd); errno = e; return -1;
     }
     return fd;
@@ -272,6 +300,10 @@ static void *conn_thread(void *arg) {
 void http_serve(http_server_t *s) {
     while (!*s->quit) {
         struct pollfd pf = { s->listen_fd, POLLIN, 0 };
+        pthread_mutex_lock(&g_conn_mu);
+        int full = g_conn_active >= HTTP_MAX_CONN;
+        pthread_mutex_unlock(&g_conn_mu);
+        if (full) { usleep(5000); continue; }      /* all workers busy: leave new connections in the backlog */
         int pr = poll(&pf, 1, 250);
         if (pr <= 0) continue;
         int fd = accept(s->listen_fd, NULL, NULL);
