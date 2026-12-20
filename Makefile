@@ -1,20 +1,24 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # ps5-dash build.
-#   make test           host unit tests (cc, no SDK)
-#   make host           host build of the probe server (dev: ./build/host/ps5-dash-probe, port 10000)
+#   make test           host unit tests (cc, no SDK) + web tests (needs `npm ci` in web/) + i18n check
+#   make host           host builds: ./build/host/ps5-dash (dev server, data in ./run-data) and ps5-dash-probe
+#   make web            web/dist (esbuild, target safari11): index.html + assets/app-<hash>.{js,css}
 #   make elf            build/ps5-dash.elf + build/ps5-dash-probe.elf (needs PS5_PAYLOAD_SDK; use build/build.sh)
 #   make check-imports  compare the ELFs' imports with scripts/allowed-imports.txt
 VERSION_STR ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)
 GEN   := build/gen
 CORE  := src/core/json.c src/core/http.c src/core/log.c src/core/task.c src/core/netclient.c \
-         src/core/report.c src/core/instance.c
+         src/core/report.c src/core/instance.c src/core/jsonp.c src/core/config.c src/core/health.c \
+         src/core/registry.c src/core/sse.c src/core/static.c src/core/api.c
 PROBE := src/probe/probe.c
-ASSETS_C := $(GEN)/hello_html.c $(GEN)/probe_html.c $(GEN)/icon0_png.c
+ASSETS_C := $(GEN)/hello_html.c $(GEN)/probe_html.c $(GEN)/icon0_png.c $(GEN)/signatures_json.c $(GEN)/web_assets.c
+ESBUILD ?= $(shell command -v esbuild 2>/dev/null || echo web/node_modules/.bin/esbuild)
+WEB_SRC := $(wildcard web/src/*.ts web/src/*.css web/locales/*.json) web/index.html
 WARN  := -Wall -Wextra -Wno-unused-parameter
 HOSTCC ?= cc
 HOST_CFLAGS := -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g $(WARN) -pthread
 
-.PHONY: all test host elf check-imports clean
+.PHONY: all test test-c test-web host elf web check-imports clean
 all: test
 
 $(GEN)/hello_html.c: web/hello.html tools/embed.py
@@ -24,17 +28,42 @@ $(GEN)/probe_html.c: web/probe/index.html tools/embed.py
 $(GEN)/icon0_png.c: assets/icon0.png tools/embed.py
 	@mkdir -p $(GEN); python3 tools/embed.py $< g_icon0_png $@
 
+$(GEN)/signatures_json.c: data/signatures.json tools/embed.py
+	@mkdir -p $(GEN); python3 tools/embed.py $< g_signatures_json $@
+
+# ---- web UI (esbuild, no framework) ----
+web/dist/index.html: $(WEB_SRC) tools/web_html.py
+	rm -rf web/dist; mkdir -p web/dist/assets
+	$(ESBUILD) web/src/main.ts --bundle --minify --target=safari11 --loader:.json=json --charset=utf8 \
+	  --legal-comments=none --entry-names=app-[hash] --outdir=web/dist/assets --log-level=warning
+	python3 tools/web_html.py web/index.html web/dist
+web: web/dist/index.html
+$(GEN)/web_assets.c: web/dist/index.html tools/embed_web.py
+	@mkdir -p $(GEN); python3 tools/embed_web.py web/dist $@
+
 # ---- host ----
 build/host/test_core: tests/test_core.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C) src/core/*.h src/probe/*.h
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_CFLAGS) -o $@ tests/test_core.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C)
+build/host/test_m1: tests/test_m1.c $(CORE) src/core/platform_host.c $(ASSETS_C) src/core/*.h
+	@mkdir -p build/host
+	$(HOSTCC) $(HOST_CFLAGS) -o $@ tests/test_m1.c $(CORE) src/core/platform_host.c $(ASSETS_C)
+build/host/ps5-dash: src/main.c $(CORE) src/core/platform_host.c $(ASSETS_C) src/core/*.h
+	@mkdir -p build/host
+	$(HOSTCC) $(HOST_CFLAGS) -DPS5DASH_VERSION='"$(VERSION_STR)"' -o $@ src/main.c $(CORE) src/core/platform_host.c $(ASSETS_C)
 build/host/ps5-dash-probe: src/main.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C) src/core/*.h
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_CFLAGS) -DPS5DASH_PROBE -DPS5DASH_VERSION='"$(VERSION_STR)"' -o $@ src/main.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C)
-test: build/host/test_core build/host/ps5-dash-probe
+test-c: build/host/test_core build/host/test_m1 build/host/ps5-dash-probe build/host/ps5-dash
 	./build/host/test_core
+	./build/host/test_m1
 	tests/smoke.sh build/host/ps5-dash-probe
-host: build/host/ps5-dash-probe
+	tests/m1-api.sh build/host/ps5-dash
+test-web:
+	cd web && npx tsc --noEmit -p . && node --test --test-force-exit --test-timeout=30000 test/
+	node tools/i18n-check.mjs web
+test: test-c test-web
+host: build/host/ps5-dash build/host/ps5-dash-probe
 
 # ---- PS5 (payload SDK) ----
 ifdef PS5_PAYLOAD_SDK
@@ -55,4 +84,4 @@ check-imports:
 	scripts/check-imports.sh build/ps5-dash.elf build/ps5-dash-probe.elf
 
 clean:
-	rm -rf build/gen build/host build/*.elf
+	rm -rf build/gen build/host build/*.elf web/dist

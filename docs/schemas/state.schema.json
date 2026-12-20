@@ -1,0 +1,485 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "ps5-dash/state.schema.json",
+ "title": "GET /api/v1/state",
+ "type": "object",
+ "required": [
+  "etag",
+  "config_rev",
+  "server",
+  "settings",
+  "groups",
+  "tiles",
+  "notices"
+ ],
+ "properties": {
+  "etag": {
+   "type": "string"
+  },
+  "config_rev": {
+   "type": "integer"
+  },
+  "server": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string"
+    },
+    "version": {
+     "type": "string"
+    },
+    "platform": {
+     "enum": [
+      "ps5",
+      "host"
+     ]
+    },
+    "port": {
+     "type": "integer"
+    },
+    "base_port": {
+     "type": "integer"
+    },
+    "fallback_port": {
+     "type": "boolean"
+    },
+    "took_over": {
+     "type": "boolean"
+    },
+    "uptime": {
+     "type": "integer"
+    },
+    "dev_mode": {
+     "type": "boolean"
+    },
+    "config_readonly": {
+     "type": "boolean"
+    },
+    "signatures": {
+     "type": "integer"
+    }
+   }
+  },
+  "settings": {
+   "type": "object",
+   "properties": {
+    "port": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 65535,
+     "default": 10000
+    },
+    "lang": {
+     "enum": [
+      "auto",
+      "en",
+      "ru"
+     ]
+    },
+    "theme": {
+     "enum": [
+      "dark",
+      "light",
+      "auto"
+     ]
+    },
+    "accent": {
+     "type": "string",
+     "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "tile_size": {
+     "enum": [
+      "s",
+      "m",
+      "l"
+     ]
+    },
+    "background": {
+     "type": "object",
+     "properties": {
+      "kind": {
+       "enum": [
+        "color",
+        "builtin",
+        "pattern",
+        "upload"
+       ]
+      },
+      "value": {
+       "type": "string",
+       "maxLength": 127
+      },
+      "fit": {
+       "enum": [
+        "cover",
+        "contain",
+        "tile"
+       ]
+      },
+      "dim": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 0.9
+      }
+     }
+    },
+    "health_interval_s": {
+     "type": "integer",
+     "minimum": 2,
+     "maximum": 300
+    },
+    "scan_interval_s": {
+     "type": "integer",
+     "minimum": 10,
+     "maximum": 3600
+    },
+    "show_offline": {
+     "type": "boolean"
+    },
+    "show_unknown": {
+     "type": "boolean"
+    },
+    "scan": {
+     "type": "object",
+     "properties": {
+      "extra_ports": {
+       "type": "array",
+       "maxItems": 32,
+       "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65535
+       }
+      },
+      "exclude_ports": {
+       "type": "array",
+       "maxItems": 32,
+       "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65535
+       }
+      }
+     }
+    }
+   }
+  },
+  "groups": {
+   "type": "array"
+  },
+  "tiles": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "url",
+     "state",
+     "check",
+     "actions"
+    ],
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": [
+       "object",
+       "null"
+      ]
+     },
+     "icon": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "url": {
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "online",
+       "offline",
+       "checking",
+       "unknown"
+      ]
+     },
+     "rttMs": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "lastStatus": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "version": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "source": {
+      "enum": [
+       "manual",
+       "signature"
+      ]
+     },
+     "signatureId": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "check": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "enum": [
+         "http",
+         "tcp",
+         "none"
+        ]
+       },
+       "port": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65535
+       },
+       "path": {
+        "type": "string",
+        "pattern": "^/",
+        "maxLength": 127
+       },
+       "expect": {
+        "type": "array",
+        "maxItems": 8,
+        "items": {
+         "type": "integer",
+         "minimum": 100,
+         "maximum": 599
+        }
+       }
+      }
+     },
+     "pinned": {
+      "type": "boolean"
+     },
+     "hidden": {
+      "type": "boolean"
+     },
+     "order": {
+      "type": "integer"
+     },
+     "groupId": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "actions": {
+      "type": "object",
+      "properties": {
+       "open": {
+        "type": "boolean"
+       },
+       "launch": {
+        "type": "boolean"
+       },
+       "update": {
+        "type": "boolean"
+       },
+       "edit": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  },
+  "scan": {
+   "type": "object"
+  },
+  "pldmgr": {
+   "type": "object"
+  },
+  "notices": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "code"
+    ],
+    "properties": {
+     "code": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ },
+ "$defs": {
+  "tile": {
+   "type": "object",
+   "required": [
+    "id",
+    "name",
+    "url",
+    "state",
+    "check",
+    "actions"
+   ],
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "name": {
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "icon": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "url": {
+     "type": "string"
+    },
+    "state": {
+     "enum": [
+      "online",
+      "offline",
+      "checking",
+      "unknown"
+     ]
+    },
+    "rttMs": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "lastStatus": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "version": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "source": {
+     "enum": [
+      "manual",
+      "signature"
+     ]
+    },
+    "signatureId": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "check": {
+     "type": "object",
+     "properties": {
+      "type": {
+       "enum": [
+        "http",
+        "tcp",
+        "none"
+       ]
+      },
+      "port": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      },
+      "path": {
+       "type": "string",
+       "pattern": "^/",
+       "maxLength": 127
+      },
+      "expect": {
+       "type": "array",
+       "maxItems": 8,
+       "items": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 599
+       }
+      }
+     }
+    },
+    "pinned": {
+     "type": "boolean"
+    },
+    "hidden": {
+     "type": "boolean"
+    },
+    "order": {
+     "type": "integer"
+    },
+    "groupId": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "actions": {
+     "type": "object",
+     "properties": {
+      "open": {
+       "type": "boolean"
+      },
+      "launch": {
+       "type": "boolean"
+      },
+      "update": {
+       "type": "boolean"
+      },
+      "edit": {
+       "type": "boolean"
+      }
+     }
+    }
+   }
+  },
+  "error": {
+   "type": "object",
+   "required": [
+    "error"
+   ],
+   "properties": {
+    "error": {
+     "type": "object",
+     "required": [
+      "code"
+     ],
+     "properties": {
+      "code": {
+       "type": "string"
+      },
+      "detail": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  }
+ }
+}
