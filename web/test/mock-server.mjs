@@ -113,6 +113,12 @@ export function startMock({ port = 0, scenario = 'normal', dist = path.join(here
         return json(res, 200, { path: q, parent, entries: tree[q], truncated: false });
       }
       if (p === '/api/v1/fs/file') { res.writeHead(200, { 'Content-Type': 'image/png' }); res.end(Buffer.from('89504e470d0a1a0a', 'hex')); return; }
+      if (p === '/api/v1/icons/import' && req.method === 'POST') {
+        st.log.push({ m: 'POST icon import', path: b && b.path });
+        const name = 'u' + (st.media.icons.length + 1) + '.png';
+        st.media.icons.push({ name, url: '/icon/' + name }); bump();
+        return json(res, 201, { ok: true, name, url: '/icon/' + name, icon: 'upload:' + name });
+      }
       if (p === '/api/v1/background/import' && req.method === 'POST') {
         st.log.push({ m: 'POST import', path: b && b.path });
         if (!b || !/^\/mnt\/usb0\/Pics\/sunset\.jpg$/.test(b.path || '')) return err(res, 415, 'unsupported_type', 'JPEG or PNG');

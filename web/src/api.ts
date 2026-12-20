@@ -52,6 +52,7 @@ export const api = {
   uploadBackground: (f: Blob) => upload<{ ok: boolean; name: string; url: string }>('background', f),
   fsList: (path: string) => request<FsList>('GET', 'fs' + (path ? '?path=' + encodeURIComponent(path) : '')),
   importBackground: (path: string) => request<{ ok: boolean; name: string; url: string }>('POST', 'background/import', { path: path }),
+  importIcon: (path: string) => request<{ ok: boolean; name: string; url: string; icon: string }>('POST', 'icons/import', { path: path }),
   deleteBackground: (name: string) => request<{ ok: boolean }>('DELETE', 'backgrounds/' + encodeURIComponent(name)),
   deleteIcon: (name: string) => request<{ ok: boolean }>('DELETE', 'icons/' + encodeURIComponent(name)),
 };

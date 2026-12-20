@@ -243,7 +243,7 @@ void fspick_h_file(http_conn_t *c, const http_req_t *r) {
     free(b);
 }
 
-void fspick_h_import(http_conn_t *c, const http_req_t *r) {
+static void do_import(http_conn_t *c, const http_req_t *r, int icon) {
     char err[96];
     jnode_t *root = jp_parse(r->body ? r->body : "", r->body_len, err, sizeof err);
     const char *path = root ? jp_str(root, "path", NULL) : NULL;
@@ -253,10 +253,12 @@ void fspick_h_import(http_conn_t *c, const http_req_t *r) {
     if (rc == -413) { jp_free(root); http_send_error(c->fd, 413, "too_large"); return; }
     if (rc) { jp_free(root); send_fsp_error(c, rc); return; }
     char name[24]; const char *code, *detail;
-    int st = media_store_bg(b, n, name, sizeof name, &code, &detail);
+    int st = icon ? media_store_icon(b, n, name, sizeof name, &code, &detail) : media_store_bg(b, n, name, sizeof name, &code, &detail);
     free(b);
     if (!st) lg("fspick: imported %s as %s", path, name);
     jp_free(root);
     if (st) { if (detail) http_send_error_detail(c->fd, st, code, detail); else http_send_error(c->fd, st, code); return; }
-    media_bg_stored(c, name);
+    if (icon) media_icon_stored(c, name); else media_bg_stored(c, name);
 }
+void fspick_h_import(http_conn_t *c, const http_req_t *r) { do_import(c, r, 0); }
+void fspick_h_import_icon(http_conn_t *c, const http_req_t *r) { do_import(c, r, 1); }

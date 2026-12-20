@@ -21,6 +21,8 @@ int probe_port_is_quiet(int port) {
     return 0;
 }
 
+volatile int probe_watch_port, probe_watch_sends;
+
 void probe_free(probe_res_t *r) { free(r->body); r->body = NULL; r->blen = 0; }
 
 static int connect_to(int port, long long deadline) {
@@ -144,6 +146,7 @@ int probe_port(int port, int quiet, const char *path, int timeout_ms, probe_res_
     netif_ip(hip, sizeof hip);
     int rl = snprintf(req, sizeof req, "GET %s HTTP/1.0\r\nHost: %s:%d\r\nUser-Agent: ps5-dash-probe\r\nAccept: */*\r\n"
                       "Connection: close\r\n\r\n", path, hip, port);
+    if (port == probe_watch_port) probe_watch_sends++;
     if (rl > 0 && (size_t)rl < sizeof req && send(fd, req, (size_t)rl, 0) == rl) {
         n = read_until(fd, raw, PROBE_MAX_BODY + 4096, deadline, 0);
         if (n >= 12 && !strncmp(raw, "HTTP/", 5)) parse_http(r, raw, n);

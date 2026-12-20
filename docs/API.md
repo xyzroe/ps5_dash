@@ -49,6 +49,7 @@ Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009 o
 | `DELETE icons/{name}` | — | 200 · 400 `bad_name` · 404 |
 | `POST background` | raw JPEG/PNG body (≤ 4 MB, ≤ 8192 px) | 201 `{ok, name: "b<N>.jpg", url, background: {kind: "upload", value}}` · 413 · 415 · 422 · 409 `too_many_backgrounds` (12) |
 | `POST background/import` | `{"path": "/mnt/usb0/x.jpg"}` — picture on the console (see `GET fs`) | 201 like `POST background` · 400 `bad_path` · 403 `outside` · 404 · 413 · 415 · 409 |
+| `POST icons/import` | `{"path": "/mnt/usb0/x.png"}` — PNG on the console as an own icon | 201 like `POST icons` · 400 · 403 · 404 · 413 · 415 · 422 · 409 |
 | `GET fs` · `GET fs?path=<abs>` | — | console picture picker: `{roots:[{path}]}` (existing ones of /data, /mnt/usb0–7, /mnt/ext0–7) or `{path, parent, entries:[{name, dir}\|{name, size}], truncated}` (folders + *.jpg/jpeg/png, no hidden names, ≤ 400; symlinks leading out of the root are hidden) · 400 `bad_path` · 403 `outside` · 404 |
 | `GET fs/file?path=<abs>` | — | the picture (JPEG/PNG ≤ 4 MB, `Cache-Control: no-store`) for the preview · 400/403/404/413/415 |
 | `DELETE backgrounds/{name}` | — | 200 (if it was the current background, settings fall back to the default colour) · 400 `bad_name` · 404 |

@@ -95,8 +95,8 @@ function header(): HTMLElement {
         scanButton(),
         h('button.btn.icon-btn', { type: 'button', 'data-nav': '', id: 'btn-add', 'aria-label': t('tile.add_title'), title: t('tile.add_title'), onClick: function () { tileEditor(null); } }, icon('plus'), h('span.lbl', { text: t('tile.add') })),
         h('button.btn.icon-btn', { type: 'button', 'data-nav': '', id: 'btn-edit', 'aria-pressed': String(app.editMode), title: t('edit.toggle'), onClick: function () { app.editMode = !app.editMode; app.render(); focusEl(document.getElementById('btn-edit')); } }, icon('edit'), h('span.lbl', { text: app.editMode ? t('edit.done') : t('edit.toggle') })),
-        h('a.btn.icon-btn', { href: '#/settings', 'data-nav': '', id: 'btn-settings', title: t('settings.title') }, icon('gear'), h('span.lbl', { text: t('settings.title') })),
-      ] : h('a.btn.icon-btn', { href: '#/', 'data-nav': '', id: 'btn-back' }, icon('back'), h('span.lbl', { text: t('common.back') }))));
+        h('button.btn.icon-btn', { type: 'button', 'data-nav': '', id: 'btn-settings', title: t('settings.title'), onClick: function () { app.go('settings'); } }, icon('gear'), h('span.lbl', { text: t('settings.title') })),
+      ] : h('button.btn.icon-btn', { type: 'button', 'data-nav': '', id: 'btn-back', onClick: function () { app.go('home'); } }, icon('back'), h('span.lbl', { text: t('common.back') }))));
 }
 
 function notices(): HTMLElement | null {

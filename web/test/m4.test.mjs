@@ -134,7 +134,7 @@ test('PS5 Cross (a click, no key event) finishes move mode instead of opening th
   assert.equal(opened, 0, 'tile link not opened');
   assert.equal(w.location.hash, hash0, 'no navigation');
   key(w, 'F3', 114);
-  await until(() => w.location.hash === '#/settings');
+  await until(() => d.querySelector('.settings'));
   mock.close();
 });
 
