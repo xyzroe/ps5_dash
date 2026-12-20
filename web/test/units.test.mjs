@@ -95,14 +95,57 @@ test('order: stepMove swaps inside a group and joins the neighbour group at an e
 });
 
 test('backgrounds: urls only for valid values; icons map by keyword', () => {
-  assert.equal(U.bgUrl({ kind: 'builtin', value: 'bokeh' }), '/bg/b/bokeh.jpg');
+  assert.equal(U.bgUrl({ kind: 'builtin', value: 'bokeh' }), '', 'built-in photos are gone');
   assert.equal(U.bgUrl({ kind: 'pattern', value: 'hex' }), '/bg/p/hex.svg');
   assert.equal(U.bgUrl({ kind: 'upload', value: 'b3.png' }), '/bg/u/b3.png');
   assert.equal(U.bgUrl({ kind: 'upload', value: '../x.png' }), '');
   assert.equal(U.bgUrl({ kind: 'builtin', value: 'a)b' }), '');
-  assert.match(U.bgStyle({ kind: 'builtin', value: 'bokeh', fit: 'contain' }), /background-size:contain/);
+  assert.match(U.bgStyle({ kind: 'upload', value: 'b1.jpg', fit: 'contain' }), /background-size:contain/);
   assert.equal(U.bgStyle({ kind: 'color', value: '#112233' }), 'background-color:#112233');
   assert.equal(U.glyphFor('ftpsrv'), 'folder');
   assert.equal(U.glyphFor('transmission'), 'download');
   assert.equal(U.glyphFor('zzz'), null);
+});
+
+test('pattern scale: clamped to 50..300 in steps of 10, applied to the intrinsic size', () => {
+  assert.equal(U.clampScale(undefined), 100);
+  assert.equal(U.clampScale(20), 50);
+  assert.equal(U.clampScale(999), 300);
+  assert.equal(U.clampScale(147), 150);
+  assert.match(U.bgStyle({ kind: 'pattern', value: 'hex', scale: 200 }, { w: 56, h: 56 }), /background-size:112px 112px/);
+  assert.match(U.bgStyle({ kind: 'pattern', value: 'hex', scale: 50 }, { w: 24, h: 40 }), /background-size:12px 20px/);
+  assert.match(U.bgStyle({ kind: 'pattern', value: 'hex' }, null), /background-size:auto/);
+});
+
+test('header colour: WCAG contrast picks readable text on light and dark backgrounds', () => {
+  assert.deepEqual(U.parseHex('#ff8000'), [255, 128, 0]);
+  assert.equal(U.parseHex('red'), null);
+  assert.ok(Math.abs(U.contrast([255, 255, 255], [0, 0, 0]) - 21) < 0.01);
+  assert.ok(Math.abs(U.luminance([255, 255, 255]) - 1) < 1e-9);
+  for (const bg of [[255, 255, 255], [243, 245, 249], [233, 237, 243], [246, 239, 228], [245, 196, 0]]) {
+    const c = U.autoHeaderColor(bg);
+    assert.equal(c, '#111418', 'dark text on ' + bg);
+    assert.ok(U.contrast(U.parseHex(c), bg) >= 4.5, 'AA contrast on ' + bg);
+  }
+  for (const bg of [[0, 0, 0], [15, 17, 21], [16, 24, 38], [42, 20, 20], [79, 140, 255].map((v) => Math.round(v * 0.5))]) {
+    const c = U.autoHeaderColor(bg);
+    assert.equal(c, '#ffffff', 'light text on ' + bg);
+    assert.ok(U.contrast(U.parseHex(c), bg) >= 4.5, 'AA contrast on ' + bg);
+  }
+  const s = (bg, theme) => ({ theme: theme || 'dark', background: bg });
+  assert.deepEqual(U.effectiveBg(s({ kind: 'color', value: '#e9edf3' }), 'dark'), [233, 237, 243]);
+  assert.deepEqual(U.effectiveBg(s({ kind: 'color', value: '' }), 'light'), [243, 245, 249], 'theme default');
+  assert.deepEqual(U.effectiveBg(s({ kind: 'pattern', value: 'dots' }), 'dark'), [15, 17, 21], 'pattern sits on the theme background');
+  assert.equal(U.effectiveBg(s({ kind: 'upload', value: 'b1.jpg', dim: 0.4 }), 'dark'), null, 'own picture: unknown until sampled');
+});
+
+test('console picker rows: roots, up, folders, pictures, size limit', () => {
+  assert.deepEqual(U.pickerRows({ roots: [{ path: '/data' }] }, 100).map((r) => [r.kind, r.path]), [['root', '/data']]);
+  const rows = U.pickerRows({ path: '/mnt/usb0/Pics', parent: '/mnt/usb0', entries: [{ name: 'sub', dir: true }, { name: 'a.jpg', size: 50 }, { name: 'b.png', size: 500 }] }, 100);
+  assert.deepEqual(rows.map((r) => [r.kind, r.path, !!r.tooBig]), [['up', '/mnt/usb0', false], ['dir', '/mnt/usb0/Pics/sub', false],
+    ['pic', '/mnt/usb0/Pics/a.jpg', false], ['pic', '/mnt/usb0/Pics/b.png', true]]);
+  assert.equal(U.pickerRows({ path: '/data', parent: '', entries: [] }, 1)[0].path, '', 'up from a root -> disk list');
+  assert.equal(U.fmtSize(512), '512 B');
+  assert.equal(U.fmtSize(4096), '4 KB');
+  assert.equal(U.fmtSize(4.5 * 1048576), '4.5 MB');
 });

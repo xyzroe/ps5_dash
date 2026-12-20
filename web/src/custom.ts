@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Customisation UI (settings cards + pickers): accent, background (colour / photo / pattern / own upload, fit, dim,
-// blur), tile opacity, groups, icon picker with uploads. D-pad friendly: steppers instead of range sliders, own
-// file buttons, every control has data-nav.
+// Customisation UI (settings cards + pickers): accent, background (colour / pattern with scale / own picture: picked
+// on the console's disks or uploaded from a phone; fit, dim, blur), header text colour, tile opacity, groups, icon
+// picker with uploads. D-pad friendly: steppers and own sliders (Left/Right change the value) instead of range
+// inputs, own file buttons, every control is a real button with data-nav (Cross only clicks).
 import { api } from './api';
 import { app, errText, toast } from './app';
 import { closeModal, confirmDialog, openModal, segmented } from './dialog';
@@ -9,7 +10,8 @@ import { h, icon } from './h';
 import { GLYPH_NAMES, glyphSvg } from './icons';
 import { getLang, pickName, t } from './i18n';
 import { saveLayout } from './order';
-import { ACCENTS, BG_COLORS, bgStyle } from './theme';
+import { pickConsoleFile } from './picker';
+import { ACCENTS, BG_COLORS, HEADER_COLORS, applyAppearance, autoHeaderColor, bgStyle, clampScale, contrast, effectiveBg, parseHex, resolveTheme } from './theme';
 import { Group, Settings } from './types';
 
 type Bg = Settings['background'];
@@ -29,6 +31,37 @@ export function stepper(id: string, value: number, min: number, max: number, ste
   }
   return h('span.stepper#' + id, null,
     h('button.btn.small.step', { type: 'button', 'data-nav': '', 'aria-label': '−', text: '−', onClick: function () { set(v - step); } }), out,
+    h('button.btn.small.step', { type: 'button', 'data-nav': '', 'aria-label': '+', text: '+', onClick: function () { set(v + step); } }));
+}
+
+/** slider for the D-pad: the focused track takes Left/Right (own keydown before the document-level navigation),
+ *  − / + buttons for Cross clicks; onLive on every step, onChange debounced (one PUT per pause) */
+export function slider(id: string, value: number, min: number, max: number, step: number, fmt: (v: number) => string,
+  onLive: (v: number) => void, onChange: (v: number) => void): HTMLElement {
+  let v = value, timer: any = 0;
+  const fill = h('span.slider-fill'), out = h('span.slider-val', { text: fmt(v) });
+  const track = h('button.slider-track', { type: 'button', 'data-nav': '', role: 'slider', 'aria-valuemin': String(min), 'aria-valuemax': String(max),
+    'aria-valuenow': String(v), 'aria-label': fmt(v) }, h('span.slider-bar', null, fill), out);
+  function paint() {
+    fill.style.width = Math.round((v - min) / (max - min) * 100) + '%';
+    out.textContent = fmt(v); track.setAttribute('aria-valuenow', String(v)); track.setAttribute('aria-label', fmt(v));
+  }
+  function set(nv: number) {
+    nv = Math.max(min, Math.min(max, Math.round(nv / step) * step));
+    if (nv === v) return;
+    v = nv; paint(); onLive(v);
+    clearTimeout(timer); timer = setTimeout(function () { onChange(v); }, 400);
+  }
+  track.addEventListener('keydown', function (e: KeyboardEvent) {
+    const k = e.key, c = e.keyCode;
+    const d = k === 'ArrowLeft' || k === 'Left' || c === 37 ? -1 : k === 'ArrowRight' || k === 'Right' || c === 39 ? 1 : 0;
+    if (!d) return;
+    e.preventDefault(); e.stopPropagation();
+    set(v + d * step);
+  });
+  paint();
+  return h('span.slider#' + id, null,
+    h('button.btn.small.step', { type: 'button', 'data-nav': '', 'aria-label': '−', text: '−', onClick: function () { set(v - step); } }), track,
     h('button.btn.small.step', { type: 'button', 'data-nav': '', 'aria-label': '+', text: '+', onClick: function () { set(v + step); } }));
 }
 
@@ -62,30 +95,33 @@ function bgThumb(bg: Bg, cur: Bg, label: string, extra?: HTMLElement | null): HT
   const b = h('button.bg-thumb', { type: 'button', 'data-nav': '', role: 'radio', 'aria-checked': String(on), 'aria-label': label, title: label,
     'data-bg-kind': bg.kind, 'data-bg-value': bg.value,
     onClick: function () { save({ background: { kind: bg.kind, value: bg.value } as Bg }); } },
-    h('span.bg-prev', { style: bgStyle(bg) || 'background:var(--bg)', 'data-kind': bg.kind }));
+    h('span.bg-prev', { style: bgStyle(bg, bg.kind === 'pattern' ? patternOf(bg.value) : null) || 'background:var(--bg)', 'data-kind': bg.kind }));
   return extra ? h('span.bg-cell', null, b, extra) : b;
+}
+
+function patternOf(name: string) {
+  const m = app.state!.media;
+  return m ? m.patterns.filter(function (p) { return p.name === name; })[0] || null : null;
 }
 
 export function backgroundCard(): HTMLElement {
   const s = app.state!, st = s.settings, cur = st.background, m = s.media;
-  const tab = (app as any).bgTab || (cur.kind === 'builtin' ? 'photo' : cur.kind === 'upload' ? 'mine' : cur.kind);
-  const tabs = segmented('bgtab', [{ value: 'color', label: t('bg.color') }, { value: 'photo', label: t('bg.photo') },
-    { value: 'pattern', label: t('bg.pattern') }, { value: 'mine', label: t('bg.mine') }], tab, function (v) { (app as any).bgTab = v; app.render(); });
+  const tab = (app as any).bgTab || (cur.kind === 'upload' ? 'mine' : cur.kind === 'pattern' ? 'pattern' : 'color');
+  const tabs = segmented('bgtab', [{ value: 'color', label: t('bg.color') }, { value: 'pattern', label: t('bg.pattern') },
+    { value: 'mine', label: t('bg.mine') }], tab, function (v) { (app as any).bgTab = v; app.render(); });
+  const scale = clampScale(cur.scale);
   let grid: HTMLElement;
   if (tab === 'color') {
     grid = h('div.bg-grid', { role: 'radiogroup' }, BG_COLORS.map(function (c) {
       return bgThumb({ kind: 'color', value: c, fit: 'cover', dim: 0 }, cur, c || t('bg.theme_default'));
     }));
-  } else if (tab === 'photo') {
-    grid = h('div.bg-grid', { role: 'radiogroup' }, (m ? m.photos : []).map(function (p) {
-      return bgThumb({ kind: 'builtin', value: p.name, fit: 'cover', dim: 0 }, cur, (p.title || p.name) + (p.author ? ' — ' + p.author : ''));
-    }));
   } else if (tab === 'pattern') {
     grid = h('div.bg-grid', { role: 'radiogroup' }, (m ? m.patterns : []).map(function (p) {
-      return bgThumb({ kind: 'pattern', value: p.name, fit: 'tile', dim: 0 }, cur, p.name);
+      return bgThumb({ kind: 'pattern', value: p.name, fit: 'tile', dim: 0, scale: scale }, cur, p.name);
     }));
   } else {
     const ups = m ? m.backgrounds : [];
+    const lim = m ? m.limits.background_bytes : 4194304;
     grid = h('div.bg-grid', { role: 'radiogroup' }, ups.map(function (p) {
       const del = h('button.btn.small.bg-del', { type: 'button', 'data-nav': '', 'aria-label': t('bg.delete'), title: t('bg.delete'),
         onClick: function () {
@@ -95,21 +131,51 @@ export function backgroundCard(): HTMLElement {
         } }, icon('trash'));
       return bgThumb({ kind: 'upload', value: p.name, fit: cur.fit, dim: 0 }, cur, p.name, del);
     }), ups.length ? null : h('p.hint', { text: t('bg.none_uploaded') }));
-    grid = h('div', null, grid, fileButton(t('bg.upload'), 'image/jpeg,image/png', m ? m.limits.background_bytes : 4194304, function (f) {
-      toast(t('upload.uploading'));
-      api.uploadBackground(f).then(function (r) { save({ background: { kind: 'upload', value: r.data.name } as Bg }); },
-        function (e) { toast(errText(e), 'error'); });
-    }), h('p.hint', { text: t('bg.upload_hint') }));
+    const picked = function (name: string) { toast(t('picker.imported')); save({ background: { kind: 'upload', value: name } as Bg }); };
+    grid = h('div', null, grid, h('div.row-btns.bg-src', null,
+      h('button.btn.primary', { type: 'button', 'data-nav': '', id: 'bg-pick-console', onClick: function () { pickConsoleFile(lim, picked); } },
+        icon('folder'), h('span', { text: t('bg.pick_console') })),
+      fileButton(t('bg.upload'), 'image/jpeg,image/png', lim, function (f) {
+        toast(t('upload.uploading'));
+        api.uploadBackground(f).then(function (r) { save({ background: { kind: 'upload', value: r.data.name } as Bg }); },
+          function (e) { toast(errText(e), 'error'); });
+      })), h('p.hint', { text: t('bg.upload_hint') }));
   }
-  const img = cur.kind === 'builtin' || cur.kind === 'upload';
+  const img = cur.kind === 'upload';
   const row = function (label: string, ctl: HTMLElement) { return h('div.set-row', null, h('span.set-label', { text: label }), ctl); };
   return h('section.card#card-bg', null, h('h2', { text: t('bg.title') }), tabs, grid,
+    cur.kind === 'pattern' ? row(t('bg.scale'), slider('sl-scale', scale, 50, 300, 10, function (v) { return v + '%'; },
+      function (v) { const ns = JSON.parse(JSON.stringify(st)); ns.background.scale = v; applyAppearance(ns, m ? m.patterns : null); },
+      function (v) { save({ background: { scale: v } as Bg }); })) : null,
     img ? row(t('bg.fit'), segmented('fit', [{ value: 'cover', label: t('bg.cover') }, { value: 'contain', label: t('bg.contain') }, { value: 'tile', label: t('bg.tile') }],
       cur.fit, function (v) { save({ background: { fit: v } as Bg }); })) : null,
     img ? row(t('bg.dim'), stepper('st-dim', Math.round(cur.dim * 100), 0, 90, 10, function (v) { return v + '%'; }, function (v) { save({ background: { dim: v / 100 } as Bg }); })) : null,
     img ? row(t('bg.blur'), stepper('st-blur', cur.blur || 0, 0, 20, 2, function (v) { return v + ' px'; }, function (v) { save({ background: { blur: v } as Bg }); })) : null,
     row(t('custom.tile_alpha'), stepper('st-alpha', typeof st.tile_alpha === 'number' ? st.tile_alpha : 92, 40, 100, 10, function (v) { return v + '%'; },
       function (v) { save({ tile_alpha: v }); })));
+}
+
+/** header text colour: Auto (WCAG contrast against the background) / preset swatches / own #rrggbb */
+export function headerCard(): HTMLElement {
+  const st = app.state!.settings, cur = st.header_color || 'auto';
+  const theme = resolveTheme(st.theme), eb = effectiveBg(st, theme);
+  const autoC = eb ? autoHeaderColor(eb) : '';
+  const live = function (c: string) {
+    const ns = JSON.parse(JSON.stringify(st)); ns.header_color = c;
+    applyAppearance(ns, app.state!.media ? app.state!.media.patterns : null);
+  };
+  const pick = function (c: string) { live(c); save({ header_color: c }); };
+  const hex = h('input', { type: 'text', 'data-nav': '', maxlength: '7', value: cur === 'auto' ? '' : cur, placeholder: '#rrggbb', id: 'set-head-hex', class: 'hex', 'aria-label': 'hex' }) as HTMLInputElement;
+  hex.addEventListener('change', function () { if (/^#[0-9a-fA-F]{6}$/.test(hex.value)) pick(hex.value); else toast(t('custom.bad_hex'), 'error'); });
+  const shown = cur === 'auto' ? autoC : cur;
+  const ratio = eb && parseHex(shown) ? contrast(parseHex(shown)!, eb) : 0;
+  const auto = h('button.btn.small.head-auto', { type: 'button', 'data-nav': '', role: 'radio', 'aria-checked': String(cur === 'auto'), id: 'head-auto',
+    onClick: function () { pick('auto'); } }, h('span', { text: t('head.auto') }));
+  return h('section.card#card-head', null, h('h2', { text: t('head.title') }),
+    h('div.swatches', { role: 'radiogroup' }, auto,
+      HEADER_COLORS.map(function (c) { return swatch(c, cur, c, function () { pick(c); }); }), hex),
+    h('p.hint#head-contrast', { 'data-low': ratio && ratio < 4.5 ? '1' : null,
+      text: ratio ? t('head.contrast', { r: (Math.round(ratio * 10) / 10).toFixed(1) }) + (ratio < 4.5 ? ' · ' + t('head.low') : '') : t('head.hint') }));
 }
 
 /* ---- groups ---- */

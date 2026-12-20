@@ -71,21 +71,23 @@ test('PM: API off -> settings hint, no buttons; host_ip used for host:port', asy
   mock.close();
 });
 
-test('background: photo, pattern, dim stepper and tile opacity are saved and applied', async () => {
+test('background: pattern, own picture with dim stepper, tile opacity are saved and applied', async () => {
   const mock = await startMock();
+  mock.state.media.backgrounds.push({ name: 'b1.jpg', url: '/bg/u/b1.jpg' });
   const w = await open(mock); const d = w.document;
   w.location.hash = '#/settings';
   await until(() => d.getElementById('card-bg'));
-  btnText(d, 'Photos', d.getElementById('card-bg')).click();
-  await until(() => d.querySelector('.bg-thumb[data-bg-value="bokeh"]'));
-  d.querySelector('.bg-thumb[data-bg-value="bokeh"]').click();
-  await until(() => mock.state.settings.background.kind === 'builtin');
-  await until(() => /\/bg\/b\/bokeh\.jpg/.test(d.querySelector('#bg .bg-img').getAttribute('style') || ''));
-  assert.equal(d.documentElement.getAttribute('data-bg'), 'builtin');
+  assert.equal(btnText(d, 'Photos', d.getElementById('card-bg')), undefined, 'no photo tab');
+  btnText(d, 'My pictures', d.getElementById('card-bg')).click();
+  await until(() => d.querySelector('.bg-thumb[data-bg-value="b1.jpg"]'));
+  d.querySelector('.bg-thumb[data-bg-value="b1.jpg"]').click();
+  await until(() => mock.state.settings.background.kind === 'upload');
+  await until(() => /\/bg\/u\/b1\.jpg/.test(d.querySelector('#bg .bg-img').getAttribute('style') || ''));
+  assert.equal(d.documentElement.getAttribute('data-bg'), 'upload');
   await until(() => d.getElementById('st-dim'));
   d.querySelectorAll('#st-dim .step')[1].click();                       // + 10 %
   await until(() => Math.abs(mock.state.settings.background.dim - 0.5) < 0.001);
-  assert.equal(mock.state.settings.background.kind, 'builtin', 'partial update keeps the picture');
+  assert.equal(mock.state.settings.background.kind, 'upload', 'partial update keeps the picture');
   d.querySelectorAll('#st-alpha .step')[0].click();
   await until(() => mock.state.settings.tile_alpha === 80);
   btnText(d, 'Patterns', d.getElementById('card-bg')).click();

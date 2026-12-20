@@ -7,7 +7,7 @@ import { clear, h, icon } from './h';
 import { tileIcon } from './icons';
 import { moving } from './order';
 import { pmCard, tileActions } from './pm';
-import { accentRow, backgroundCard, groupName, groupsCard, save } from './custom';
+import { accentRow, backgroundCard, groupName, groupsCard, headerCard, save } from './custom';
 import { getLang, has, pickName, t } from './i18n';
 import { focusEl } from './nav';
 import { countByState, inactiveTiles, resolveUrl, visibleTiles } from './store';
@@ -162,6 +162,7 @@ function settingsPage(): HTMLElement {
       row(t('settings.accent'), accentRow(st)),
       row(t('settings.tile_size'), segmented('size', [{ value: 's', label: 'S' }, { value: 'm', label: 'M' }, { value: 'l', label: 'L' }], st.tile_size, function (v) { save({ tile_size: v as Settings['tile_size'] }); }))),
     backgroundCard(),
+    headerCard(),
     card(t('settings.tiles'),
       row(t('settings.show_offline'), segmented('offline', [{ value: '1', label: t('common.yes') }, { value: '0', label: t('common.no') }], st.show_offline ? '1' : '0', function (v) { save({ show_offline: v === '1' }); })),
       row(t('settings.interval'), iv)),

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // XHR client (works on every WebKit; fetch is not needed). Mutations carry X-PS5Dash-Request: 1 (CSRF marker).
-import { Settings, State, Tile, TileInput, ScanStatus, ShortcutStatus } from './types';
+import { FsList, Settings, State, Tile, TileInput, ScanStatus, ShortcutStatus } from './types';
 
 export class ApiError extends Error {
   status: number; code: string; detail: string;
@@ -50,6 +50,8 @@ export const api = {
   pmRefresh: () => request<{ ok: boolean }>('POST', 'pm/refresh'),
   uploadIcon: (f: Blob) => upload<{ ok: boolean; name: string; url: string; icon: string }>('icons', f),
   uploadBackground: (f: Blob) => upload<{ ok: boolean; name: string; url: string }>('background', f),
+  fsList: (path: string) => request<FsList>('GET', 'fs' + (path ? '?path=' + encodeURIComponent(path) : '')),
+  importBackground: (path: string) => request<{ ok: boolean; name: string; url: string }>('POST', 'background/import', { path: path }),
   deleteBackground: (name: string) => request<{ ok: boolean }>('DELETE', 'backgrounds/' + encodeURIComponent(name)),
   deleteIcon: (name: string) => request<{ ok: boolean }>('DELETE', 'icons/' + encodeURIComponent(name)),
 };
