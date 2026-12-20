@@ -15,14 +15,16 @@ export interface Tile {
   rttMs: number | null;
   lastStatus: number | null;
   version: string | null;
-  source: 'manual' | 'signature';
+  source: 'manual' | 'signature' | 'discovered';
+  /** only on tiles of the discovery layer (not in config yet) */
+  discovery?: Discovery;
   signatureId: string | null;
   check: Check;
   pinned: boolean;
   hidden: boolean;
   order: number;
   groupId: string | null;
-  actions: { open: boolean; launch: boolean; update: boolean; edit: boolean };
+  actions: { open: boolean; launch: boolean; update: boolean; edit: boolean; pin?: boolean };
 }
 
 export interface Settings {
@@ -39,11 +41,26 @@ export interface Settings {
   scan: { extra_ports: number[]; exclude_ports: number[] };
 }
 
+export interface Discovery {
+  port: number; kind: 'http' | 'banner' | 'tcp'; unknown: boolean; new: boolean; inactive: boolean; present: boolean;
+  title: string | null; firstSeen: number; lastSeen: number;
+}
+export interface ScanStatus {
+  available: boolean; status: 'idle' | 'running' | string; mode?: 'quick' | 'full' | null;
+  done?: number; total?: number; found?: number; new?: number; lastAt?: number | null; lastMs?: number;
+  intervalS?: number; services?: number; hostIp?: string; network?: boolean;
+}
+export interface ShortcutStatus {
+  titleId: string; state: string; present: boolean; port: number | null; ip: string | null; deeplink: string | null;
+  error: string | null; hung: boolean; at: number | null;
+}
 export interface Notice { code: string; detail: string }
 
 export interface ServerInfo {
   app: string; version: string; platform: string; port: number; base_port: number;
   fallback_port: boolean; took_over: boolean; uptime: number; dev_mode: boolean; config_readonly: boolean; signatures: number;
+  /** console interface address used for links and checks; network=false: no interface (loopback fallback) */
+  host_ip?: string; network?: boolean;
 }
 
 export interface Group { id: string; name: LangMap; order: number; collapsed: boolean }
@@ -55,7 +72,8 @@ export interface State {
   settings: Settings;
   groups: Group[];
   tiles: Tile[];
-  scan: { available: boolean; status: string };
+  scan: ScanStatus;
+  shortcut?: ShortcutStatus;
   pldmgr: { available: boolean };
   notices: Notice[];
 }

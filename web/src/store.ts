@@ -13,15 +13,27 @@ export function applyPatch(s: State, p: StatePatch): State {
   return out;
 }
 
-/** tiles to show, in order: hidden ones never, offline ones only if settings.show_offline */
+/** tiles to show, in order: hidden ones never, offline ones only if settings.show_offline, found tiles not seen
+ *  for 24 h (discovery.inactive) only in the "inactive" group (inactiveTiles) */
 export function visibleTiles(s: State): Tile[] {
   return s.tiles
-    .filter(function (t) { return !t.hidden && (s.settings.show_offline || t.state !== 'offline'); })
+    .filter(function (t) { return !t.hidden && !(t.discovery && t.discovery.inactive) && (s.settings.show_offline || t.state !== 'offline'); })
     .sort(function (a, b) { return a.order - b.order || (a.id < b.id ? -1 : 1); });
 }
 
 /** {host} in tile URLs = the address this page was opened with (works on the console and from a phone) */
 export function resolveUrl(url: string, host: string): string { return url.split('{host}').join(host); }
+
+export function inactiveTiles(s: State): Tile[] {
+  return s.tiles.filter(function (t) { return !t.hidden && !!t.discovery && t.discovery.inactive; });
+}
+
+/** host for tile links: the page's host, unless the page was opened via loopback (the console's own browser on
+ *  127.0.0.1) - then the console interface address from the server (services may listen on it only) */
+export function linkHost(pageHost: string, hostIp: string | undefined): string {
+  const loop = pageHost === 'localhost' || /^127\./.test(pageHost) || pageHost === '::1' || pageHost === '[::1]' || pageHost === '';
+  return loop && hostIp ? hostIp : pageHost;
+}
 
 export function countByState(tiles: Tile[]): { online: number; offline: number } {
   let on = 0, off = 0;

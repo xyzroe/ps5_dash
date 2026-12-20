@@ -6,6 +6,7 @@ import { app, errText } from './app';
 import { closeModal, modalOpen, tileMenu } from './dialog';
 import { resolveLang, setLang, t } from './i18n';
 import { focusFirst, installNav } from './nav';
+import { onScan } from './discovery';
 import { startLive } from './live';
 import { applyPatch } from './store';
 import { State } from './types';
@@ -67,6 +68,7 @@ api.state().then(function (r) {
     patch: function (p) { if (!app.state) return; app.state = applyPatch(app.state, p); updateTiles(p.tiles); },
     mode: function (m) { app.mode = m; setLiveMode(m); },
     etag: function () { return app.state ? app.state.etag : ''; },
+    scan: onScan,
   });
   app.refresh = live.refresh;
 }, function (e) {

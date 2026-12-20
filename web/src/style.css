@@ -123,3 +123,13 @@ button, input, a.btn { font: inherit; color: inherit; }
   .row2 > .field + .field { margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .tile, #toast { -webkit-transition: none; transition: none; } }
+/* M2: discovery */
+.badge-new { position: absolute; top: 6px; right: 6px; font-size: .7em; padding: 1px 6px; border-radius: 8px; background: var(--accent, #4f8cff); color: #fff; text-transform: uppercase; letter-spacing: .03em; }
+.tile { position: relative; }
+.tile[data-found="unknown"] { opacity: .85; border-style: dashed; }
+#btn-scan[aria-busy="true"] .ic { animation: scanspin 1.2s linear infinite; }
+@keyframes scanspin { to { transform: rotate(360deg); } }
+details.inactive { margin-top: 16px; opacity: .8; }
+details.inactive > summary { cursor: pointer; padding: 6px 0; }
+.set-inline { display: inline-flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.muted { opacity: .7; font-size: .9em; }
