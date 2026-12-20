@@ -190,7 +190,15 @@ int cfg_tile_from_json(cfg_tile_t *t, const jnode_t *o, int partial, char *err, 
     int manual = !t->sig[0];
     if (get_name(o, "name", t->name, partial, manual, err, cap)) return -1;
     if (get_s(o, "url", t->url, sizeof t->url, partial, "", err, cap)) return -1;
-    if (manual && !t->url[0]) ERR("url: required");
+    if (manual && !t->url[0]) {
+        /* port-only tile (e.g. a pinned unknown TCP service): the URL is built from {host} = this page's address,
+           so it never depends on the interface address being known when the tile was made */
+        const jnode_t *ck0 = jp_get(o, "check");
+        const jnode_t *cp = ck0 && ck0->t == JN_OBJ ? jp_get(ck0, "port") : NULL;
+        int port = jp_is_int(cp) && cp->n >= 1 && cp->n <= 65535 ? (int)cp->n : partial ? t->check_port : 0;
+        if (port < 1 || port > 65535) ERR("url: required");
+        snprintf(t->url, sizeof t->url, "http://{host}:%d/", port);
+    }
     if (t->url[0] && !valid_url(t->url)) ERR("url: http://host[:port]/path ({host} = address of this page)");
     if (get_s(o, "icon", t->icon, sizeof t->icon, partial, "", err, cap)) return -1;
     if (strspn(t->icon, "abcdefghijklmnopqrstuvwxyz0123456789:._-") != strlen(t->icon) || strstr(t->icon, "..")) ERR("icon: glyph:<name>, upload:<file> or a signature icon id");
@@ -288,7 +296,10 @@ int cfg_migrate(jnode_t *root) {
     return from;
 }
 
-int cfg_from_json(cfg_t *c, jnode_t *root, char *err, size_t cap) {
+int cfg_from_json(cfg_t *c, jnode_t *root, char *err, size_t cap) { return cfg_from_json_ex(c, root, err, cap, NULL, 0); }
+
+int cfg_from_json_ex(cfg_t *c, jnode_t *root, char *err, size_t cap, char *skipped, size_t scap) {
+    if (skipped && scap) skipped[0] = 0;
     int mv = cfg_migrate(root);
     if (mv == -2) ERR("config schema is newer than this ps5-dash (%d > %d)", (int)jp_num(root, "schema_version", 0), CFG_SCHEMA);
     if (mv < 0) ERR("config: expected object with integer schema_version");
@@ -313,12 +324,23 @@ int cfg_from_json(cfg_t *c, jnode_t *root, char *err, size_t cap) {
     }
     const jnode_t *t = jp_get(root, "tiles");
     if (t && (t->t != JN_ARR || t->count > CFG_MAX_TILES)) ERR("tiles: expected array of up to %d", CFG_MAX_TILES);
+    int ti = 0;
     for (const jnode_t *e = t ? t->child : NULL; e; e = e->next) {
         cfg_tile_t *tl = &c->tiles[c->ntiles];
-        char sub[160];
-        if (get_s(e, "id", tl->id, sizeof tl->id, 0, "", err, cap) || !valid_id(tl->id, sizeof tl->id)) ERR("tiles[%d].id", c->ntiles);
-        if (cfg_tile_find(c, tl->id) >= 0) ERR("tiles[%d].id: duplicate %s", c->ntiles, tl->id);
-        if (cfg_tile_from_json(tl, e, 0, sub, sizeof sub)) ERR("tiles[%d] (%s): %s", c->ntiles, tl->id, sub);
+        char sub[160], why[200] = "";
+        int idx = ti++;
+        memset(tl, 0, sizeof *tl);
+        if (get_s(e, "id", tl->id, sizeof tl->id, 0, "", sub, sizeof sub) || !valid_id(tl->id, sizeof tl->id)) snprintf(why, sizeof why, "tiles[%d].id", idx);
+        else if (cfg_tile_find(c, tl->id) >= 0) snprintf(why, sizeof why, "tiles[%d].id: duplicate %s", idx, tl->id);
+        else if (cfg_tile_from_json(tl, e, 0, sub, sizeof sub)) snprintf(why, sizeof why, "tiles[%d] (%s): %s", idx, tl->id, sub);
+        if (why[0]) {
+            /* lenient load: one bad tile must not throw the whole config away; it is dropped with a notice */
+            if (!skipped) ERR("%s", why);
+            size_t l = strlen(skipped);
+            if (l + 8 < scap) snprintf(skipped + l, scap - l, "%s%s", l ? "; " : "", why);
+            memset(tl, 0, sizeof *tl);
+            continue;
+        }
         unsigned u;
         if (sscanf(tl->id, "man:u%u", &u) == 1 && (int)u >= c->next_id) c->next_id = (int)u + 1;
         c->ntiles++;
@@ -401,7 +423,7 @@ static char *read_file(const char *path, size_t *len, size_t max) {
 }
 
 /* 0 ok, 1 missing, -1 invalid (why in err), -2 newer */
-static int load_one(const char *path, cfg_t *c, char *err, size_t cap) {
+static int load_one(const char *path, cfg_t *c, char *err, size_t cap, char *skipped, size_t scap) {
     size_t n;
     char *b = read_file(path, &n, 512 * 1024);
     if (!b) { if (errno == ENOENT) return 1; snprintf(err, cap, "read failed (errno %d)", errno); return -1; }
@@ -409,24 +431,40 @@ static int load_one(const char *path, cfg_t *c, char *err, size_t cap) {
     free(b);
     if (!root) return -1;
     int newer = cfg_migrate(root) == -2;
-    int rc = newer ? -2 : cfg_from_json(c, root, err, cap);
+    int rc = newer ? -2 : cfg_from_json_ex(c, root, err, cap, skipped, scap);
     jp_free(root);
     return rc;
 }
 
+static void copy_file(const char *from, const char *to) {
+    size_t n;
+    char *b = read_file(from, &n, 512 * 1024);
+    if (!b) return;
+    int fd = open(to, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) { ssize_t w = write(fd, b, n); (void)w; close(fd); }
+    free(b);
+}
+
 int cfg_load(const char *dir, cfg_t *c, char *notice, size_t cap) {
-    char path[256], bak[256], why[200] = "", why2[200] = "";
+    char path[256], bak[256], why[200] = "", why2[200] = "", skip[240] = "", skip2[8];
     snprintf(path, sizeof path, "%s/config.json", dir);
     snprintf(bak, sizeof bak, "%s/config.json.bak", dir);
     if (notice && cap) notice[0] = 0;
-    int rc = load_one(path, c, why, sizeof why);
+    int rc = load_one(path, c, why, sizeof why, skip, sizeof skip);
+    if (rc == 0 && skip[0]) {
+        char broken[256];
+        snprintf(broken, sizeof broken, "%s/config.json.broken", dir);
+        copy_file(path, broken);
+        if (notice) snprintf(notice, cap, "config.json: dropped %s; the rest kept, original saved as config.json.broken", skip);
+        return CFG_REPAIRED;
+    }
     if (rc == 0) return CFG_LOADED;
     if (rc == -2) {
         cfg_defaults(c);
         if (notice) snprintf(notice, cap, "config.json is from a newer ps5-dash; defaults used, file left untouched");
         return CFG_NEWER;
     }
-    int brc = load_one(bak, c, why2, sizeof why2);
+    int brc = load_one(bak, c, why2, sizeof why2, skip2, sizeof skip2);
     if (rc == 1 && brc != 0) { cfg_defaults(c); return CFG_DEFAULTS; }
     if (rc == -1) {
         char broken[256];

@@ -30,18 +30,29 @@ grep -q "\"deeplinkUri\": \"http://$IP:$PORT/\"" app/DASH10000/sce_sys/param.jso
 curl -fs "$U/api/v1/state" | js 'd["scan"]["available"] and d["server"]["host_ip"]' | grep -q "$IP" || fail state-scan
 # a service on the interface address only
 SP=$(( PORT + 200 ))
-python3 -m http.server --bind "$IP" $SP >/dev/null 2>&1 & HS=$!; PIDS="$PIDS $HS"; sleep 0.5
+python3 -m http.server --bind "$IP" $SP >/dev/null 2>&1 & HS=$!; PIDS="$PIDS $HS"
+# readiness, not a fixed sleep: python can take seconds to start on a loaded machine
+for i in $(seq 100); do curl -fs -o /dev/null "http://$IP:$SP/" && break; sleep 0.1; done
+curl -fs -o /dev/null "http://$IP:$SP/" || fail http-server-start
 REV=$(curl -fs "$U/api/v1/settings" | js 'd["rev"]')
 curl -fs -X PUT -H "$H" --data "{\"rev\":$REV,\"settings\":{\"scan\":{\"extra_ports\":[$SP],\"exclude_ports\":[]}}}" "$U/api/v1/settings" >/dev/null || fail settings
 curl -sN --max-time 4 "$U/api/v1/events" > sse.txt & SSE=$!
 sleep 0.3
 [ "$(code -X POST -H "$H" --data '{"mode":"bogus"}' "$U/api/v1/scan")" = 422 ] || fail scan-422
-sleep 1.2   # a scan triggered by the settings change may still run
+# a scan triggered by the settings change may still run: wait until idle (a running scan ignores the request)
+scan_idle() { for i in $(seq 150); do [ "$(curl -fs "$U/api/v1/state" | js 'd["scan"]["status"]')" = idle ] && return 0; sleep 0.1; done; return 1; }
+scan_idle || fail scan-idle
 curl -fs -X POST -H "$H" --data '{"mode":"quick"}' "$U/api/v1/scan" | js 'd["ok"]' | grep -q True || fail scan-post
 tid=""
-for i in $(seq 50); do
-  tid=$(curl -fs "$U/api/v1/state" | js "next((t['id'] for t in d['tiles'] if t.get('discovery',{}).get('port')==$SP), '')")
-  [ -n "$tid" ] && break; sleep 0.1
+for round in 1 2 3; do
+  for i in $(seq 100); do
+    tid=$(curl -fs "$U/api/v1/state" | js "next((t['id'] for t in d['tiles'] if t.get('discovery',{}).get('port')==$SP), '')")
+    [ -n "$tid" ] && break 2
+    [ $i -gt 5 ] && [ "$(curl -fs "$U/api/v1/state" | js 'd["scan"]["status"]')" = idle ] && break
+    sleep 0.1
+  done
+  # the scan finished without the service (it started before the settings applied): scan again
+  scan_idle; curl -fs -X POST -H "$H" --data '{"mode":"quick"}' "$U/api/v1/scan" >/dev/null
 done
 [ "$tid" = "unk:$SP" ] || fail "unknown tile ($tid)"
 curl -fs "$U/api/v1/state" | js "[t for t in d['tiles'] if t['id']=='unk:$SP'][0]['hidden']" | grep -q True || fail unknown-hidden

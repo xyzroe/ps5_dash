@@ -51,7 +51,8 @@ scen <<J
            "amb":{"installed":true,"slots":[$(slot amb v1 v1 false),$(slot amb v1 v1 false | sed 's/@1a2b3c4d/@ffff0000/')]}},
  "delay":{"update":3}}
 J
-python3 "$ROOT/tests/mock_pm.py" "$IP" $PMPORT scen.json pm.log & PIDS="$PIDS $!"; sleep 0.5
+python3 "$ROOT/tests/mock_pm.py" "$IP" $PMPORT scen.json pm.log & PIDS="$PIDS $!"
+for i in $(seq 100); do curl -s -o /dev/null "http://$IP:$PMPORT/" && break; sleep 0.1; done   # listening (any status)
 [ "$(code -X POST -H "$H" "$U/api/v1/pm/refresh")" = 202 ] || fail refresh-202
 waitfor pm-available "st 'd[\"pldmgr\"][\"available\"]'" True
 waitfor ftp-known "tile $FTP 't[\"pm\"][\"known\"]'" True

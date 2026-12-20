@@ -7,6 +7,7 @@ static void disc_meta_json(jbuf_t *j, const disc_meta_t *m) {
     jb_kv_int(j, "port", m->port);
     jb_kv_str(j, "kind", m->kind == PR_HTTP ? "http" : m->kind == PR_BANNER ? "banner" : "tcp");
     jb_kv_bool(j, "unknown", m->unknown); jb_kv_bool(j, "new", m->is_new);
+    if (m->self) jb_kv_bool(j, "self", 1);
     jb_kv_bool(j, "inactive", m->inactive); jb_kv_bool(j, "present", m->present);
     jb_kv_str(j, "title", m->title[0] ? m->title : NULL);
     jb_kv_int(j, "firstSeen", m->first_seen); jb_kv_int(j, "lastSeen", m->last_seen);
@@ -115,6 +116,9 @@ static void h_discovered(http_conn_t *c, const http_req_t *r) {
             char nm[96]; snprintf(nm, sizeof nm, "{\"en\":\"Service :%d\",\"ru\":\"Сервис :%d\"}", m.port, m.port);
             snprintf(nt.name, sizeof nt.name, "%s", nm);
             snprintf(nt.id, sizeof nt.id, "man:u%d", nc->next_id++);
+            /* a TCP-only service has no url: a manual tile needs one (12.60: such a tile broke the whole config);
+               {host} = the address the page is opened with, so no interface address is needed here */
+            if (!nt.url[0]) snprintf(nt.url, sizeof nt.url, "http://{host}:%d/", m.port);
         }
         if (nc && cfg_tile_find(nc, nt.id) >= 0) { http_send_error_detail(c->fd, 409, "duplicate", nt.id); free(nc); nc = NULL; }
         if (nc) {

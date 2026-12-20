@@ -174,6 +174,24 @@ static void t_config(void) {
     write_file("config.json", "{\"schema_version\":1,\"settings\":{\"theme\":7}}");
     write_file("config.json.bak", "nope");
     CHECK(cfg_load(g_tmp, d, err, sizeof err) == CFG_BROKEN && d->ntiles == 0 && strstr(err, "theme"));
+    /* fix3: the real 12.60 case - a pinned unknown port saved without url, plus a tile beyond repair: the port-only
+       tile gets {host} url, the hopeless one is dropped, every other tile is kept, original copied to .broken */
+    {
+        char bp[300]; snprintf(bp, sizeof bp, "%s/config.json.broken", g_tmp); unlink(bp);
+    }
+    write_file("config.json", "{\"schema_version\":2,\"rev\":3,\"tiles\":["
+        "{\"id\":\"man:u1\",\"name\":{\"en\":\"A\"},\"url\":\"http://{host}:8080/\"},"
+        "{\"id\":\"man:u2\",\"name\":{\"en\":\"B\"},\"url\":\"http://{host}:8081/\"},"
+        "{\"id\":\"man:u3\",\"name\":{\"en\":\"Service :9050\"},\"check\":{\"type\":\"tcp\",\"port\":9050}},"
+        "{\"id\":\"man:u4\",\"name\":{\"en\":\"Bad\"}},"
+        "{\"id\":\"man:u5\",\"name\":{\"en\":\"C\"},\"url\":\"http://{host}:8082/\"}]}");
+    int lr = cfg_load(g_tmp, d, err, sizeof err);
+    CHECK(lr == CFG_REPAIRED && d->ntiles == 4 && d->rev == 3 && strstr(err, "man:u4") && file_exists("config.json.broken"));
+    CHECK(cfg_tile_find(d, "man:u3") >= 0 && !strcmp(d->tiles[cfg_tile_find(d, "man:u3")].url, "http://{host}:9050/")
+          && d->tiles[cfg_tile_find(d, "man:u3")].check_type == CHECK_TCP && d->next_id == 6);
+    /* the strict parser (PUT config import) still refuses the hopeless tile */
+    n = P("{\"schema_version\":2,\"tiles\":[{\"id\":\"man:u4\",\"name\":{\"en\":\"Bad\"}}]}");
+    CHECK(cfg_from_json(c, n, err, sizeof err) && strstr(err, "url: required")); jp_free(n);
     free(c); free(d);
 }
 

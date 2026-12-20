@@ -810,6 +810,10 @@
       "unknown": {
        "type": "boolean"
       },
+      "self": {
+       "type": "boolean",
+       "description": "another ps5-dash copy (answers with X-PS5Dash); id self:<port>, hidden unless show_unknown"
+      },
       "new": {
        "type": "boolean"
       },

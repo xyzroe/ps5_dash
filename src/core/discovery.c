@@ -46,6 +46,7 @@ static volatile int *g_quit;
 void disc_on_change(void (*cb)(void)) { g_cb = cb; }
 void disc_on_netif(void (*cb)(void)) { g_netif_cb = cb; }
 
+
 /* ---- state.json ---- */
 static void save_state(void) {
     jbuf_t j; jb_init(&j);
@@ -93,6 +94,7 @@ static void load_state(void) {
         int port = atoi(e->key);
         long long last = (long long)jp_num(e, "lastSeen", 0);
         if (port <= 0 || port > 65535 || now - last > DISC_FORGET_S) continue;
+        if (disc_ignored_port(port, PR_TCP, jp_str(e, "sig", ""))) continue;   /* stale unk:1000x from older versions */
         dentry_t *d = &g_d[g_nd++];
         memset(d, 0, sizeof *d);
         d->port = port; d->kind = (int)jp_num(e, "kind", PR_TCP);
@@ -156,7 +158,7 @@ static int add_port(int *v, int n, int cap, int port) {
     return n;
 }
 
-typedef struct { int port, kind; char sig[48], title[128]; } ident_t;
+typedef struct { int port, kind, skip; char sig[48], title[128]; } ident_t;
 
 /* level C for one open port; procs is a snapshot of process names */
 static void identify(int port, const char *const *procs, int nprocs, ident_t *out) {
@@ -176,12 +178,49 @@ static void identify(int port, const char *const *procs, int nprocs, ident_t *ou
         if (i == 0) {
             out->kind = r.kind;
             snprintf(out->title, sizeof out->title, "%s", r.kind == PR_BANNER ? r.banner : r.title);
+            /* our own copies answer with X-PS5Dash (http.c): never an "unknown service" */
+            if (r.kind == PR_HTTP && probe_header(&r, "X-PS5Dash", NULL, 0)) {
+                snprintf(out->sig, sizeof out->sig, "%s", DISC_SELF_SIG); probe_free(&r); break;
+            }
         }
         if (s && sc > best_score) { best_score = sc; snprintf(out->sig, sizeof out->sig, "%s", jp_str(s, "id", "")); }
         int again = r.kind == PR_HTTP;
         probe_free(&r);
         if (!again || quiet) break;
     }
+}
+
+/* ports that are never shown as unknown: silent sockets in our own range (stale listeners of old copies), the
+   BitTorrent peer ports of Transmission (41800 / 51413: second ports of the Transmission tile, not services) */
+int disc_ignored_port(int port, int kind, const char *sig) {
+    if (sig[0]) return 0;
+    if (port >= DISC_OWN_FIRST && port <= DISC_OWN_LAST && kind != PR_HTTP) return 1;
+    if ((port == 51413 || port == 41800) && kind != PR_HTTP) return 1;
+    return 0;
+}
+
+/* level C for all open ports, DISC_ID_WORKERS at a time (each port costs up to banner + HTTP timeout) */
+typedef struct { const int *ports; int n, next; ident_t *out; const char *const *procs; int nprocs; pthread_mutex_t mu; } idjob_t;
+static void *id_worker(void *arg) {
+    idjob_t *j = arg;
+    for (;;) {
+        pthread_mutex_lock(&j->mu);
+        int i = j->next < j->n ? j->next++ : -1;
+        pthread_mutex_unlock(&j->mu);
+        if (i < 0) return NULL;
+        identify(j->ports[i], j->procs, j->nprocs, &j->out[i]);
+        j->out[i].skip = disc_ignored_port(j->out[i].port, j->out[i].kind, j->out[i].sig);
+    }
+}
+static void identify_all(const int *ports, int n, const char *const *procs, int nprocs, ident_t *out) {
+    idjob_t j = { ports, n, 0, out, procs, nprocs, PTHREAD_MUTEX_INITIALIZER };
+    pthread_t th[DISC_ID_WORKERS];
+    int nt = 0;
+    pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 128 * 1024);
+    for (int k = 1; k < DISC_ID_WORKERS && k < n; k++) if (!pthread_create(&th[nt], &a, id_worker, &j)) nt++;
+    pthread_attr_destroy(&a);
+    id_worker(&j);                       /* this thread works too (and alone if no thread could start) */
+    for (int k = 0; k < nt; k++) pthread_join(th[k], NULL);
 }
 
 /* level A' (listening ports per process, KERN_PROC_FILEDESC) was REJECTED on 12.60: S2a FAIL (sysctl error for 99 of
@@ -194,6 +233,9 @@ static int run_scan(int full) {
     static char procs[MAX_PROCS][PLAT_COMM_MAX];
     long long t0 = health_now_ms();
     int n = 0, nprocs;
+    /* 12.60 log: after a Wi-Fi drop the loopback fallback was scanned and loopback-only listeners (unk:10101)
+       became "found" tiles. Without a real interface nothing is scanned and nothing is marked absent. */
+    if (netif_is_fallback()) { lg("discovery: no network (loopback fallback), %s scan skipped", full ? "full" : "quick"); return 0; }
     pthread_mutex_lock(&mu);
     g_running = 1; g_full_mode = full; g_done = 0; g_found = 0; g_new = 0;
     nprocs = g_nprocs > 0 ? g_nprocs : 0;
@@ -216,20 +258,22 @@ static int run_scan(int full) {
                      : scan_ports(ports, n, SCAN_QUICK_CONC, SCAN_TIMEOUT_MS, open_p, DISC_MAX * 2, g_quit, on_progress, NULL, 0, 0);
     if (found > DISC_MAX * 2) found = DISC_MAX * 2;
     static ident_t id[DISC_MAX * 2];
-    for (int i = 0; i < found; i++) identify(open_p[i], procv, nprocs, &id[i]);
+    identify_all(open_p, found, procv, nprocs, id);
     /* merge */
     long long now = time(NULL);
     int changed = 0, nnew = 0, recognised = 0;
     pthread_mutex_lock(&mu);
     for (int k = 0; k < g_nd; k++) {
         int still = 0;
-        for (int i = 0; i < found; i++) if (open_p[i] == g_d[k].port) still = 1;
+        for (int i = 0; i < found; i++) if (open_p[i] == g_d[k].port && !id[i].skip) still = 1;
         /* a quick scan only says something about the ports it tried */
         int tried = full;
         for (int i = 0; !tried && i < n; i++) if (ports[i] == g_d[k].port) tried = 1;
         if (tried && !still && g_d[k].present) { g_d[k].present = 0; changed = 1; }
     }
+    int skipped = 0;
     for (int i = 0; i < found; i++) {
+        if (id[i].skip) { skipped++; continue; }
         if (id[i].sig[0]) recognised++;
         int k, created = 0;
         for (k = 0; k < g_nd && g_d[k].port != id[i].port; k++) {}
@@ -249,13 +293,13 @@ static int run_scan(int full) {
     }
     /* forget old ones */
     for (int k = 0; k < g_nd;) {
-        if (!g_d[k].present && now - g_d[k].last_seen > DISC_FORGET_S) { g_d[k] = g_d[--g_nd]; changed = 1; }
+        if ((!g_d[k].present && now - g_d[k].last_seen > DISC_FORGET_S) || disc_ignored_port(g_d[k].port, g_d[k].present ? g_d[k].kind : PR_TCP, g_d[k].sig)) { g_d[k] = g_d[--g_nd]; changed = 1; }
         else k++;
     }
     g_running = 0; g_found = found; g_new = nnew; g_last_at = now; g_last_ms = health_now_ms() - t0;
     snprintf(g_last_mode, sizeof g_last_mode, "%s", full ? "full" : "quick");
     pthread_mutex_unlock(&mu);
-    lg("discovery: %s scan, %d ports, %d open, %d recognised, %d new, %lld ms", full ? "full" : "quick", n, found, recognised, nnew, health_now_ms() - t0);
+    lg("discovery: %s scan, %d ports, %d open, %d recognised, %d ignored, %d new, %lld ms", full ? "full" : "quick", n, found, recognised, skipped, nnew, health_now_ms() - t0);
     if (changed) { save_state(); registry_bump(); if (g_cb) g_cb(); }
     publish_scan();
     return found;
@@ -310,10 +354,19 @@ static void build(const cfg_t *c, const dentry_t *d, cfg_tile_t *t, disc_meta_t 
     m->first_seen = d->first_seen; m->last_seen = d->last_seen;
     m->inactive = !d->present && now - d->last_seen > DISC_INACTIVE_S;
     snprintf(m->title, sizeof m->title, "%s", d->title);
-    const jnode_t *s = d->sig[0] ? sig_by_id(d->sig) : NULL;
+    int self = !strcmp(d->sig, DISC_SELF_SIG);
+    const jnode_t *s = d->sig[0] && !self ? sig_by_id(d->sig) : NULL;
     t->order = 1000 + d->port;
     t->check_port = d->port;
-    if (s) {
+    if (self) {
+        m->self = 1;
+        snprintf(t->id, sizeof t->id, "self:%d", d->port);
+        snprintf(t->name, sizeof t->name, "{\"en\":\"ps5-dash (other copy :%d)\",\"ru\":\"ps5-dash (другая копия :%d)\"}", d->port, d->port);
+        snprintf(t->url, sizeof t->url, "http://{host}:%d/", d->port);
+        t->check_type = CHECK_HTTP; snprintf(t->check_path, sizeof t->check_path, "/api/v1/info");
+        snprintf(t->icon, sizeof t->icon, "glyph:grid");
+        t->hidden = !c->s.show_unknown;
+    } else if (s) {
         snprintf(t->id, sizeof t->id, "sig:%.35s", d->sig);
         snprintf(t->sig, sizeof t->sig, "%s", d->sig);
         const jnode_t *http = jp_get(jp_get(s, "match"), "http");
