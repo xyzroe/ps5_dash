@@ -40,12 +40,11 @@ export function makeState(scenario = 'normal') {
   return {
     etag: 'W/"s1-c1"', config_rev: 1,
     server: { app: 'ps5-dash', version: 'mock', platform: 'host', port: 10000, base_port: 10000, fallback_port: false, took_over: false, uptime: 1, dev_mode: false, config_readonly: false, signatures: 73, host_ip: '192.168.1.50', network: true },
-    settings: { port: 10000, lang: 'auto', theme: 'dark', accent: '#4f8cff', tile_size: 'm', background: { kind: 'color', value: '', fit: 'cover', dim: 0.4 }, health_interval_s: 5, scan_interval_s: 60, show_offline: true, show_unknown: false, scan: { extra_ports: [], exclude_ports: [] } },
+    settings: { port: 10000, lang: 'auto', theme: 'dark', accent: '#4f8cff', tile_size: 'm', background: { kind: 'color', value: '', fit: 'cover', dim: 0.4, scale: 100 }, header_color: 'auto', health_interval_s: 5, scan_interval_s: 60, show_offline: true, show_unknown: false, scan: { extra_ports: [], exclude_ports: [] } },
     groups: [], tiles, scan: { available: true, status: 'idle', mode: null, done: 0, total: 0, found: 0, new: 0 }, shortcut: { titleId: 'DASH10000', state: 'installed', present: true, port: 10000, ip: '192.168.1.50', deeplink: 'http://192.168.1.50:10000/', error: null, hung: false, at: 1 },
     pldmgr: scenario === 'pm' || scenario === 'merged' ? { checked: true, available: true, reachable: true, enabled: true, api: 1, version: '0.6.5', error: null, refreshing: false, refreshed_at: 0, tasks: [] }
       : { checked: true, available: false, reachable: scenario === 'pmoff', enabled: false, api: 1, error: scenario === 'pmoff' ? 'pm_api_disabled' : 'pm_unavailable', tasks: [] },
-    media: { photos: [{ name: 'bokeh', url: '/bg/b/bokeh.jpg', title: 'Bokeh effect', author: 'Gabriel Santiago' }],
-      patterns: ['dots', 'grid', 'hex'].map((n) => ({ name: n, url: `/bg/p/${n}.svg` })), backgrounds: [], icons: [],
+    media: { patterns: [['dots', 24], ['grid', 40], ['hex', 56]].map(([n, z]) => ({ name: n, url: `/bg/p/${n}.svg`, w: z, h: z })), backgrounds: [], icons: [],
       limits: { icon_bytes: 262144, background_bytes: 4194304, icons: 64, backgrounds: 12 } },
     notices: [],
   };
@@ -75,10 +74,10 @@ export function startMock({ port = 0, scenario = 'normal', dist = path.join(here
     req.on('data', (c) => { body += c; });
     req.on('end', () => {
       if (p.startsWith('/bg/') || p.startsWith('/icon/')) {   // built-ins from assets/ for the dev server
-        const mm = p.match(/^\/bg\/([bp])\/([a-z0-9-]+)\.(jpg|svg)$/);
-        const f = mm && path.join(here, '..', '..', 'assets', mm[1] === 'b' ? 'bg' : 'patterns', mm[2] + '.' + mm[3]);
+        const mm = p.match(/^\/bg\/p\/([a-z0-9-]+)\.svg$/);
+        const f = mm && path.join(here, '..', '..', 'assets', 'patterns', mm[1] + '.svg');
         if (!f || !fs.existsSync(f)) { res.writeHead(404); res.end(); return; }
-        res.writeHead(200, { 'Content-Type': mm[3] === 'svg' ? 'image/svg+xml' : 'image/jpeg' }); res.end(fs.readFileSync(f)); return;
+        res.writeHead(200, { 'Content-Type': 'image/svg+xml' }); res.end(fs.readFileSync(f)); return;
       }
       if (!p.startsWith('/api/')) {
         const f = path.join(dist, p === '/' ? 'index.html' : p.replace(/\.\./g, ''));
@@ -101,6 +100,26 @@ export function startMock({ port = 0, scenario = 'normal', dist = path.join(here
         streams.add(res); req.on('close', () => streams.delete(res)); return;
       }
       if (p === '/api/v1/info') return json(res, 200, st.server);
+      // server-side picker (ui-fixes-2): a virtual disk
+      if (p === '/api/v1/fs' && req.method === 'GET') {
+        const q = url.searchParams.get('path') || '';
+        st.log.push({ m: 'GET fs', path: q });
+        if (!q) return json(res, 200, { roots: [{ path: '/data' }, { path: '/mnt/usb0' }] });
+        if (q.includes('..')) return err(res, 400, 'bad_path');
+        const tree = { '/data': [], '/mnt/usb0': [{ name: 'Pics', dir: true }],
+          '/mnt/usb0/Pics': [{ name: 'sunset.jpg', size: 120000 }, { name: 'huge.png', size: 9000000 }] };
+        if (!(q in tree)) return err(res, q.startsWith('/mnt/') || q === '/data' ? 404 : 403, q.startsWith('/mnt/') ? 'not_found' : 'outside');
+        const parent = ['/data', '/mnt/usb0'].includes(q) ? '' : q.slice(0, q.lastIndexOf('/'));
+        return json(res, 200, { path: q, parent, entries: tree[q], truncated: false });
+      }
+      if (p === '/api/v1/fs/file') { res.writeHead(200, { 'Content-Type': 'image/png' }); res.end(Buffer.from('89504e470d0a1a0a', 'hex')); return; }
+      if (p === '/api/v1/background/import' && req.method === 'POST') {
+        st.log.push({ m: 'POST import', path: b && b.path });
+        if (!b || !/^\/mnt\/usb0\/Pics\/sunset\.jpg$/.test(b.path || '')) return err(res, 415, 'unsupported_type', 'JPEG or PNG');
+        const name = 'b' + (st.media.backgrounds.length + 1) + '.jpg';
+        st.media.backgrounds.push({ name, url: '/bg/u/' + name }); bump();
+        return json(res, 201, { ok: true, name, url: '/bg/u/' + name, background: { kind: 'upload', value: name } });
+      }
       if (p === '/api/v1/settings' && req.method === 'PUT') {
         const s = b && b.settings ? b.settings : b || {};
         if (s.theme && !['dark', 'light', 'auto'].includes(s.theme)) return err(res, 422, 'invalid', 'theme: dark|light|auto');
@@ -143,7 +162,7 @@ export function startMock({ port = 0, scenario = 'normal', dist = path.join(here
         return json(res, 202, { ok: true, task: id });
       }
       if (p === '/api/v1/pm/refresh' && req.method === 'POST') { st.log.push({ m: 'POST pm/refresh' }); return json(res, 202, { ok: true }); }
-      if (p === '/api/v1/config' && req.method === 'GET') return json(res, 200, { schema_version: 1, rev: st.config_rev, settings: st.settings, groups: st.groups, tiles: st.tiles.map((t) => ({ id: t.id, order: t.order, groupId: t.groupId })) });
+      if (p === '/api/v1/config' && req.method === 'GET') return json(res, 200, { schema_version: 2, rev: st.config_rev, settings: st.settings, groups: st.groups, tiles: st.tiles.map((t) => ({ id: t.id, order: t.order, groupId: t.groupId })) });
       if (p === '/api/v1/config' && req.method === 'PUT') {
         if (b.rev !== st.config_rev) return err(res, 409, 'rev_conflict');
         st.log.push({ m: 'PUT config', b });
