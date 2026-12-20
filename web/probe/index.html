@@ -75,6 +75,7 @@ textarea,input[type=text]{font:inherit;font-size:18px;background:#0c0f15;color:#
 <div class="row small">По ярлыку открылся дашборд? <span data-q="shortcut_opens"></span></div>
 <div class="row small">После «Удалить» ярлык исчез? <span data-q="shortcut_removed"></span></div></div>
 
+<div id="hw"></div>
 <div class="card"><h2>Чек-лист</h2>
 <div class="row small">Прошивка: <input type="text" id="fw" value="12.60" style="width:120px"></div>
 <div class="row small">ELF загрузился через elfldr (:9021)? <span data-q="load_elfldr"></span></div>
@@ -342,4 +343,5 @@ xhr('GET', '/api/v1/info', null, function (st, d) { if (d) $('ver').textContent 
 window.onerror = function (msg, src, line) { (S.js_errors = S.js_errors || []).push(msg + ' @' + line); save(); };
 })();
 </script>
+<script src="/probe/hw.js"></script>
 </body></html>

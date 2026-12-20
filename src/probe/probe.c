@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "probe.h"
+#include "hw.h"
 #include "../core/json.h"
 #include "../core/log.h"
 #include "../core/netclient.h"
@@ -159,6 +160,11 @@ static void build_full(jbuf_t *j) {
     plat_sysinfo(&si);
     report_build(j, g_version, g_port, si.buf, 1);
     jb_free(&si);
+    /* hardware section (hw_core.c): splice ,"hw":{...} before the closing brace */
+    if (!j->oom && j->len && j->buf[j->len - 1] == '}') {
+        j->len--; j->buf[j->len] = 0;
+        jb_puts(j, ",\"hw\":"); hw_report_json(j); jb_puts(j, "}");
+    }
 }
 
 static void h_report(http_conn_t *c, const http_req_t *r) {
@@ -213,9 +219,15 @@ const http_route_t probe_routes[] = {
     { "POST", "/probe/api/reset",  h_reset },
     { "GET",  "/probe/api/events", h_events },
     { "GET",  "/probe/report.json", h_report },
+    { "GET",  "/probe/hw.js",          hw_h_page_js },
+    { "POST", "/probe/hw/api/run",     hw_h_run },
+    { "GET",  "/probe/hw/api/state",   hw_h_state },
+    { "POST", "/probe/hw/api/unskip",  hw_h_unskip },
+    { "GET",  "/probe/hw/sysctl.txt",  hw_h_sysctl_txt },
 };
 const size_t probe_nroutes = sizeof probe_routes / sizeof *probe_routes;
 
 void probe_init(int port, volatile int *quit, const char *version) {
     g_port = port; g_quit = quit; g_version = version; g_start = time(NULL);
+    hw_init(plat_data_dir());
 }
