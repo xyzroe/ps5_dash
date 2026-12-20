@@ -39,7 +39,7 @@ Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009 o
 | `GET config` | — | 200 config.json document (`docs/schemas/config.schema.json`) |
 | `PUT config` | full config with `rev` | 200 `{ok, rev}` · 409 · 422 · 428 |
 | `GET export` | — | config.json as attachment `ps5-dash-config.json` |
-| `POST import` | config document (any schema_version ≤ 1, migrated; `rev` ignored) | 200 `{ok, rev}` · 422 |
+| `POST import` | config document (any schema_version ≤ 2, migrated; `rev` ignored) | 200 `{ok, rev}` · 422 |
 | `POST tiles` | `TileInput` (or `{tile: TileInput, rev?}`); manual: `name` + `url` required | 201 `{rev, tile}`; id `man:u<N>` (or `sig:<signatureId>`) |
 | `PATCH tiles/{id}` | partial `TileInput`; `id` URL-encoded (`man%3Au1` or `man:u1`) | 200 `{rev, tile}` · 404 · 422 |
 | `DELETE tiles/{id}` | — | 200 `{ok, rev}` · 404 |
@@ -48,6 +48,9 @@ Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009 o
 | `POST icons` | raw PNG/SVG body (≤ 256 KB, ≤ 1024×1024; SVG without script/handlers/external refs) | 201 `{ok, name: "u<N>.png", url, icon: "upload:u<N>.png"}` · 413 `body_too_large` · 415 `unsupported_type` · 422 `unsafe_svg`/`too_big_dimensions` · 409 `too_many_icons` (64) |
 | `DELETE icons/{name}` | — | 200 · 400 `bad_name` · 404 |
 | `POST background` | raw JPEG/PNG body (≤ 4 MB, ≤ 8192 px) | 201 `{ok, name: "b<N>.jpg", url, background: {kind: "upload", value}}` · 413 · 415 · 422 · 409 `too_many_backgrounds` (12) |
+| `POST background/import` | `{"path": "/mnt/usb0/x.jpg"}` — picture on the console (see `GET fs`) | 201 like `POST background` · 400 `bad_path` · 403 `outside` · 404 · 413 · 415 · 409 |
+| `GET fs` · `GET fs?path=<abs>` | — | console picture picker: `{roots:[{path}]}` (existing ones of /data, /mnt/usb0–7, /mnt/ext0–7) or `{path, parent, entries:[{name, dir}\|{name, size}], truncated}` (folders + *.jpg/jpeg/png, no hidden names, ≤ 400; symlinks leading out of the root are hidden) · 400 `bad_path` · 403 `outside` · 404 |
+| `GET fs/file?path=<abs>` | — | the picture (JPEG/PNG ≤ 4 MB, `Cache-Control: no-store`) for the preview · 400/403/404/413/415 |
 | `DELETE backgrounds/{name}` | — | 200 (if it was the current background, settings fall back to the default colour) · 400 `bad_name` · 404 |
 | `GET diag` | — | attachment `ps5-dash-diag.json`: server, notices, tile count, SSE clients, log tail |
 | `POST scan` | `{mode: "quick"\|"full"}` (empty body = quick) | 202 `{ok, started, mode, scan: Scan}`; `started: false` = a scan is already running · 422 bad mode. Progress/result in SSE `scan` |
@@ -56,7 +59,7 @@ Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009 o
 | `POST shortcut` | `{action: "reinstall"\|"remove"}` | 202 `Shortcut` (work runs in its own thread; result in the next `GET shortcut`/`state`) · 422 |
 | `POST shutdown` | — | 202; used by a newer copy to take the port over (single instance). A newer copy also finds older ones by process name (`ps5-dash.elf` / `ps5-dash-probe.elf`) and sends SIGTERM (same graceful quit), SIGKILL after 3 s |
 | `GET /`, `/index.html`, `/assets/*` | — | embedded UI: gzip if `Accept-Encoding: gzip`, `ETag` + 304; HTML `no-cache`, `app-<hash>.*` immutable 1 year. Dev: files in `/data/ps5-dash/www/` override (notice `dev_mode`) |
-| `GET /bg/b/<name>.jpg` · `/bg/p/<name>.svg` · `/bg/u/b<N>.jpg\|png` · `/icon/u<N>.png\|svg` | — | built-in photos (from `/data/ps5-dash/bg/` if present, else embedded), patterns (embedded), uploads; `ETag`/304; SVG with `Content-Security-Policy: default-src 'none'; sandbox` and `nosniff`. Names are validated strictly (no paths) |
+| `GET /bg/p/<name>.svg` · `/bg/u/b<N>.jpg\|png` · `/icon/u<N>.png\|svg` | — | built-in patterns, uploaded/imported backgrounds and icons (embedded), patterns (embedded), uploads; `ETag`/304; SVG with `Content-Security-Policy: default-src 'none'; sandbox` and `nosniff`. Names are validated strictly (no paths) |
 
 Body limits: 64 KB by default, `POST icons` 256 KB, `POST background` 4 MB, `POST import`/`PUT config` 1 MB
 (larger `Content-Length` → 413 before the body is read). Uploads are the raw file; the type is taken from the
@@ -98,8 +101,7 @@ Task errors (`code` in SSE `task`) are PM's own codes (`busy`, `ambiguous_slot`,
   "shortcut": { "titleId": "DASH10000", "state": "installed", "present": true, "port": 10000, "ip": "192.168.1.50",
                 "deeplink": "http://192.168.1.50:10000/", "error": null, "hung": false, "at": 1797731457 },
   "pldmgr": {"available": true, "version": "0.6.5", "…": "…"},
-  "media": {"photos": [{"name": "bokeh", "url": "/bg/b/bokeh.jpg", "title": "…", "author": "…"}],
-            "patterns": [{"name": "hex", "url": "/bg/p/hex.svg"}], "backgrounds": [], "icons": [],
+  "media": {"patterns": [{"name": "hex", "url": "/bg/p/hex.svg", "w": 56, "h": 56}], "backgrounds": [], "icons": [],
             "limits": {"icon_bytes": 262144, "background_bytes": 4194304, "icons": 64, "backgrounds": 12}},
   "notices": [ {"code": "fallback_port", "detail": "port 10000 is busy, using 10001"} ] }
 ```
@@ -120,8 +122,10 @@ Task errors (`code` in SSE `task`) are PM's own codes (`busy`, `ambiguous_slot`,
 - Notice codes: `fallback_port`, `config_from_bak`, `config_broken`, `config_newer`, `dev_mode`,
   `signatures_invalid`, `health_failed`, `pldmgr_failed`.
 - Settings added in M4: `background.blur` (0–20 px), `tile_alpha` (40–100 %); `background.value` is validated per kind.
-- Built-in photos: when the ELF embeds them (`BG_EMBED=1`, default) the first start writes them to
-  `/data/ps5-dash/bg/`; an ELF built with `BG_EMBED=0` lists and serves only what is in that directory.
+- Config schema 2 (ui-fixes-2): `background.scale` (patterns, 50–300 %, step 10 in the UI, default 100) and
+  `header_color` (`"auto"` or `#rrggbb`, default `auto`). Built-in photos were removed: background kind `builtin`
+  (schema 1, old UIs, imports) is accepted and turned into the default pattern `dots`; `/bg/b/*` is gone.
+  `/data/ps5-dash/bg/` (photos written by M4 builds) is no longer read and may be deleted.
 
 ## Addresses (owner requirement 2026-12-20)
 Every local connection - health, scan, probe, Payload Manager client - goes to the console **interface address**
