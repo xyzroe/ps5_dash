@@ -60,6 +60,8 @@ void cfg_defaults(cfg_t *c);
 int cfg_migrate(jnode_t *root);
 /* full document -> c (runs cfg_migrate on a copy-free basis: root is modified). 0 ok, else err filled */
 int cfg_from_json(cfg_t *c, jnode_t *root, char *err, size_t cap);
+/* lenient variant (loading from disk): invalid tiles are dropped and listed in `skipped` instead of failing */
+int cfg_from_json_ex(cfg_t *c, jnode_t *root, char *err, size_t cap, char *skipped, size_t scap);
 /* partial=1: only present keys change (PUT settings / PATCH tile) */
 int cfg_settings_from_json(cfg_settings_t *s, const jnode_t *o, int partial, char *err, size_t cap);
 int cfg_tile_from_json(cfg_tile_t *t, const jnode_t *o, int partial, char *err, size_t cap);
@@ -69,7 +71,7 @@ void cfg_settings_json(jbuf_t *j, const cfg_settings_t *s);
 void cfg_tile_json(jbuf_t *j, const cfg_tile_t *t);
 int cfg_tile_find(const cfg_t *c, const char *id);   /* index or -1 */
 
-enum { CFG_LOADED = 0, CFG_DEFAULTS = 1, CFG_FROM_BAK = 2, CFG_BROKEN = 3, CFG_NEWER = 4 };
+enum { CFG_LOADED = 0, CFG_DEFAULTS = 1, CFG_FROM_BAK = 2, CFG_BROKEN = 3, CFG_NEWER = 4, CFG_REPAIRED = 5 };
 /* loads <dir>/config.json (falls back to .bak). notice gets a human-readable reason for non-0 results.
    CFG_BROKEN: the bad file was renamed to config.json.broken. CFG_NEWER: file kept, do not save over it. */
 int cfg_load(const char *dir, cfg_t *c, char *notice, size_t cap);
