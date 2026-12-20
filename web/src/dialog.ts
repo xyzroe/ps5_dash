@@ -3,6 +3,7 @@
 // (data-nav-scope), tile editor, tile menu, confirm. Escape / Circle closes the top dialog.
 import { api } from './api';
 import { app, errText, toast } from './app';
+import { pinTile } from './discovery';
 import { h, icon } from './h';
 import { focusEl, focusFirst } from './nav';
 import { getLang, pickName, t } from './i18n';
@@ -108,7 +109,8 @@ export function deleteTile(tile: Tile, fromEditor: boolean): void {
 export function tileMenu(tile: Tile, open: () => void): void {
   const body = h('div.menu', null,
     tile.actions.open ? btn(t('tile.open'), '.menu-item', function () { closeModal(); open(); }) : null,
-    btn(t('tile.edit'), '.menu-item', function () { closeModal(); tileEditor(tile); }, 'edit'),
-    btn(t('tile.delete'), '.menu-item.danger-text', function () { closeModal(); deleteTile(tile, false); }, 'trash'));
+    tile.actions.pin ? btn(t('disc.pin'), '.menu-item', function () { closeModal(); pinTile(tile); }, 'pin') : null,
+    tile.actions.pin ? null : btn(t('tile.edit'), '.menu-item', function () { closeModal(); tileEditor(tile); }, 'edit'),
+    tile.actions.pin ? null : btn(t('tile.delete'), '.menu-item.danger-text', function () { closeModal(); deleteTile(tile, false); }, 'trash'));
   openModal(pickName(tile.name, tile.id), body, [btn(t('common.close'), '.ghost', function () { closeModal(); })]);
 }

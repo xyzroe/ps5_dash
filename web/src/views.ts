@@ -6,14 +6,15 @@ import { segmented, tileEditor, tileMenu } from './dialog';
 import { clear, h, icon } from './h';
 import { getLang, has, pickName, t } from './i18n';
 import { focusEl } from './nav';
-import { countByState, resolveUrl, visibleTiles } from './store';
+import { countByState, inactiveTiles, resolveUrl, visibleTiles } from './store';
+import { discoverySettings, isFound, newBadge, pageLinkHost, pinTile, scanButton, tileName } from './discovery';
 import { Settings, Tile } from './types';
 
 // i18n-dynamic: state. live. notice.
 
 export function openTile(tile: Tile): void {
   if (!tile.actions.open) return;
-  const url = resolveUrl(tile.url, location.hostname);
+  const url = resolveUrl(tile.url, pageLinkHost());
   if (isConsole) location.href = url;           // the console browser has no tabs worth opening
   else window.open(url, '_blank', 'noopener');
 }
@@ -26,21 +27,22 @@ function stateLabel(tile: Tile): string {
 }
 
 function hostPort(tile: Tile): string {
-  const u = resolveUrl(tile.url, location.hostname).replace(/^https?:\/\//, '');
+  const u = resolveUrl(tile.url, pageLinkHost()).replace(/^https?:\/\//, '');
   const end = u.search(/[/?#]/);
   return end < 0 ? u : u.slice(0, end);
 }
 
 export function tileEl(tile: Tile): HTMLElement {
-  const name = pickName(tile.name, tile.id);
-  const el = h('button.tile', { type: 'button', 'data-nav': '', 'data-tile': tile.id, 'data-state': tile.state, title: name },
+  const name = tileName(tile);
+  const el = h('button.tile', { type: 'button', 'data-nav': '', 'data-tile': tile.id, 'data-state': tile.state, 'data-found': isFound(tile) ? (tile.discovery!.unknown ? 'unknown' : 'sig') : null, title: name },
     h('span.tile-icon', { style: 'background:hsl(' + hue(name) + ',45%,42%)', 'aria-hidden': 'true', text: name.charAt(0).toUpperCase() }),
     h('span.tile-body', null,
       h('span.tile-name', { text: name }),
       h('span.tile-host', { text: hostPort(tile) })),
     h('span.tile-status', null, h('span.dot', { 'aria-hidden': 'true' }), h('span.tile-state', { text: stateLabel(tile) })),
-    app.editMode ? h('span.tile-edit', { 'aria-hidden': 'true' }, icon('edit')) : null);
-  el.addEventListener('click', function () { if (app.editMode) tileEditor(tile); else openTile(tile); });
+    newBadge(tile),
+    app.editMode ? h('span.tile-edit', { 'aria-hidden': 'true' }, icon(isFound(tile) ? 'pin' : 'edit')) : null);
+  el.addEventListener('click', function () { if (app.editMode) { if (isFound(tile)) pinTile(tile); else tileEditor(tile); } else openTile(tile); });
   el.addEventListener('contextmenu', function (e) { e.preventDefault(); tileMenu(tile, function () { openTile(tile); }); });
   return el;
 }
@@ -72,6 +74,7 @@ function header(): HTMLElement {
     h('span#summary.summary'),
     h('nav.actions', null,
       app.route === 'home' ? [
+        scanButton(),
         h('button.btn.icon-btn', { type: 'button', 'data-nav': '', id: 'btn-add', 'aria-label': t('tile.add_title'), title: t('tile.add_title'), onClick: function () { tileEditor(null); } }, icon('plus'), h('span.lbl', { text: t('tile.add') })),
         h('button.btn.icon-btn', { type: 'button', 'data-nav': '', id: 'btn-edit', 'aria-pressed': String(app.editMode), title: t('edit.toggle'), onClick: function () { app.editMode = !app.editMode; app.render(); focusEl(document.getElementById('btn-edit')); } }, icon('edit'), h('span.lbl', { text: app.editMode ? t('edit.done') : t('edit.toggle') })),
         h('a.btn.icon-btn', { href: '#/settings', 'data-nav': '', id: 'btn-settings', title: t('settings.title') }, icon('gear'), h('span.lbl', { text: t('settings.title') })),
@@ -94,7 +97,11 @@ function home(): HTMLElement {
     return h('section.empty', null, h('p', { text: s.tiles.length ? t('home.all_hidden') : t('home.empty') }),
       h('button.btn.primary', { type: 'button', 'data-nav': '', onClick: function () { tileEditor(null); } }, icon('plus'), h('span', { text: t('tile.add_title') })));
   }
-  return h('section.grid', { 'data-size': s.settings.tile_size, 'aria-label': t('home.tiles') }, tiles.map(tileEl));
+  const grid = h('section.grid', { 'data-size': s.settings.tile_size, 'aria-label': t('home.tiles') }, tiles.map(tileEl));
+  const inact = inactiveTiles(s);
+  if (!inact.length) return grid;
+  return h('div', null, grid, h('details.inactive', null, h('summary', { 'data-nav': '', text: t('disc.inactive', { n: inact.length }) }),
+    h('section.grid', { 'data-size': s.settings.tile_size }, inact.map(tileEl))));
 }
 
 function save(part: Partial<Settings>): void {
@@ -127,6 +134,7 @@ function settingsPage(): HTMLElement {
     card(t('settings.tiles'),
       row(t('settings.show_offline'), segmented('offline', [{ value: '1', label: t('common.yes') }, { value: '0', label: t('common.no') }], st.show_offline ? '1' : '0', function (v) { save({ show_offline: v === '1' }); })),
       row(t('settings.interval'), iv)),
+    discoverySettings(row, function (name, on, cb) { return segmented(name, [{ value: '1', label: t('common.yes') }, { value: '0', label: t('common.no') }], on ? '1' : '0', function (v) { cb(v === '1'); }); }, save),
     card(t('settings.system'),
       row(t('settings.export'), h('a.btn', { href: '/api/v1/export', download: 'ps5-dash-config.json', 'data-nav': '' }, h('span', { text: t('settings.download') }))),
       row(t('settings.import'), fileIn),

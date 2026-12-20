@@ -25,4 +25,6 @@ void api_notice(const char *code, const char *detail);
 
 extern const http_route_t api_routes[];
 extern const size_t api_nroutes;
+/* M2: starts discovery (scanner thread) and the home-screen shortcut; call after api_set_server */
+void api_m2_start(void);
 #endif

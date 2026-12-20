@@ -289,7 +289,7 @@ static void t_parallel(void) {
     CHECK(raw_req("PUT", "/api/v1/settings", "{\"theme\":\"light\"}", out, sizeof out) == 200 && strstr(out, "\"light\""));
     CHECK(raw_req("PUT", "/api/v1/config", "{\"schema_version\":1}", out, sizeof out) == 428);
     CHECK(raw_req("PATCH", "/api/v1/tiles/nope", "{}", out, sizeof out) == 404);
-    CHECK(raw_req("POST", "/api/v1/scan", "{}", out, sizeof out) == 501 && strstr(out, "M2"));
+    CHECK(raw_req("POST", "/api/v1/scan", "{\"mode\":\"bogus\"}", out, sizeof out) == 422);
     CHECK(raw_req("POST", "/api/v1/tiles", "{bad", out, sizeof out) == 400 && strstr(out, "invalid_json"));
     g_quit = 1;
     pthread_join(st, NULL);

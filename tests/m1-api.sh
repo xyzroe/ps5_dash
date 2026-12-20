@@ -33,7 +33,9 @@ curl -fsI "$U/" | grep -qi 'no-cache' || fail html-no-cache
 [ "$(code -X POST -H 'Origin: http://evil.example' -H "$H" --data '{}' "$U/api/v1/tiles")" = 403 ] || fail csrf-origin
 [ "$(code -X POST -H "Origin: http://127.0.0.1:$PORT" --data '{"name":"o","url":"http://{host}:1/","check":{"type":"none"}}' "$U/api/v1/tiles")" = 201 ] || fail same-origin
 # tiles CRUD + health
-python3 -m http.server --bind 127.0.0.1 $((PORT+100)) >/dev/null 2>&1 & HS=$!; PIDS="$PIDS $HS"; sleep 0.5
+IP=$(curl -fs "$U/api/v1/info" | python3 -c "import sys,json;print(json.load(sys.stdin)['host_ip'])")
+# services are reached on the interface address (netif.h), never on loopback
+python3 -m http.server --bind "$IP" $((PORT+100)) >/dev/null 2>&1 & HS=$!; PIDS="$PIDS $HS"; sleep 0.5
 curl -fs -X POST -H "$H" -H "$J" --data "{\"name\":{\"en\":\"Web\",\"ru\":\"Веб\"},\"url\":\"http://{host}:$((PORT+100))/\"}" "$U/api/v1/tiles" | grep -q '"id":"man:u2"' || fail add
 [ "$(code -X POST -H "$H" --data '{"name":"","url":"http://x/"}' "$U/api/v1/tiles")" = 422 ] || fail add-invalid
 curl -fs -X PATCH -H "$H" --data '{"name":{"en":"Web2"}}' "$U/api/v1/tiles/man%3Au2" | grep -q '"Web2"' || fail patch
@@ -57,7 +59,7 @@ curl -fs "$U/api/v1/state" | grep -q 'man:u2' && fail deleted-still-there
 curl -fs -X POST -H "$H" -H "$J" --data @export.json "$U/api/v1/import" | grep -q '"ok":true' || fail import
 curl -fs "$U/api/v1/state" | grep -q '"Web2"' || fail import-content
 [ "$(code -X POST -H "$H" "$U/api/v1/tiles/man:u2/launch")" = 501 ] || fail launch-501
-[ "$(code "$U/api/v1/shortcut")" = 501 ] || fail shortcut-501
+[ "$(code "$U/api/v1/shortcut")" = 200 ] || fail shortcut-get
 curl -fs "$U/api/v1/diag" | grep -q '"log"' || fail diag
 # persistence: restart (takeover by a new copy) keeps tiles and settings
 start $PORT; P2=$LAST

@@ -20,12 +20,20 @@ export function makeState(scenario = 'normal') {
     tile('man:u2', { en: 'Transmission' }, 9091, 'online'),
     tile('man:u3', { en: 'FTP server', ru: 'FTP-сервер' }, 2121, 'offline'),
   ];
-  tiles.forEach((t, i) => { t.order = i; });
+  if (scenario === 'discovery') {
+    const d = (id, name, port, extra) => ({ ...tile(id, name, port, 'online'), source: 'discovered', pinned: false, order: 1000 + port,
+      actions: { open: true, launch: false, update: false, edit: false, pin: true },
+      discovery: { port, kind: 'http', unknown: !name, new: true, inactive: false, present: true, title: null, firstSeen: 1, lastSeen: 1, ...extra } });
+    tiles.push(d('unk:8123', null, 8123, {}));
+    tiles.push(d('sig:ftpsrv', { en: 'ftpsrv' }, 2122, { new: false }));
+    tiles.push(d('sig:old', { en: 'Old one' }, 7000, { new: false, inactive: true, present: false }));
+  }
+  tiles.forEach((t, i) => { if (!t.discovery) t.order = i; });
   return {
     etag: 'W/"s1-c1"', config_rev: 1,
-    server: { app: 'ps5-dash', version: 'mock', platform: 'host', port: 10000, base_port: 10000, fallback_port: false, took_over: false, uptime: 1, dev_mode: false, config_readonly: false, signatures: 73 },
+    server: { app: 'ps5-dash', version: 'mock', platform: 'host', port: 10000, base_port: 10000, fallback_port: false, took_over: false, uptime: 1, dev_mode: false, config_readonly: false, signatures: 73, host_ip: '192.168.1.50', network: true },
     settings: { port: 10000, lang: 'auto', theme: 'dark', accent: '#4f8cff', tile_size: 'm', background: { kind: 'color', value: '', fit: 'cover', dim: 0.4 }, health_interval_s: 5, scan_interval_s: 60, show_offline: true, show_unknown: false, scan: { extra_ports: [], exclude_ports: [] } },
-    groups: [], tiles, scan: { available: false, status: 'idle' }, pldmgr: { available: false }, notices: [],
+    groups: [], tiles, scan: { available: true, status: 'idle', mode: null, done: 0, total: 0, found: 0, new: 0 }, shortcut: { titleId: 'DASH10000', state: 'installed', present: true, port: 10000, ip: '192.168.1.50', deeplink: 'http://192.168.1.50:10000/', error: null, hung: false, at: 1 }, pldmgr: { available: false }, notices: [],
   };
 }
 
@@ -94,6 +102,19 @@ export function startMock({ port = 0, scenario = 'normal', dist = path.join(here
         st.tiles.splice(i, 1); commit(); return json(res, 200, { ok: true, rev: st.config_rev });
       }
       if (m && req.method === 'POST') return err(res, 501, 'not_implemented', 'M4');
+      if (p === '/api/v1/scan' && req.method === 'POST') {
+        st.scans = (st.scans || 0) + 1; st.lastScanMode = b && b.mode;
+        return json(res, 202, { ok: true, started: true, mode: b && b.mode, scan: { ...st.scan, status: 'running', mode: b && b.mode, done: 10, total: 100 } });
+      }
+      const dm = p.match(/^\/api\/v1\/discovered\/([^/]+)\/pin$/);
+      if (dm && req.method === 'POST') {
+        const t = st.tiles.find((x) => x.id === decodeURIComponent(dm[1]) && x.discovery);
+        if (!t) return err(res, 404, 'no_such_tile', dm[1]);
+        delete t.discovery; t.source = 'manual'; t.pinned = true; t.actions = { open: true, launch: false, update: false, edit: true };
+        st.pinned = (st.pinned || []).concat([t.id]);
+        commit(); return json(res, 201, { rev: st.config_rev, tile: t });
+      }
+      if (p === '/api/v1/shortcut' && req.method === 'POST') { st.shortcutAction = b && b.action; return json(res, 202, st.shortcut); }
       err(res, 404, 'not_found');
     });
   });

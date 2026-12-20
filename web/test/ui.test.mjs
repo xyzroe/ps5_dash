@@ -46,7 +46,7 @@ test('renders tiles with status, summary and console class', async () => {
   const d = w.document;
   assert.equal(d.querySelectorAll('[data-tile]').length, 3);
   assert.equal(d.querySelector('[data-tile="man:u3"]').getAttribute('data-state'), 'offline');
-  assert.match(d.querySelector('[data-tile="man:u1"] .tile-host').textContent, /127\.0\.0\.1:8084/);
+  assert.match(d.querySelector('[data-tile="man:u1"] .tile-host').textContent, /192\.168\.1\.50:8084/);   // opened via loopback: links use host_ip
   assert.match(d.getElementById('summary').textContent, /2 online · 1 offline/);
   assert.ok(d.documentElement.className.includes('ps5-console'));
   assert.ok(d.activeElement && d.activeElement.hasAttribute('data-nav'), 'something is focused after load');
@@ -136,4 +136,37 @@ test('SSE unavailable (flaky): polling mode is shown and state still updates', a
   mock.state.etag = 'W/"s99-c1"';
   await until(() => w.document.querySelector('[data-tile="man:u1"]').getAttribute('data-state') === 'offline', 7000);
   w.close(); mock.close();
+});
+
+test('M2: unknown/new found tiles, inactive group, scan button, pin in edit mode, settings card', async () => {
+  const mock = await startMock({ scenario: 'discovery' });
+  try {
+    const w = await open(mock);
+    const d = w.document;
+    const unk = d.querySelector('[data-tile="unk:8123"]');
+    assert.ok(unk && /Unknown service :8123/.test(unk.textContent), 'unknown label');
+    assert.ok(unk.querySelector('.badge-new'), 'new badge');
+    assert.ok(!d.querySelector('[data-tile="sig:ftpsrv"] .badge-new'));
+    assert.ok(/192\.168\.1\.50:8123/.test(unk.textContent), 'link host from host_ip when opened via loopback');
+    assert.ok(d.querySelector('details.inactive [data-tile="sig:old"]'), 'inactive group');
+    d.getElementById('btn-scan').click();
+    await until(() => mock.state.scans === 1);
+    assert.equal(mock.state.lastScanMode, 'quick');
+    await until(() => /Scanning/.test(d.getElementById('btn-scan').textContent));
+    d.getElementById('btn-edit').click();
+    await until(() => d.querySelector('[data-tile="unk:8123"] .tile-edit'));
+    d.querySelector('[data-tile="unk:8123"]').click();
+    await until(() => mock.state.pinned && mock.state.pinned[0] === 'unk:8123');
+    w.location.hash = '#/settings';
+    await until(() => d.getElementById('card-discovery'));
+    assert.ok(/installed/.test(d.getElementById('shortcut-state').textContent) && /192\.168\.1\.50:10000/.test(d.getElementById('shortcut-state').textContent));
+    d.getElementById('btn-shortcut').click();
+    await until(() => mock.state.shortcutAction === 'reinstall');
+    d.getElementById('btn-scan-full').click();
+    await until(() => d.querySelector('.modal'));
+    const ok = Array.from(d.querySelectorAll('.modal button')).find((b) => /Full scan/.test(b.textContent));
+    ok.click();
+    await until(() => mock.state.scans === 2 && mock.state.lastScanMode === 'full');
+    w.close();
+  } finally { mock.close(); }
 });

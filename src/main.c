@@ -8,6 +8,7 @@
 #include "core/instance.h"
 #include "core/json.h"
 #include "core/log.h"
+#include "core/netif.h"
 #include "core/platform.h"
 #ifdef PS5DASH_PROBE
 #include "probe/probe.h"
@@ -22,7 +23,6 @@
 #endif
 #include <arpa/inet.h>
 #include <errno.h>
-#include <ifaddrs.h>
 #include <netinet/in.h>
 #include <signal.h>
 #include <stdio.h>
@@ -41,21 +41,6 @@
 static volatile int g_quit;
 static int g_port, g_took_over, g_base = BASE_PORT;
 static time_t g_start;
-
-/* first non-loopback IPv4 address, "" if none yet */
-static void local_ip(char *out, size_t cap) {
-    struct ifaddrs *ifs = NULL;
-    out[0] = 0;
-    if (getifaddrs(&ifs)) return;
-    for (struct ifaddrs *i = ifs; i; i = i->ifa_next) {
-        if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET) continue;
-        struct in_addr a = ((struct sockaddr_in *)i->ifa_addr)->sin_addr;
-        if ((ntohl(a.s_addr) >> 24) == 127) continue;
-        inet_ntop(AF_INET, &a, out, (socklen_t)cap);
-        break;
-    }
-    freeifaddrs(ifs);
-}
 
 #ifdef PS5DASH_PROBE
 extern const unsigned char g_hello_html[];
@@ -139,8 +124,8 @@ int main(void) {
         return 1;
     }
     char ip[64], msg[192];
-    local_ip(ip, sizeof ip);
-    snprintf(msg, sizeof msg, "%s %s: http://%s:%d/%s%s", APP_NAME, PS5DASH_VERSION, ip[0] ? ip : "<console-ip>", g_port,
+    int have_net = netif_ip(ip, sizeof ip);
+    snprintf(msg, sizeof msg, "%s %s: http://%s:%d/%s%s", APP_NAME, PS5DASH_VERSION, have_net ? ip : "<no network>", g_port,
 #ifdef PS5DASH_PROBE
              "probe",
 #else
@@ -161,6 +146,7 @@ int main(void) {
 #else
     api_set_server(g_port, g_base, g_took_over);
     if (health_start(&g_quit)) api_notice("health_failed", "health thread could not start");
+    api_m2_start();   /* discovery thread + home-screen shortcut (own thread with a timeout) */
     http_server_t s = { fd, g_port, api_routes, api_nroutes, &g_quit, NULL };
 #endif
     http_serve(&s);

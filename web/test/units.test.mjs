@@ -67,3 +67,18 @@ test('i18n: plural rules and fallbacks', () => {
   assert.equal(U.resolveLang('auto', 'de-DE'), 'en');
   assert.equal(U.resolveLang('ru', 'en-US'), 'ru');
 });
+
+test('linkHost: loopback page uses the console interface address, LAN page keeps its host', () => {
+  assert.equal(U.linkHost('127.0.0.1', '192.168.1.50'), '192.168.1.50');
+  assert.equal(U.linkHost('localhost', '192.168.1.50'), '192.168.1.50');
+  assert.equal(U.linkHost('192.168.1.50', '10.0.0.1'), '192.168.1.50');
+  assert.equal(U.linkHost('127.0.0.1', undefined), '127.0.0.1');
+});
+
+test('discovered tiles: inactive ones only in the inactive group', () => {
+  const s = makeState('discovery');
+  const vis = U.visibleTiles(s).map((t) => t.id);
+  assert.ok(vis.includes('unk:8123') && vis.includes('sig:ftpsrv') && !vis.includes('sig:old'));
+  assert.deepEqual(U.inactiveTiles(s).map((t) => t.id), ['sig:old']);
+  assert.ok(vis.indexOf('unk:8123') > vis.indexOf('man:u3'));   // found tiles after the config ones
+});

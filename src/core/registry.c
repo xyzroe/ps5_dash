@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define REG_MAX (CFG_MAX_TILES + 128)
 typedef struct {
     char id[40];
     reg_job_t job;
@@ -15,7 +16,7 @@ typedef struct {
 } entry_t;
 
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
-static entry_t g_e[CFG_MAX_TILES];
+static entry_t g_e[REG_MAX];
 static int g_n;
 static unsigned g_gen;
 static long g_rev = 1;
@@ -23,6 +24,10 @@ static int g_iv = 5;
 static jnode_t *g_sigs;          /* signatures array */
 static int g_nsigs;
 static void (*g_cb)(const char *id);
+static int (*g_extra)(const cfg_t *c, cfg_tile_t *out, int max);
+
+const jnode_t *registry_signatures(void) { return jp_get(g_sigs, "signatures"); }
+void registry_set_extra(int (*fn)(const cfg_t *c, cfg_tile_t *out, int max)) { g_extra = fn; }
 
 void registry_init(void) { pthread_mutex_lock(&mu); g_n = 0; g_rev++; pthread_mutex_unlock(&mu); }
 void registry_on_change(void (*cb)(const char *id)) { g_cb = cb; }
@@ -88,11 +93,12 @@ static int same_job(const reg_job_t *a, const reg_job_t *b) {
 }
 
 void registry_sync(const cfg_t *c) {
-    static entry_t next[CFG_MAX_TILES];   /* only called under the config lock: one caller at a time */
-    int nn = 0;
-    for (int i = 0; i < c->ntiles; i++) {
+    static entry_t next[REG_MAX];   /* only called under the config lock: one caller at a time */
+    static cfg_tile_t extra[REG_MAX - CFG_MAX_TILES];
+    int nn = 0, nx = g_extra ? g_extra(c, extra, REG_MAX - CFG_MAX_TILES) : 0;
+    for (int i = 0; i < c->ntiles + nx; i++) {
         cfg_tile_t t;
-        registry_resolve(&c->tiles[i], &t);
+        registry_resolve(i < c->ntiles ? &c->tiles[i] : &extra[i - c->ntiles], &t);
         if (t.check_type == CHECK_NONE || t.check_port <= 0) continue;
         entry_t *e = &next[nn++];
         memset(e, 0, sizeof *e);
