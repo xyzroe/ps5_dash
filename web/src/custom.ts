@@ -4,7 +4,7 @@
 // picker with uploads. D-pad friendly: steppers and own sliders (Left/Right change the value) instead of range
 // inputs, own file buttons, every control is a real button with data-nav (Cross only clicks).
 import { api } from './api';
-import { app, errText, toast } from './app';
+import { app, errText, isConsole, toast } from './app';
 import { closeModal, confirmDialog, openModal, segmented } from './dialog';
 import { h, icon } from './h';
 import { GLYPH_NAMES, glyphSvg } from './icons';
@@ -135,7 +135,8 @@ export function backgroundCard(): HTMLElement {
     grid = h('div', null, grid, h('div.row-btns.bg-src', null,
       h('button.btn.primary', { type: 'button', 'data-nav': '', id: 'bg-pick-console', onClick: function () { pickConsoleFile(lim, picked); } },
         icon('folder'), h('span', { text: t('bg.pick_console') })),
-      fileButton(t('bg.upload'), 'image/jpeg,image/png', lim, function (f) {
+      // the console's native file input does not work (probe: file_dialog=false): server picker only there
+      isConsole ? null : fileButton(t('bg.upload'), 'image/jpeg,image/png', lim, function (f) {
         toast(t('upload.uploading'));
         api.uploadBackground(f).then(function (r) { save({ background: { kind: 'upload', value: r.data.name } as Bg }); },
           function (e) { toast(errText(e), 'error'); });
@@ -252,9 +253,13 @@ export function iconPicker(current: string | null, onPick: (v: string | null) =>
       cell(null, h('span.icon-auto', { text: 'A' }), t('icon.auto')),
       GLYPH_NAMES.map(function (g) { return cell('glyph:' + g, glyphSvg(g), g); }),
       (m ? m.icons : []).map(function (ic) { return cell('upload:' + ic.name, h('img', { src: ic.url, alt: '' }), ic.name); })),
-    fileButton(t('icon.upload'), 'image/png,image/svg+xml', m ? m.limits.icon_bytes : 262144, function (f) {
-      api.uploadIcon(f).then(function (r) { closeModal(); onPick(r.data.icon); toast(t('icon.uploaded')); app.refresh(); }, function (e) { toast(errText(e), 'error'); });
-    }),
+    h('div.row-btns.icon-src', null,
+      h('button.btn', { type: 'button', 'data-nav': '', id: 'icon-pick-console', onClick: function () {
+        pickConsoleFile(m ? m.limits.icon_bytes : 262144, function (_n, res) { closeModal(); onPick(res.icon); toast(t('icon.uploaded')); app.refresh(); }, api.importIcon);
+      } }, icon('folder'), h('span', { text: t('bg.pick_console') })),
+      isConsole ? null : fileButton(t('icon.upload'), 'image/png,image/svg+xml', m ? m.limits.icon_bytes : 262144, function (f) {
+        api.uploadIcon(f).then(function (r) { closeModal(); onPick(r.data.icon); toast(t('icon.uploaded')); app.refresh(); }, function (e) { toast(errText(e), 'error'); });
+      })),
     h('p.hint', { text: t('icon.upload_hint') }));
   openModal(t('icon.title'), body, [h('button.btn.ghost', { type: 'button', 'data-nav': '', text: t('common.close'), onClick: function () { closeModal(); } })]);
 }
