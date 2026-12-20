@@ -28,11 +28,11 @@ export function inactiveTiles(s: State): Tile[] {
   return s.tiles.filter(function (t) { return !t.hidden && !!t.discovery && t.discovery.inactive; });
 }
 
-/** host for tile links: the page's host, unless the page was opened via loopback (the console's own browser on
- *  127.0.0.1) - then the console interface address from the server (services may listen on it only) */
+/** host for tile links and host:port: always the console interface address from the server (owner rule:
+ *  services may listen on the interface only, loopback is not used); the page host only when the server reports
+ *  no network (hostIp undefined) */
 export function linkHost(pageHost: string, hostIp: string | undefined): string {
-  const loop = pageHost === 'localhost' || /^127\./.test(pageHost) || pageHost === '::1' || pageHost === '[::1]' || pageHost === '';
-  return loop && hostIp ? hostIp : pageHost;
+  return hostIp ? hostIp : pageHost;
 }
 
 export function countByState(tiles: Tile[]): { online: number; offline: number } {

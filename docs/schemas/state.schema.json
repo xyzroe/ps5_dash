@@ -59,7 +59,8 @@
      "type": "integer"
     },
     "host_ip": {
-     "type": "string"
+     "type": "string",
+     "description": "console LAN IPv4 (first non-loopback interface); the UI builds links from it"
     },
     "network": {
      "type": "boolean"
@@ -113,7 +114,8 @@
       },
       "value": {
        "type": "string",
-       "maxLength": 127
+       "maxLength": 127,
+       "description": "color: \"\" or #rrggbb; builtin/pattern: [a-z0-9-]{1,40}; upload: b<N>.jpg|png"
       },
       "fit": {
        "enum": [
@@ -126,6 +128,12 @@
        "type": "number",
        "minimum": 0,
        "maximum": 0.9
+      },
+      "blur": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 20,
+       "description": "px, CSS filter on the background layer (M4)"
       }
      }
     },
@@ -167,6 +175,12 @@
        }
       }
      }
+    },
+    "tile_alpha": {
+     "type": "integer",
+     "minimum": 40,
+     "maximum": 100,
+     "description": "tile/card background opacity in % (M4)"
     }
    }
   },
@@ -199,7 +213,8 @@
       "type": [
        "string",
        "null"
-      ]
+      ],
+      "description": "glyph:<name> (built-in), upload:u<N>.png|svg (POST icons), or a signature icon id; null = automatic"
      },
      "url": {
       "type": "string"
@@ -304,6 +319,67 @@
         "type": "boolean"
        }
       }
+     },
+     "pm_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "pm": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "description": "cached Payload Manager status of pm_id (see docs/API.md, Payload Manager)",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "known": {
+        "type": "boolean"
+       },
+       "installed": {
+        "type": "boolean"
+       },
+       "error": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "task": {
+        "enum": [
+         "launch",
+         "update",
+         null
+        ]
+       },
+       "installed_version": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "latest_version": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "update_available": {
+        "type": "boolean"
+       },
+       "stale": {
+        "type": "boolean"
+       },
+       "slots": {
+        "type": "array",
+        "items": {
+         "type": "object"
+        }
+       }
+      }
      }
     }
    }
@@ -377,7 +453,74 @@
    }
   },
   "pldmgr": {
-   "type": "object"
+   "type": "object",
+   "required": [
+    "available"
+   ],
+   "properties": {
+    "checked": {
+     "type": "boolean"
+    },
+    "available": {
+     "type": "boolean"
+    },
+    "reachable": {
+     "type": "boolean"
+    },
+    "enabled": {
+     "type": "boolean"
+    },
+    "api": {
+     "type": "integer"
+    },
+    "version": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "error": {
+     "enum": [
+      "pm_unavailable",
+      "pm_api_disabled",
+      "pm_too_old",
+      null
+     ]
+    },
+    "detail": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "host": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "port": {
+     "type": "integer"
+    },
+    "checked_at": {
+     "type": "integer"
+    },
+    "refreshed_at": {
+     "type": "integer"
+    },
+    "refreshing": {
+     "type": "boolean"
+    },
+    "watched": {
+     "type": "integer"
+    },
+    "tasks": {
+     "type": "array",
+     "items": {
+      "type": "object"
+     }
+    }
+   }
   },
   "notices": {
    "type": "array",
@@ -455,6 +598,54 @@
      ]
     }
    }
+  },
+  "media": {
+   "type": "object",
+   "properties": {
+    "photos": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "name",
+       "url"
+      ]
+     }
+    },
+    "patterns": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "name",
+       "url"
+      ]
+     }
+    },
+    "backgrounds": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "name",
+       "url"
+      ]
+     }
+    },
+    "icons": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "name",
+       "url"
+      ]
+     }
+    },
+    "limits": {
+     "type": "object"
+    }
+   }
   }
  },
  "$defs": {
@@ -482,7 +673,8 @@
      "type": [
       "string",
       "null"
-     ]
+     ],
+     "description": "glyph:<name> (built-in), upload:u<N>.png|svg (POST icons), or a signature icon id; null = automatic"
     },
     "url": {
      "type": "string"
@@ -636,6 +828,67 @@
       },
       "lastSeen": {
        "type": "integer"
+      }
+     }
+    },
+    "pm_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "pm": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "description": "cached Payload Manager status of pm_id (see docs/API.md, Payload Manager)",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "known": {
+       "type": "boolean"
+      },
+      "installed": {
+       "type": "boolean"
+      },
+      "error": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "task": {
+       "enum": [
+        "launch",
+        "update",
+        null
+       ]
+      },
+      "installed_version": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "latest_version": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "update_available": {
+       "type": "boolean"
+      },
+      "stale": {
+       "type": "boolean"
+      },
+      "slots": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
       }
      }
     }

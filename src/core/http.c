@@ -34,6 +34,13 @@ static void copy_trim(char *dst, size_t cap, const char *s, size_t n) {
     memcpy(dst, s, n); dst[n] = 0;
 }
 
+size_t http_body_limit(const char *path) {
+    if (!strcmp(path, "/api/v1/background")) return 4 * 1024 * 1024;
+    if (!strcmp(path, "/api/v1/icons")) return 256 * 1024;
+    if (!strcmp(path, "/api/v1/import") || !strcmp(path, "/api/v1/config")) return 1024 * 1024;
+    return HTTP_MAX_BODY;
+}
+
 int http_parse_request(const char *buf, size_t len, http_req_t *r) {
     memset(r, 0, sizeof *r);
     r->content_length = -1;
@@ -95,7 +102,7 @@ int http_parse_request(const char *buf, size_t len, http_req_t *r) {
 #undef HDR
         p = e + 2;
     }
-    if (r->content_length > HTTP_MAX_BODY) return -3;
+    if (r->content_length > (long)http_body_limit(r->path)) return -3;
     return (int)hlen;
 }
 
@@ -265,9 +272,23 @@ static void handle_conn(http_server_t *s, int fd) {
     if (hl < 0) {
         http_send_error(fd, hl == -2 ? 431 : hl == -3 ? 413 : 400,
                         hl == -2 ? "header_too_large" : hl == -3 ? "body_too_large" : "bad_request");
+        if (hl == -3) {   /* drain (bounded) so the client reads the 413 instead of a connection reset */
+            long left = r.content_length > 16L * 1024 * 1024 ? 16L * 1024 * 1024 : r.content_length;
+            left -= (long)got;
+            while (left > 0) {
+                ssize_t n = recv(fd, buf, HTTP_MAX_HEADER, 0);
+                if (n <= 0) break;
+                left -= n;
+            }
+        }
         free(buf); return;
     }
     size_t want = r.content_length > 0 ? (size_t)r.content_length : 0;
+    if ((size_t)hl + want > HTTP_MAX_HEADER + HTTP_MAX_BODY) {      /* upload: grow the buffer */
+        char *nb = realloc(buf, (size_t)hl + want + 1);
+        if (!nb) { http_send_error(fd, 503, "oom"); free(buf); return; }
+        buf = nb;
+    }
     while (got < (size_t)hl + want) {
         ssize_t n = recv(fd, buf + got, (size_t)hl + want - got, 0);
         if (n <= 0) { if (n < 0 && errno == EINTR) continue; http_send_error(fd, 408, "timeout"); free(buf); return; }

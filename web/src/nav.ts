@@ -72,7 +72,11 @@ export function focusEl(el: HTMLElement | null): void {
 
 export function focusFirst(): void { const f = focusables(); if (f.length) focusEl(f[0]); }
 
-export interface NavHandlers { back(): void; menu(el: HTMLElement): void }
+export interface NavHandlers {
+  back(): void; menu(el: HTMLElement): void;
+  /** modes that take the D-pad over (tile move mode): return true if consumed */
+  intercept?(k: Dir | 'ok' | 'back'): boolean;
+}
 
 function isTextInput(el: Element | null): boolean {
   if (!el) return false;
@@ -87,6 +91,8 @@ export function installNav(handlers: NavHandlers): void {
   document.addEventListener('keydown', function (e: KeyboardEvent) {
     const dir = KEYS[e.key] || CODES[e.keyCode];
     const active = document.activeElement;
+    const ik: Dir | 'ok' | 'back' | null = dir || (e.key === 'Enter' || e.keyCode === 13 ? 'ok' : e.key === 'Escape' || e.key === 'Esc' || e.keyCode === 27 ? 'back' : null);
+    if (ik && handlers.intercept && !isTextInput(active) && handlers.intercept(ik)) { e.preventDefault(); return; }
     if (dir) {
       sawKeys = true;
       // inside a text field left/right edit the text; up/down still navigate
@@ -118,7 +124,8 @@ function pollGamepad(handlers: NavHandlers): void {
         const bi = +b, down = !!(g.buttons[bi] && g.buttons[bi].pressed);
         if (down && !prev[bi]) {
           const a = map[bi], act = document.activeElement as HTMLElement | null;
-          if (a === 'ok') { if (act) act.click(); }
+          if ((a === 'ok' || a === 'back' || a === 'up' || a === 'down' || a === 'left' || a === 'right') && handlers.intercept && handlers.intercept(a as Dir | 'ok' | 'back')) { /* consumed */ }
+          else if (a === 'ok') { if (act) act.click(); }
           else if (a === 'back') handlers.back();
           else if (a === 'menu') { if (act && act.hasAttribute('data-tile')) handlers.menu(act); }
           else move(a as Dir);

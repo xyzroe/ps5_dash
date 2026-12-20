@@ -68,10 +68,10 @@ test('i18n: plural rules and fallbacks', () => {
   assert.equal(U.resolveLang('ru', 'en-US'), 'ru');
 });
 
-test('linkHost: loopback page uses the console interface address, LAN page keeps its host', () => {
+test('linkHost: always the console interface address; page host only without network', () => {
   assert.equal(U.linkHost('127.0.0.1', '192.168.1.50'), '192.168.1.50');
   assert.equal(U.linkHost('localhost', '192.168.1.50'), '192.168.1.50');
-  assert.equal(U.linkHost('192.168.1.50', '10.0.0.1'), '192.168.1.50');
+  assert.equal(U.linkHost('192.168.1.50', '10.0.0.1'), '10.0.0.1');
   assert.equal(U.linkHost('127.0.0.1', undefined), '127.0.0.1');
 });
 
@@ -81,4 +81,28 @@ test('discovered tiles: inactive ones only in the inactive group', () => {
   assert.ok(vis.includes('unk:8123') && vis.includes('sig:ftpsrv') && !vis.includes('sig:old'));
   assert.deepEqual(U.inactiveTiles(s).map((t) => t.id), ['sig:old']);
   assert.ok(vis.indexOf('unk:8123') > vis.indexOf('man:u3'));   // found tiles after the config ones
+});
+
+test('order: stepMove swaps inside a group and joins the neighbour group at an edge', () => {
+  const seq = [{ id: 'a', order: 0, groupId: null }, { id: 'b', order: 1, groupId: null }, { id: 'c', order: 0, groupId: 'g1' }];
+  assert.deepEqual(U.stepMove(seq, 'a', 1).map((p) => p.id), ['b', 'a', 'c']);
+  const x = U.stepMove(seq, 'b', 1);
+  assert.deepEqual(x.map((p) => [p.id, p.groupId]), [['a', null], ['b', 'g1'], ['c', 'g1']]);
+  assert.equal(U.stepMove(seq, 'a', -1), seq, 'no move past the start');
+  const tiles = [{ id: 't1', order: 5, groupId: 'g2' }, { id: 't2', order: 1, groupId: null }, { id: 't3', order: 0, groupId: 'g1' }, { id: 't4', order: 0, groupId: 'gone' }];
+  const groups = [{ id: 'g2', order: 1 }, { id: 'g1', order: 0 }];
+  assert.deepEqual(U.sequence(tiles, groups).map((p) => p.id), ['t4', 't2', 't3', 't1']);
+});
+
+test('backgrounds: urls only for valid values; icons map by keyword', () => {
+  assert.equal(U.bgUrl({ kind: 'builtin', value: 'bokeh' }), '/bg/b/bokeh.jpg');
+  assert.equal(U.bgUrl({ kind: 'pattern', value: 'hex' }), '/bg/p/hex.svg');
+  assert.equal(U.bgUrl({ kind: 'upload', value: 'b3.png' }), '/bg/u/b3.png');
+  assert.equal(U.bgUrl({ kind: 'upload', value: '../x.png' }), '');
+  assert.equal(U.bgUrl({ kind: 'builtin', value: 'a)b' }), '');
+  assert.match(U.bgStyle({ kind: 'builtin', value: 'bokeh', fit: 'contain' }), /background-size:contain/);
+  assert.equal(U.bgStyle({ kind: 'color', value: '#112233' }), 'background-color:#112233');
+  assert.equal(U.glyphFor('ftpsrv'), 'folder');
+  assert.equal(U.glyphFor('transmission'), 'download');
+  assert.equal(U.glyphFor('zzz'), null);
 });

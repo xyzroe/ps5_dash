@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Health checks of tiles (tcp connect / http status on 127.0.0.1) with hysteresis:
+/* Health checks of tiles (tcp connect / http status on the interface address, netif.h) with hysteresis:
    - online tiles are checked every health_interval_s (5 s), offline ones every HEALTH_OFFLINE_S (30 s);
    - one failed check of an online tile is retried after HEALTH_RETRY_MS; only the second failure in a row marks it
      offline, so a stopped service turns offline within interval + ~1 s and a single dropped connect does not blink. */

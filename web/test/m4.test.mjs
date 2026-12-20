@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// M4 UI test (Payload Manager buttons, customisation, move mode, icon picker): the built bundle (web/dist) in jsdom against the mock server. jsdom has no EventSource, so this also
+// covers the polling fallback. Layout is stubbed (jsdom has none): tiles in a 3-column grid, header buttons on top.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+import { ensureDist } from './helpers.mjs';
+import { startMock } from './mock-server.mjs';
+
+const dist = ensureDist();
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms = 3000) {
+  const t0 = Date.now();
+  for (;;) { const v = fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timeout waiting for UI'); await wait(20); }
+}
+
+async function open(mock, ua) {
+  const dom = await JSDOM.fromURL(`http://127.0.0.1:${mock.port}/`, {
+    runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
+    beforeParse(w) {
+      Object.defineProperty(w.navigator, 'userAgent', { value: ua || 'Mozilla/5.0 (PlayStation; PlayStation 5/12.60) AppleWebKit/605.1.15' });
+      w.open = (u) => { w.__opened = u; };
+      w.HTMLElement.prototype.scrollIntoView = function () {};
+      w.HTMLElement.prototype.getBoundingClientRect = function () {
+        const tiles = Array.from(w.document.querySelectorAll('[data-tile]'));
+        const ti = tiles.indexOf(this);
+        if (ti >= 0) return { left: (ti % 3) * 200, top: 100 + Math.floor(ti / 3) * 120, width: 190, height: 110, right: 0, bottom: 0 };
+        const all = Array.from(w.document.querySelectorAll('[data-nav]'));
+        const i = all.indexOf(this);
+        if (this.closest('.modal')) return { left: 100, top: 50 + i * 50, width: 300, height: 40, right: 0, bottom: 0 };
+        return { left: 300 + i * 120, top: 0, width: 100, height: 40, right: 0, bottom: 0 };
+      };
+      w.HTMLElement.prototype.getClientRects = function () { return [this.getBoundingClientRect()]; };
+    },
+  });
+  const w = dom.window;
+  await new Promise((r) => (w.document.readyState === 'complete' ? r() : w.addEventListener('load', r)));
+  await until(() => w.document.querySelectorAll('[data-tile]').length || w.document.querySelector('.empty'));
+  return w;
+}
+const key = (w, k, code) => w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: k, keyCode: code || 0, bubbles: true }));
+
+
+const btnText = (d, txt, scope) => Array.from((scope || d).querySelectorAll('button')).find((b) => b.textContent.trim() === txt);
+
+test('PM: launch/update only where the server allows; click starts a task', async () => {
+  const mock = await startMock({ scenario: 'pm' });
+  const w = await open(mock); const d = w.document;
+  assert.ok(d.querySelector('[data-act="launch"][data-for="man:u3"]'), 'launch on offline installed tile');
+  assert.ok(d.querySelector('[data-act="update"][data-for="man:u3"]'));
+  assert.match(d.querySelector('[data-act="update"][data-for="man:u3"]').textContent, /v1\.1/);
+  assert.equal(d.querySelector('[data-act][data-for="man:u2"]'), null, 'no buttons on the running tile');
+  assert.match(d.querySelector('[data-wrap="man:u3"] .badge').textContent, /v1\.1/);
+  assert.ok(d.querySelector('[data-tile="man:u3"] .tile-icon.has-glyph svg'), 'glyph icon');
+  d.querySelector('[data-act="launch"][data-for="man:u3"]').click();
+  await until(() => mock.state.log.some((x) => x.m === 'POST launch' && x.id === 'man:u3'));
+  await until(() => /Launching/.test((d.getElementById('toast') || {}).textContent || ''));
+  mock.close();
+});
+
+test('PM: API off -> settings hint, no buttons; host_ip used for host:port', async () => {
+  const mock = await startMock({ scenario: 'pmoff' });
+  mock.state.server.host_ip = '192.168.1.50';
+  const w = await open(mock); const d = w.document;
+  assert.equal(d.querySelector('[data-act]'), null);
+  assert.match(d.querySelector('[data-tile="man:u2"] .tile-host').textContent, /^192\.168\.1\.50:9091$/);
+  w.location.hash = '#/settings';
+  await until(() => d.getElementById('card-pm'));
+  assert.match(d.getElementById('card-pm').textContent, /Turn on the API/);
+  assert.ok(d.getElementById('pm-refresh').hasAttribute('disabled'));
+  mock.close();
+});
+
+test('background: photo, pattern, dim stepper and tile opacity are saved and applied', async () => {
+  const mock = await startMock();
+  const w = await open(mock); const d = w.document;
+  w.location.hash = '#/settings';
+  await until(() => d.getElementById('card-bg'));
+  btnText(d, 'Photos', d.getElementById('card-bg')).click();
+  await until(() => d.querySelector('.bg-thumb[data-bg-value="bokeh"]'));
+  d.querySelector('.bg-thumb[data-bg-value="bokeh"]').click();
+  await until(() => mock.state.settings.background.kind === 'builtin');
+  await until(() => /\/bg\/b\/bokeh\.jpg/.test(d.querySelector('#bg .bg-img').getAttribute('style') || ''));
+  assert.equal(d.documentElement.getAttribute('data-bg'), 'builtin');
+  await until(() => d.getElementById('st-dim'));
+  d.querySelectorAll('#st-dim .step')[1].click();                       // + 10 %
+  await until(() => Math.abs(mock.state.settings.background.dim - 0.5) < 0.001);
+  assert.equal(mock.state.settings.background.kind, 'builtin', 'partial update keeps the picture');
+  d.querySelectorAll('#st-alpha .step')[0].click();
+  await until(() => mock.state.settings.tile_alpha === 80);
+  btnText(d, 'Patterns', d.getElementById('card-bg')).click();
+  await until(() => d.querySelector('.bg-thumb[data-bg-value="hex"]'));
+  d.querySelector('.bg-thumb[data-bg-value="hex"]').click();
+  await until(() => mock.state.settings.background.kind === 'pattern');
+  mock.close();
+});
+
+test('move mode: tile menu -> Move, arrow right, Enter saves the order in one PUT config', async () => {
+  const mock = await startMock();
+  const w = await open(mock); const d = w.document;
+  d.querySelector('[data-tile="man:u1"]').focus();
+  key(w, 'F2', 113);
+  await until(() => d.querySelector('.modal'));
+  btnText(d, 'Move', d.querySelector('.modal')).click();
+  await until(() => d.querySelector('[data-tile="man:u1"][data-moving="1"]'));
+  key(w, 'ArrowRight', 39);
+  await until(() => d.querySelectorAll('[data-tile]')[1].getAttribute('data-tile') === 'man:u1');
+  key(w, 'Enter', 13);
+  await until(() => mock.state.log.some((x) => x.m === 'PUT config'));
+  const put = mock.state.log.find((x) => x.m === 'PUT config').b;
+  const ord = Object.fromEntries(put.tiles.map((t) => [t.id, t.order]));
+  assert.ok(ord['man:u2'] < ord['man:u1'] && ord['man:u1'] < ord['man:u3'], JSON.stringify(ord));
+  assert.equal(d.querySelector('[data-moving="1"]'), null);
+  mock.close();
+});
+
+test('icon picker in the tile editor; groups card adds a group', async () => {
+  const mock = await startMock();
+  const w = await open(mock); const d = w.document;
+  d.getElementById('btn-edit').click();
+  d.querySelector('[data-tile="man:u2"]').click();
+  await until(() => d.getElementById('tile-icon'));
+  d.getElementById('tile-icon').click();
+  await until(() => d.querySelector('.icon-cell[title="gamepad"]'));
+  d.querySelector('.icon-cell[title="gamepad"]').click();
+  await until(() => d.querySelectorAll('.modal').length === 1);
+  btnText(d, 'Save', d.querySelector('.modal')).click();
+  await until(() => mock.state.log.some((x) => x.m === 'PATCH' && x.b.icon === 'glyph:gamepad'));
+  key(w, 'Escape', 27);
+  w.location.hash = '#/settings';
+  await until(() => d.getElementById('group-add'));
+  d.getElementById('group-add').click();
+  await until(() => d.querySelector('.modal input'));
+  d.querySelector('.modal input').value = 'Media';
+  btnText(d, 'Save', d.querySelector('.modal')).click();
+  await until(() => mock.state.groups.length === 1 && mock.state.groups[0].name.en === 'Media');
+  mock.close();
+});
