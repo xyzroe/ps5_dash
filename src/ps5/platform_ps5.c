@@ -241,24 +241,8 @@ static int ensure_lib(const char *lib, jbuf_t *j) {
     return ok ? 0 : -1;
 }
 
-/* ---- S7: console language (SCE_SYSTEM_SERVICE_PARAM_ID_LANG = 1) ---- */
-int plat_spike_lang(jbuf_t *j) {
-    jb_obj_begin(j);
-    jb_key(j, "libs"); jb_arr_begin(j);
-    int lr = ensure_lib("libSceSystemService.sprx", j);
-    jb_arr_end(j);
-    int (*get)(int, int *) = lr ? NULL : (int (*)(int, int *))dsym("libSceSystemService.sprx", "sceSystemServiceParamGetInt", 0);
-    int v = -1, rc = get ? get(1, &v) : -1;
-    jb_kv_bool(j, "resolved", get != NULL);
-    jb_kv_int(j, "rc", rc);
-    jb_kv_int(j, "lang_id", v);
-    static const char *const names[] = { "ja", "en-US", "fr", "es", "de", "it", "nl", "pt-PT", "ru", "ko",
-                                         "zh-Hant", "zh-Hans", "fi", "sv", "da", "no", "pl", "pt-BR", "en-GB",
-                                         "tr", "es-419", "ar", "fr-CA", "cs", "hu", "el", "ro", "th", "vi", "id", "uk" };
-    jb_kv_str(j, "lang", rc == 0 && v >= 0 && v < (int)(sizeof names / sizeof *names) ? names[v] : NULL);
-    jb_obj_end(j);
-    return get == NULL ? SPIKE_SKIP : rc == 0 ? SPIKE_PASS : SPIKE_FAIL;
-}
+/* S7 (console language via dlsym) removed: it brought the payload down on 12.60 (report 0bf6fe7); the UI language
+   comes from the browser / settings. */
 
 /* ---- S6: home-screen tile, in process ---- */
 #define TILE_ID  "DASH10000"
@@ -412,6 +396,16 @@ int plat_peer_pids(int *pids, int max) {
     }
     free(v);
     return n < 0 ? -1 : k;
+}
+
+int plat_proc_info(int pid, int *ppid, int *stat, long *flag, int *nthreads, char *name, size_t cap) {
+    int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, pid };
+    struct kinfo_proc ki; size_t len = sizeof ki;
+    memset(&ki, 0, sizeof ki);
+    if (sysctl(mib, 4, &ki, &len, NULL, 0) || len < sizeof ki || ki.ki_pid != pid) return -1;
+    *ppid = ki.ki_ppid; *stat = ki.ki_stat; *flag = ki.ki_flag; *nthreads = ki.ki_numthreads;
+    snprintf(name, cap, "%s", ki.ki_comm);
+    return 0;
 }
 
 #include <signal.h>

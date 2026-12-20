@@ -16,7 +16,6 @@ static int skip(jbuf_t *j) { jb_obj_begin(j); jb_kv_str(j, "note", "console only
 int plat_spike_proclist(jbuf_t *j) { return skip(j); }
 int plat_spike_filedesc_sockets(jbuf_t *j) { return skip(j); }
 int plat_spike_pcblist(jbuf_t *j) { return skip(j); }
-int plat_spike_lang(jbuf_t *j) { return skip(j); }
 int plat_spike_shortcut(const char *action, int port, jbuf_t *j) {
     (void)port;
     jb_obj_begin(j); jb_kv_str(j, "action", action); jb_kv_str(j, "note", "console only"); jb_obj_end(j);
@@ -72,3 +71,18 @@ int plat_peer_pids(int *pids, int max) {
     return k;
 }
 int plat_kill(int pid, int sig) { return kill(pid, sig); }
+int plat_proc_info(int pid, int *ppid, int *stat, long *flag, int *nthreads, char *name, size_t cap) {
+    char cmd[96], line[512], st[16], comm[400];
+    snprintf(cmd, sizeof cmd, "ps -o ppid=,stat=,comm= -p %d 2>/dev/null", pid);
+    FILE *f = popen(cmd, "r");
+    if (!f) return -1;
+    int ok = fgets(line, sizeof line, f) && sscanf(line, "%d %15s %399[^\n]", ppid, st, comm) == 3;
+    pclose(f);
+    if (!ok) return -1;
+    /* ps letters -> kinfo ki_stat numbers */
+    *stat = st[0] == 'T' ? 4 : st[0] == 'Z' ? 5 : st[0] == 'R' ? 2 : 3;
+    *flag = 0; *nthreads = 0;
+    const char *b = strrchr(comm, '/');
+    snprintf(name, cap, "%s", b ? b + 1 : comm);
+    return 0;
+}

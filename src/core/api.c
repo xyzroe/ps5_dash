@@ -3,6 +3,7 @@
 #include "config.h"
 #include "discovery.h"
 #include "netif.h"
+#include "instance.h"
 #include "shortcut.h"
 #include "svcprobe.h"
 #include "health.h"
@@ -474,9 +475,13 @@ static void h_diag(http_conn_t *c, const http_req_t *r) {
     send_jbuf(c->fd, 200, &j, "Content-Disposition: attachment; filename=\"ps5-dash-diag.json\"\r\n");
 }
 
+static void (*g_release_port)(void);
+void api_set_release_port(void (*fn)(void)) { g_release_port = fn; }
+
 static void h_shutdown(http_conn_t *c, const http_req_t *r) {
     lg("shutdown requested (newer copy takes the port over)");
     http_send_json(c->fd, 202, "{\"ok\":true}");
+    if (g_release_port) g_release_port();   /* the newer copy binds right away even if our exit hangs */
     *g_ctx.quit = 1;
     sse_wake_all();
 }
@@ -561,7 +566,8 @@ void api_set_server(int port, int base_port, int took_over) {
     pldmgr_on_change(on_pm_change);
     if (pldmgr_start(g_ctx.quit, api_pm_ids, 0)) api_notice("pldmgr_failed", "Payload Manager thread could not start");
     if (port != base_port) {
-        char d[96]; snprintf(d, sizeof d, "port %d is busy, using %d", base_port, port);
+        char d[300]; const char *why = instance_busy_reason();
+        snprintf(d, sizeof d, "port %d is busy, using %d%s%s", base_port, port, why[0] ? ": " : "", why);
         api_notice("fallback_port", d);
     }
 }

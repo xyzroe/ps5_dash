@@ -31,4 +31,6 @@ extern const http_route_t api_routes[];
 extern const size_t api_nroutes;
 /* M2: starts discovery (scanner thread) and the home-screen shortcut; call after api_set_server */
 void api_m2_start(void);
+/* main.c: closes the listening socket (POST /api/v1/shutdown calls it before quitting) */
+void api_set_release_port(void (*fn)(void));
 #endif

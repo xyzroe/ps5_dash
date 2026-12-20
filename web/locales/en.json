@@ -71,7 +71,7 @@
  "home.tiles": "Services",
  "home.loading": "Loading…",
  "home.load_failed": "Could not load the dashboard, retrying",
- "notice.fallback_port": "Port 10000 is busy: ps5-dash runs on another port",
+ "notice.fallback_port": "Port 10000 is busy (often an old copy running as payload.elf; restarting the console frees it): ps5-dash runs on another port and moves back when 10000 is free",
  "notice.config_from_bak": "Settings restored from the backup",
  "notice.config_broken": "Settings file was damaged: defaults are used",
  "notice.config_newer": "Settings are from a newer ps5-dash: changes are disabled",
