@@ -146,6 +146,14 @@
      "pattern": "^(auto|#[0-9a-fA-F]{6})$",
      "default": "auto",
      "description": "header text colour (schema 2)"
+    },
+    "icon_source": {
+     "enum": [
+      "pm",
+      "builtin"
+     ],
+     "default": "pm",
+     "description": "default tile icon: the payload icon from Payload Manager, or a built-in glyph"
     }
    }
   },
@@ -228,7 +236,7 @@
        "null"
       ],
       "maxLength": 95,
-      "description": "glyph:<name> (built-in), upload:u<N>.png|svg (POST icons), or a signature icon id; null = automatic"
+      "description": "\"pm\" (Payload Manager icon), \"glyph:<name>\", \"upload:<file>\", or empty / a signature icon id (automatic by settings.icon_source)"
      },
      "check": {
       "type": "object",
@@ -236,9 +244,9 @@
        "type": {
         "enum": [
          "http",
-         "tcp",
          "none"
-        ]
+        ],
+        "description": "http: GET path (a service that accepts but answers no HTTP counts as online); none: off. \"tcp\" in old files is read as http."
        },
        "port": {
         "type": "integer",

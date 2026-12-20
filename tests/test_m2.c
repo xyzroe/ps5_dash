@@ -258,7 +258,7 @@ static void t_net(void) {
     char unk_tel[16]; snprintf(unk_tel, sizeof unk_tel, "unk:%d", tel.port);
     for (int i = 0; i < n; i++) {
         if (!strcmp(t[i].id, "sig:tr") && t[i].check_port == tr.port && t[i].check_type == CHECK_HTTP && m[i].is_new) seen |= 1;
-        if (!strcmp(t[i].id, "sig:ftp") && t[i].check_type == CHECK_TCP) seen |= 2;
+        if (!strcmp(t[i].id, "sig:ftp") && t[i].check_type == CHECK_HTTP) seen |= 2;   /* banner service: http check, alive = online */
         if (!strcmp(t[i].id, "sig:elfldr")) seen |= 4;
         /* the plain service is recognised by title + server although its port is not in the signature */
         if (!strcmp(t[i].id, "sig:titled") && m[i].port == plain.port && !strcmp(m[i].title, "My Tool") && strstr(t[i].url, "http://{host}:")) seen |= 8;

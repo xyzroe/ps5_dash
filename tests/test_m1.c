@@ -188,11 +188,22 @@ static void t_config(void) {
     int lr = cfg_load(g_tmp, d, err, sizeof err);
     CHECK(lr == CFG_REPAIRED && d->ntiles == 4 && d->rev == 3 && strstr(err, "man:u4") && file_exists("config.json.broken"));
     CHECK(cfg_tile_find(d, "man:u3") >= 0 && !strcmp(d->tiles[cfg_tile_find(d, "man:u3")].url, "http://{host}:9050/")
-          && d->tiles[cfg_tile_find(d, "man:u3")].check_type == CHECK_TCP && d->next_id == 6);
+          && d->tiles[cfg_tile_find(d, "man:u3")].check_type == CHECK_HTTP && d->next_id == 6);   /* tcp -> http */
     /* the strict parser (PUT config import) still refuses the hopeless tile */
     n = P("{\"schema_version\":2,\"tiles\":[{\"id\":\"man:u4\",\"name\":{\"en\":\"Bad\"}}]}");
     CHECK(cfg_from_json(c, n, err, sizeof err) && strstr(err, "url: required")); jp_free(n);
     free(c); free(d);
+}
+
+struct reply_arg { int fd; const char *text; };
+static void *reply_once(void *a) {   /* accept one connection, read the request, answer text, close */
+    struct reply_arg *r = a; char b[512];
+    int c = accept(r->fd, NULL, NULL);
+    if (c < 0) return NULL;
+    ssize_t n = recv(c, b, sizeof b, 0); (void)n;
+    n = send(c, r->text, strlen(r->text), 0); (void)n;
+    close(c);
+    return NULL;
 }
 
 static void t_health(void) {
@@ -210,9 +221,25 @@ static void t_health(void) {
     int fd = http_listen(0);
     struct sockaddr_in sa; socklen_t sl = sizeof sa; getsockname(fd, (struct sockaddr *)&sa, &sl);
     int port = ntohs(sa.sin_port), rtt, st;
-    CHECK(health_check_tcp(port, 500, &rtt, &st) && rtt >= 0);
+    /* accepted, silent (backlog, never answered): alive -> online, status 0 */
+    CHECK(health_check_http(port, "/", NULL, 0, 400, &rtt, &st) && rtt >= 0 && st == 0);
     close(fd);
-    CHECK(!health_check_tcp(port, 500, &rtt, &st) && st == -1);
+    CHECK(!health_check_http(port, "/", NULL, 0, 400, &rtt, &st) && st == -1);          /* refused: offline */
+    /* non-HTTP banner (FTP), HTTP 200, HTTP 503, HTTP 404 with an expect list */
+    static const char *const replies[] = { "220 ftpsrv ready\r\n", "HTTP/1.1 200 OK\r\n\r\n", "HTTP/1.0 503 Busy\r\n\r\n",
+                                           "HTTP/1.1 404 Not Found\r\n\r\n" };
+    for (int i = 0; i < 4; i++) {
+        fd = http_listen(0); sl = sizeof sa; getsockname(fd, (struct sockaddr *)&sa, &sl); port = ntohs(sa.sin_port);
+        pthread_t th; struct reply_arg ra = { fd, replies[i] };
+        pthread_create(&th, NULL, reply_once, &ra);
+        int ex[1] = { 200 };
+        int ok = health_check_http(port, "/", i == 3 ? ex : NULL, i == 3 ? 1 : 0, 1000, &rtt, &st);
+        pthread_join(th, NULL); close(fd);
+        if (i == 0) CHECK(ok && st == 0);
+        if (i == 1) CHECK(ok && st == 200);
+        if (i == 2) CHECK(!ok && st == 503);
+        if (i == 3) CHECK(!ok && st == 404);
+    }
 }
 
 static void t_registry(void) {

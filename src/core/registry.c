@@ -35,6 +35,18 @@ long registry_rev(void) { pthread_mutex_lock(&mu); long r = g_rev; pthread_mutex
 void registry_bump(void) { pthread_mutex_lock(&mu); g_rev++; pthread_mutex_unlock(&mu); }
 void registry_set_interval(int s) { pthread_mutex_lock(&mu); g_iv = s < 2 ? 2 : s; pthread_mutex_unlock(&mu); }
 int registry_sig_count(void) { return g_nsigs; }
+static const jnode_t *sig_find(const char *id);
+int registry_sig_process(const char *sig, char *out, size_t cap) {
+    int ok = 0;
+    out[0] = 0;
+    if (!sig || !sig[0]) return 0;
+    pthread_mutex_lock(&mu);
+    const jnode_t *s = sig_find(sig);
+    const char *p = s ? jp_str(jp_get(s, "match"), "process", "") : "";
+    if (p[0]) { snprintf(out, cap, "%s", p); ok = 1; }
+    pthread_mutex_unlock(&mu);
+    return ok;
+}
 
 int registry_load_signatures(const char *json, size_t len) {
     char err[96];
@@ -77,10 +89,8 @@ void registry_resolve(const cfg_tile_t *t, cfg_tile_t *out) {
         if (out->check_type == CHECK_NONE && p0 && jp_num(p0, "port", 0) > 0) {
             out->check_port = (int)jp_num(p0, "port", 0);
             const jnode_t *http = jp_get(jp_get(s, "match"), "http");
-            if (!strcmp(jp_str(s, "kind", ""), "http") || http) {
-                out->check_type = CHECK_HTTP;
-                snprintf(out->check_path, sizeof out->check_path, "%s", jp_str(http, "path", "/"));
-            } else out->check_type = CHECK_TCP;
+            out->check_type = CHECK_HTTP;
+            snprintf(out->check_path, sizeof out->check_path, "%s", jp_str(http, "path", "/"));
             out->nexpect = 0;
         }
     }
@@ -148,6 +158,12 @@ void registry_report(const char *id, unsigned gen, int ok, int rtt, int status, 
     }
     pthread_mutex_unlock(&mu);
     if (changed && g_cb) g_cb(id);
+}
+
+void registry_recheck(const char *id) {
+    pthread_mutex_lock(&mu);
+    for (int i = 0; i < g_n; i++) if (!strcmp(g_e[i].id, id)) { g_e[i].h.next_ms = 0; break; }
+    pthread_mutex_unlock(&mu);
 }
 
 int registry_health(const char *id, health_t *out) {

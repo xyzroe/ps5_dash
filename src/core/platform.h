@@ -35,6 +35,9 @@ int plat_peer_pids(int *pids, int max);
 /* one process: parent pid, kinfo ki_stat (1 idle 2 run 3 sleep 4 STOP 5 zombie), ki_flag, thread count, name;
    0 ok, -1 gone/unknown. Stat 4 includes P_STOPPED_SINGLE: a process inside exit()/core dump waiting for a thread */
 int plat_proc_info(int pid, int *ppid, int *stat, long *flag, int *nthreads, char *name, size_t cap);
+/* running processes (pid + name, sysctl KERN_PROC; zombies skipped): count or -1 if not available.
+   Host: only the test list PS5DASH_TEST_PROCS="<pid>:<name>,..." */
+int plat_proc_pids(int *pids, char (*names)[PLAT_COMM_MAX], int max);
 /* signal a process (PS5: kill resolved at run time from libkernel); 0 ok */
 int plat_kill(int pid, int sig);
 #endif

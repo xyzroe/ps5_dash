@@ -318,7 +318,6 @@ void disc_scan_json(jbuf_t *j) {
     jb_kv_int(j, "intervalS", g_interval);
     jb_kv_int(j, "services", g_nd);
     jb_kv_bool(j, "processes", g_nprocs >= 0);
-    jb_kv_str(j, "filedesc", "off");   /* level A' rejected (S2 FAIL on 12.60); field kept for the schema */
     char ip[48]; int real = netif_ip(ip, sizeof ip);
     jb_kv_str(j, "hostIp", ip); jb_kv_bool(j, "network", real);
     jb_obj_end(j);
@@ -371,16 +370,16 @@ static void build(const cfg_t *c, const dentry_t *d, cfg_tile_t *t, disc_meta_t 
         snprintf(t->sig, sizeof t->sig, "%s", d->sig);
         const jnode_t *http = jp_get(jp_get(s, "match"), "http");
         int is_http = d->kind == PR_HTTP;
-        t->check_type = is_http ? CHECK_HTTP : CHECK_TCP;
-        snprintf(t->check_path, sizeof t->check_path, "%s", is_http ? jp_str(http, "path", "/") : "");
+        t->check_type = CHECK_HTTP;
+        snprintf(t->check_path, sizeof t->check_path, "%s", is_http ? jp_str(http, "path", "/") : "/");
         if (!sig_lists(s, d->port))   /* found on a port the signature does not list (full scan) */
             snprintf(t->url, sizeof t->url, "%s://{host}:%d/", d->kind == PR_BANNER && !strncmp(d->title, "220", 3) ? "ftp" : "http", d->port);
         /* name/url/icon/pm_id come from the signature through registry_resolve */
     } else {
         m->unknown = 1;
         snprintf(t->id, sizeof t->id, "unk:%d", d->port);
-        t->check_type = d->kind == PR_HTTP ? CHECK_HTTP : CHECK_TCP;
-        if (d->kind == PR_HTTP) snprintf(t->check_path, sizeof t->check_path, "/");
+        t->check_type = CHECK_HTTP;
+        snprintf(t->check_path, sizeof t->check_path, "/");
         if (d->kind == PR_HTTP) snprintf(t->url, sizeof t->url, "http://{host}:%d/", d->port);
         else if (d->kind == PR_BANNER && !strncmp(d->title, "220", 3)) snprintf(t->url, sizeof t->url, "ftp://{host}:%d/", d->port);
         t->hidden = !c->s.show_unknown;

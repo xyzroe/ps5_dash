@@ -10,6 +10,8 @@
 #include "pldmgr.h"
 #include "media.h"
 #include "fspick.h"
+#include "pstop.h"
+#include "platform.h"
 #include "json.h"
 #include "jsonp.h"
 #include "log.h"
@@ -20,6 +22,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#ifndef PS5DASH_REPO_URL
+#define PS5DASH_REPO_URL ""          /* set by the Makefile (REPO_URL) */
+#endif
 
 #define MAX_NOTICES 8
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;   /* config + notices */
@@ -55,7 +63,6 @@ static void api_notice_clear(const char *code) {
 /* ---- runtime tile (cfg lock held) ---- */
 static void disc_meta_json(jbuf_t *j, const disc_meta_t *m);
 static void tile_runtime_json(jbuf_t *j, const cfg_tile_t *raw, const disc_meta_t *dm) {
-    static const char *const types[] = { "none", "tcp", "http" };
     cfg_tile_t t;
     registry_resolve(raw, &t);
     health_t h; memset(&h, 0, sizeof h); h.rtt_ms = -1;
@@ -68,17 +75,19 @@ static void tile_runtime_json(jbuf_t *j, const cfg_tile_t *raw, const disc_meta_
     jb_kv_str(j, "state", has ? health_state_name(h.state) : "unknown");
     if (has && h.rtt_ms >= 0) jb_kv_int(j, "rttMs", h.rtt_ms); else jb_kv_raw(j, "rttMs", NULL);
     if (has && h.state == HS_OFFLINE) jb_kv_int(j, "lastStatus", h.status); else jb_kv_raw(j, "lastStatus", NULL);
-    int pm_launch = 0, pm_update = 0;
+    int pm_launch = 0;
     jbuf_t pm; jb_init(&pm);
-    pldmgr_tile_json(&pm, t.pm_id, has && h.state == HS_ONLINE, &pm_launch, &pm_update);
-    jb_kv_raw(j, "version", NULL);
+    pldmgr_tile_json(&pm, t.pm_id, has && h.state == HS_ONLINE, &pm_launch);
     jb_kv_str(j, "pm_id", t.pm_id[0] ? t.pm_id : NULL);
+    char icf[80], icu[96];
+    if (pldmgr_icon_file(t.pm_id, icf, sizeof icf)) { snprintf(icu, sizeof icu, "/icon/pm/%s", icf); jb_kv_str(j, "pm_icon", icu); }
+    else jb_kv_raw(j, "pm_icon", NULL);
     jb_kv_raw(j, "pm", pm.oom ? NULL : pm.buf);
     jb_free(&pm);
     jb_kv_str(j, "source", dm ? "discovered" : raw->sig[0] ? "signature" : "manual");
     jb_kv_str(j, "signatureId", raw->sig[0] ? raw->sig : NULL);
     jb_key(j, "check"); jb_obj_begin(j);
-    jb_kv_str(j, "type", types[t.check_type]); jb_kv_int(j, "port", t.check_port); jb_kv_str(j, "path", t.check_path);
+    jb_kv_str(j, "type", t.check_type == CHECK_HTTP ? "http" : "none"); jb_kv_int(j, "port", t.check_port); jb_kv_str(j, "path", t.check_path);
     jb_key(j, "expect"); jb_arr_begin(j);
     for (int i = 0; i < t.nexpect; i++) { jb_val_comma(j); jb_printf(j, "%d", t.expect[i]); }
     jb_arr_end(j); jb_obj_end(j);
@@ -86,8 +95,11 @@ static void tile_runtime_json(jbuf_t *j, const cfg_tile_t *raw, const disc_meta_
     jb_kv_str(j, "groupId", t.group[0] ? t.group : NULL);
     if (dm) disc_meta_json(j, dm);
     jb_key(j, "actions"); jb_obj_begin(j);
-    jb_kv_bool(j, "open", t.url[0] != 0); jb_kv_bool(j, "launch", pm_launch); jb_kv_bool(j, "update", pm_update); jb_kv_bool(j, "edit", dm == NULL);
-    jb_kv_bool(j, "pin", dm != NULL);
+    jb_kv_bool(j, "open", t.url[0] != 0); jb_kv_bool(j, "launch", pm_launch);
+    char proc[96];
+    jb_kv_bool(j, "stop", has && h.state == HS_ONLINE && registry_sig_process(raw->sig, proc, sizeof proc) && pldmgr_installed(t.pm_id));
+    jb_kv_bool(j, "edit", 1);
+    jb_kv_bool(j, "pin", dm != NULL); jb_kv_bool(j, "unpin", !dm && raw->sig[0]);
     jb_obj_end(j);
     jb_obj_end(j);
 }
@@ -112,6 +124,7 @@ static void server_json(jbuf_t *j) {
     jb_kv_int(j, "signatures", registry_sig_count());
     char ip[48]; int net = netif_ip(ip, sizeof ip);
     jb_kv_str(j, "host_ip", ip); jb_kv_bool(j, "network", net);
+    jb_kv_str(j, "repo", PS5DASH_REPO_URL);
     jb_obj_end(j);
 }
 
@@ -274,6 +287,40 @@ static void h_settings_put(http_conn_t *c, const http_req_t *r) {
     jp_free(b);
 }
 
+/* POST settings/reset: every setting back to its default except the port (tiles, groups and uploads stay) */
+static void h_settings_reset(http_conn_t *c, const http_req_t *r) {
+    pthread_mutex_lock(&g_mu);
+    cfg_t *nc = cfg_copy();
+    if (nc) {
+        cfg_t *d = malloc(sizeof *d);
+        if (d) { cfg_defaults(d); d->s.port = nc->s.port; nc->s = d->s; free(d); }
+        if (d && !commit(c, nc)) {
+            jbuf_t j; jb_init(&j);
+            jb_obj_begin(&j); jb_kv_int(&j, "rev", g_cfg->rev); jb_key(&j, "settings"); cfg_settings_json(&j, &g_cfg->s); jb_obj_end(&j);
+            pthread_mutex_unlock(&g_mu);
+            lg("settings: reset to defaults");
+            send_jbuf(c->fd, 200, &j, NULL);
+            free(nc);
+            return;
+        }
+        if (!d) http_send_error(c->fd, 500, "oom");
+    } else http_send_error(c->fd, 500, "oom");
+    pthread_mutex_unlock(&g_mu);
+    free(nc);
+}
+
+static void h_pm_catalog(http_conn_t *c, const http_req_t *r) {
+    jbuf_t j; jb_init(&j);
+    pldmgr_catalog_json(&j);
+    send_jbuf(c->fd, 200, &j, NULL);
+}
+
+/* GET /icon/pm/<file>: Payload Manager icon from the cache (pldmgr.c); other /icon/ paths are uploads (media.c) */
+static void h_icon(http_conn_t *c, const http_req_t *r) {
+    if (strncmp(r->path, "/icon/pm/", 9)) { media_h_get(c, r); return; }
+    media_send_cached(c, r, pldmgr_icon_dir(), r->path + 9);
+}
+
 static void h_config_get(http_conn_t *c, const http_req_t *r) {
     jbuf_t j; jb_init(&j);
     pthread_mutex_lock(&g_mu);
@@ -303,6 +350,43 @@ static void replace_config(http_conn_t *c, const http_req_t *r, int check_rev) {
     jp_free(b);
 }
 static void h_config_put(http_conn_t *c, const http_req_t *r) { replace_config(c, r, 1); }
+
+/* POST import/fs {"path"}: import of a config file from the console's disks (fspick.h rules) */
+static void h_import_fs(http_conn_t *c, const http_req_t *r) {
+    jnode_t *b = body_json(c, r);
+    if (!b) return;
+    const char *path = jp_str(b, "path", "");
+    char *txt = NULL; size_t n = 0;
+    int rc = path[0] ? fspick_read_json(path, 512 * 1024, &txt, &n) : FSP_BADPATH;
+    if (rc) { fspick_send_error(c, rc); jp_free(b); return; }
+    http_req_t r2 = *r; r2.body = txt; r2.body_len = n;
+    lg("config: import from %s", path);
+    replace_config(c, &r2, 0);
+    free(txt);
+    jp_free(b);
+}
+
+/* POST export/fs {"dir","name"}: the export file written to the console's disks */
+static void h_export_fs(http_conn_t *c, const http_req_t *r) {
+    jnode_t *b = body_json(c, r);
+    if (!b) return;
+    jbuf_t j; jb_init(&j);
+    pthread_mutex_lock(&g_mu);
+    cfg_write_json(&j, g_cfg);
+    pthread_mutex_unlock(&g_mu);
+    char out[FSPICK_PATH_MAX + 80];
+    int rc = j.oom ? -1 : fspick_write(jp_str(b, "dir", ""), jp_str(b, "name", ""), j.buf, j.len, out, sizeof out);
+    jb_free(&j);
+    if (rc < 0) http_send_error(c->fd, 500, "oom");
+    else if (rc) fspick_send_error(c, rc);
+    else {
+        jbuf_t o; jb_init(&o);
+        jb_obj_begin(&o); jb_kv_bool(&o, "ok", 1); jb_kv_str(&o, "path", out); jb_obj_end(&o);
+        lg("config: exported to %s", out);
+        send_jbuf(c->fd, 200, &o, NULL);
+    }
+    jp_free(b);
+}
 static void h_import(http_conn_t *c, const http_req_t *r) { replace_config(c, r, 0); }
 
 static void h_export(http_conn_t *c, const http_req_t *r) {
@@ -348,9 +432,10 @@ static void h_tiles_post(http_conn_t *c, const http_req_t *r) {
     jp_free(b);
 }
 
-static void tile_pm_action(http_conn_t *c, const http_req_t *r, const char *id, const char *action);
+static void tile_pm_launch(http_conn_t *c, const http_req_t *r, const char *id);
+static void tile_stop(http_conn_t *c, const char *id);
 
-/* /api/v1/tiles/<id>[/<action>] : PATCH, DELETE, POST launch|update (M4) */
+/* /api/v1/tiles/<id>[/<action>] : PATCH, DELETE, POST launch (M4) | stop (ux3) */
 static void h_tile_item(http_conn_t *c, const http_req_t *r) {
     char raw[200], id[64], action[24] = "";
     snprintf(raw, sizeof raw, "%s", r->path + strlen("/api/v1/tiles/"));
@@ -360,8 +445,9 @@ static void h_tile_item(http_conn_t *c, const http_req_t *r) {
     int is_post = !strcmp(r->method, "POST");
     if (is_post != (action[0] != 0)) { http_send_error(c->fd, action[0] ? 405 : 404, action[0] ? "method_not_allowed" : "not_found"); return; }
     if (is_post) {
-        if (strcmp(action, "launch") && strcmp(action, "update")) { http_send_error(c->fd, 404, "not_found"); return; }
-        tile_pm_action(c, r, id, action);
+        if (!strcmp(action, "launch")) tile_pm_launch(c, r, id);
+        else if (!strcmp(action, "stop")) tile_stop(c, id);
+        else http_send_error(c->fd, 404, "not_found");
         return;
     }
     jnode_t *b = NULL;
@@ -393,8 +479,8 @@ static void h_tile_item(http_conn_t *c, const http_req_t *r) {
     jp_free(b);
 }
 
-/* POST tiles/{id}/{launch|update} [?slot=<slot key>] -> Payload Manager task (pldmgr.c) */
-static void tile_pm_action(http_conn_t *c, const http_req_t *r, const char *id, const char *action) {
+/* POST tiles/{id}/launch [?slot=<slot key>] -> Payload Manager task (pldmgr.c) */
+static void tile_pm_launch(http_conn_t *c, const http_req_t *r, const char *id) {
     char slot[128] = "", pm_id[PM_ID_MAX] = "", task[16] = "";
     http_query_get(r->query, "slot", slot, sizeof slot);
     pthread_mutex_lock(&g_mu);
@@ -407,16 +493,48 @@ static void tile_pm_action(http_conn_t *c, const http_req_t *r, const char *id, 
     pthread_mutex_unlock(&g_mu);
     if (idx < 0) { http_send_error_detail(c->fd, 404, "no_such_tile", id); return; }
     const char *err = NULL;
-    int code = pldmgr_action(id, pm_id, online, action, slot, task, sizeof task, &err);
+    int code = pldmgr_launch(id, pm_id, online, slot, task, sizeof task, &err);
     if (code == 202) {
         char d[96]; snprintf(d, sizeof d, "{\"ok\":true,\"task\":\"%s\"}", task);
         http_send_json(c->fd, 202, d);
     } else http_send_error(c->fd, code, err ? err : "internal_error");
 }
 
-static void h_pm_refresh(http_conn_t *c, const http_req_t *r) {
-    if (pldmgr_refresh() == 202) http_send_json(c->fd, 202, "{\"ok\":true}");
-    else http_send_error(c->fd, 409, "busy");
+
+/* POST tiles/{id}/stop: end the payload's process (pstop.h). Only config tiles from a signature with match.process,
+   bound to an installed Payload Manager payload and online. 200 {"ok":true,"stopped":N}; 409 not_stoppable |
+   not_running | stop_unavailable (no process list) | stop_refused (guards); 500 stop_failed */
+static void tile_stop(http_conn_t *c, const char *id) {
+    char pat[96] = "", pm_id[PM_ID_MAX] = "";
+    int online = 0, idx;
+    pthread_mutex_lock(&g_mu);
+    idx = cfg_tile_find(g_cfg, id);
+    if (idx >= 0) {
+        cfg_tile_t t; registry_resolve(&g_cfg->tiles[idx], &t);
+        registry_sig_process(g_cfg->tiles[idx].sig, pat, sizeof pat);
+        snprintf(pm_id, sizeof pm_id, "%s", t.pm_id);
+        health_t h; online = registry_health(t.id, &h) && h.state == HS_ONLINE;
+    }
+    pthread_mutex_unlock(&g_mu);
+    if (idx < 0) { http_send_error_detail(c->fd, 404, "no_such_tile", id); return; }
+    if (!pat[0] || !pldmgr_installed(pm_id)) { http_send_error(c->fd, 409, "not_stoppable"); return; }
+    if (!online) { http_send_error(c->fd, 409, "not_running"); return; }
+    static int pids[256]; static char names[256][PLAT_COMM_MAX];   /* one stop at a time (g_stop_mu) */
+    static pthread_mutex_t g_stop_mu = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&g_stop_mu);
+    int n = plat_proc_pids(pids, names, 256), sel[PSTOP_MAX], k = n < 0 ? 0 : pstop_select(pat, pids, names, n, getpid(), sel);
+    int done = k > 0 ? pstop_kill(sel, k, 1500) : 0;
+    pthread_mutex_unlock(&g_stop_mu);
+    lg("tiles: stop %s (%s): %d process(es) matched, %d stopped", id, pat, k, done);
+    if (n < 0) http_send_error(c->fd, 409, "stop_unavailable");
+    else if (k < 0) http_send_error(c->fd, 409, "stop_refused");
+    else if (k == 0) http_send_error(c->fd, 409, "not_running");
+    else if (done < k) http_send_error(c->fd, 500, "stop_failed");
+    else {
+        char d[64]; snprintf(d, sizeof d, "{\"ok\":true,\"stopped\":%d}", done);
+        http_send_json(c->fd, 200, d);
+        registry_recheck(id);
+    }
 }
 
 /* pm_ids of all tiles (signature pm_id or manual binding), deduplicated; called by the pldmgr thread */
@@ -505,6 +623,8 @@ const http_route_t api_routes[] = {
     { "PUT",    "/api/v1/config",        h_config_put },
     { "GET",    "/api/v1/export",        h_export },
     { "POST",   "/api/v1/import",        h_import },
+    { "POST",   "/api/v1/import/fs",     h_import_fs },
+    { "POST",   "/api/v1/export/fs",     h_export_fs },
     { "POST",   "/api/v1/tiles",         h_tiles_post },
     { "PATCH",  "/api/v1/tiles/*",       h_tile_item },
     { "DELETE", "/api/v1/tiles/*",       h_tile_item },
@@ -512,7 +632,8 @@ const http_route_t api_routes[] = {
     { "GET",    "/api/v1/diag",          h_diag },
     { "POST",   "/api/v1/scan",          h_scan },
     { "POST",   "/api/v1/discovered/*",  h_discovered },
-    { "POST",   "/api/v1/pm/refresh",    h_pm_refresh },
+    { "POST",   "/api/v1/settings/reset", h_settings_reset },
+    { "GET",    "/api/v1/pm/catalog",    h_pm_catalog },
     { "POST",   "/api/v1/icons",         media_h_icon_upload },
     { "POST",   "/api/v1/icons/import",  fspick_h_import_icon },
     { "DELETE", "/api/v1/icons/*",       media_h_icon_delete },
@@ -530,7 +651,7 @@ const http_route_t api_routes[] = {
     { "PATCH",  "/api/*",                h_api_404 },
     { "DELETE", "/api/*",                h_api_404 },
     { "GET",    "/bg/*",                 media_h_get },
-    { "GET",    "/icon/*",               media_h_get },
+    { "GET",    "/icon/*",               h_icon },
     { "GET",    "/*",                    h_static },
 };
 const size_t api_nroutes = sizeof api_routes / sizeof *api_routes;
@@ -571,7 +692,9 @@ void api_set_server(int port, int base_port, int took_over) {
     g_ctx.port = port; g_ctx.base_port = base_port; g_ctx.took_over = took_over;
     pthread_mutex_unlock(&g_mu);
     pldmgr_on_change(on_pm_change);
-    if (pldmgr_start(g_ctx.quit, api_pm_ids, 0)) api_notice("pldmgr_failed", "Payload Manager thread could not start");
+    char icd[256]; snprintf(icd, sizeof icd, "%s/cache", g_dir); mkdir(icd, 0755);
+    snprintf(icd, sizeof icd, "%s/cache/icons", g_dir); mkdir(icd, 0755);
+    if (pldmgr_start(g_ctx.quit, api_pm_ids, 0, icd)) api_notice("pldmgr_failed", "Payload Manager thread could not start");
     if (port != base_port) {
         char d[300]; const char *why = instance_busy_reason();
         snprintf(d, sizeof d, "port %d is busy, using %d%s%s", base_port, port, why[0] ? ": " : "", why);
