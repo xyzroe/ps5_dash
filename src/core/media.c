@@ -303,6 +303,16 @@ static int send_file(http_conn_t *c, const http_req_t *r, const char *path, cons
     return 0;
 }
 
+void media_send_cached(http_conn_t *c, const http_req_t *r, const char *dir, const char *name) {
+    const char *dot = strrchr(name, '.');
+    size_t n = dot ? (size_t)(dot - name) : 0;
+    int ok = dir && dir[0] && n > 0 && n < 72 && strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == n &&
+             (!strcmp(dot, ".png") || !strcmp(dot, ".jpg") || !strcmp(dot, ".svg"));
+    char p[320];
+    if (ok) { snprintf(p, sizeof p, "%s/%s", dir, name); ok = !send_file(c, r, p, name, 1); }   /* name = content key */
+    if (!ok) http_send_error(c->fd, 404, "not_found");
+}
+
 void media_h_get(http_conn_t *c, const http_req_t *r) {
     char name[64] = "", p[256];
     const char *path = r->path;

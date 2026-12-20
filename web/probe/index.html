@@ -61,7 +61,11 @@ textarea,input[type=text]{font:inherit;font-size:18px;background:#0c0f15;color:#
 <div class="card"><h2>S4 — коды клавиш</h2>
 <p class="small muted">Нажмите «Начать», затем нажимайте кнопку, которую просит страница (10 с на каждую, потом пропуск).</p>
 <button id="s4-start">Начать</button> <span class="keyq" id="s4-q"></span>
-<table id="s4-tab"></table><pre id="s4-log"></pre></div>
+<table id="s4-tab"></table><pre id="s4-log"></pre>
+<h3>S4 — Тачпад (нажмите)</h3>
+<p class="small muted">Нажмите «Тачпад: начать», затем в течение 6 секунд НАЖМИТЕ на тачпад (клик по сенсорной панели) 1–2 раза.
+Записываются все события страницы; список попадёт в отчёт (s4.touchpad).</p>
+<button id="s4-touch">Тачпад: начать</button> <span class="keyq" id="s4-touch-q"></span><pre id="s4-touch-log"></pre></div>
 
 <div class="card"><h2>S5 — SSE (≥10 мин и rest mode)</h2>
 <div id="s5" class="small"></div>
@@ -89,7 +93,7 @@ textarea,input[type=text]{font:inherit;font-size:18px;background:#0c0f15;color:#
 var $ = function (id) { return document.getElementById(id); };
 var isPS5 = /PlayStation/i.test(navigator.userAgent);
 var S = { ua: navigator.userAgent, ps5: isPS5, started: new Date().toISOString(), fw: '', s3: { auto: {}, visual: {} },
-          s4: { targets: {}, log: [], gamepad: null }, s5: {}, answers: {}, notes: '' };
+          s4: { targets: {}, log: [], gamepad: null, touchpad: null }, s5: {}, answers: {}, notes: '' };
 
 function xhr(method, url, body, cb) {
   var x = new XMLHttpRequest();
@@ -316,6 +320,44 @@ $('run-all').onclick = function () {
     if (!id) { run('S6', '&action=status'); return; }
     run(id, id === 'S8' ? '&pm_id=' + encodeURIComponent($('pm-id').value) : '', next);
   })();
+};
+/* S4 touchpad (ux3): every document/window event for 6 s, nothing prevented, the full list goes to the report */
+var TOUCH_EV = ['keydown', 'keyup', 'keypress', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu',
+  'mousemove', 'pointerdown', 'pointerup', 'pointermove', 'pointercancel', 'pointerover', 'pointerout',
+  'touchstart', 'touchend', 'touchmove', 'touchcancel', 'wheel', 'mousewheel', 'focus', 'blur', 'focusin', 'focusout',
+  'visibilitychange', 'popstate', 'hashchange', 'resize', 'scroll', 'select', 'gamepadconnected', 'gamepaddisconnected'];
+function touchRec(e, t0) {
+  var r = { t: Date.now() - t0, type: e.type, phase: e.eventPhase, target: e.target && e.target.tagName ? e.target.tagName + (e.target.id ? '#' + e.target.id : '') : String(e.target === window ? 'window' : e.target === document ? 'document' : e.target) };
+  if (e.key !== undefined) { r.key = e.key; r.code = e.code; r.keyCode = e.keyCode; r.which = e.which; }
+  if (e.button !== undefined) { r.button = e.button; r.buttons = e.buttons; r.x = e.clientX; r.y = e.clientY; r.detail = e.detail; }
+  if (e.pointerType !== undefined) { r.pointerType = e.pointerType; r.pointerId = e.pointerId; r.isPrimary = e.isPrimary; }
+  if (e.touches !== undefined) { r.touches = e.touches.length; r.changed = e.changedTouches ? e.changedTouches.length : 0; }
+  if (e.deltaY !== undefined) { r.deltaX = e.deltaX; r.deltaY = e.deltaY; r.deltaMode = e.deltaMode; }
+  if (e.type === 'visibilitychange') r.hidden = document.hidden;
+  if (e.type === 'popstate' || e.type === 'hashchange') r.href = location.href;
+  r.trusted = e.isTrusted; r.prevented = e.defaultPrevented;
+  return r;
+}
+$('s4-touch').onclick = function () {
+  var t0 = Date.now(), evs = [], moves = 0, left = 6;
+  var tp = S.s4.touchpad = { started: new Date().toISOString(), ms: 6000, events: evs, moves_skipped: 0, done: false };
+  var h = function (e) {
+    if (e.type === 'mousemove' || e.type === 'pointermove' || e.type === 'touchmove' || e.type === 'scroll') { if (++moves > 10) { tp.moves_skipped++; return; } }
+    if (evs.length < 150) evs.push(touchRec(e, t0));
+    $('s4-touch-log').textContent = evs.slice(-10).map(function (r) { return r.t + 'ms ' + r.type + ' ' + r.target + (r.key !== undefined ? ' key=' + r.key + ' keyCode=' + r.keyCode : '') + (r.button !== undefined ? ' button=' + r.button : ''); }).join('\n');
+  };
+  for (var i = 0; i < TOUCH_EV.length; i++) { document.addEventListener(TOUCH_EV[i], h, true); window.addEventListener(TOUCH_EV[i], h, true); }
+  history.pushState({ p: 2 }, '');
+  $('s4-touch-q').textContent = 'Нажмите тачпад… ' + left + ' с';
+  var iv = setInterval(function () {
+    left--;
+    $('s4-touch-q').textContent = left > 0 ? 'Нажмите тачпад… ' + left + ' с' : 'Готово: ' + evs.length + ' событий';
+    if (left > 0) return;
+    clearInterval(iv);
+    for (var k = 0; k < TOUCH_EV.length; k++) { document.removeEventListener(TOUCH_EV[k], h, true); window.removeEventListener(TOUCH_EV[k], h, true); }
+    tp.done = true; tp.count = evs.length;
+    save();
+  }, 1000);
 };
 $('s4-start').onclick = function () { S.s4.targets = {}; s4i = -1; history.pushState({ p: 1 }, ''); s4next(); };
 $('show').onclick = function () {

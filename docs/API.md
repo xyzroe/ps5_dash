@@ -1,4 +1,4 @@
-# ps5-dash REST API `/api/v1` (contract, M1 + M2 + M4)
+# ps5-dash REST API `/api/v1` (contract, M1 + M2 + M4 + ux3)
 
 Changed only in `main`. Types: `web/src/types.ts` (UI + mock server), JSON schemas: `docs/schemas/`.
 Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009 only while a foreign service holds 10000, see `server.fallback_port`; the copy moves back to 10000 by itself when it is free, the `fallback_port` notice disappears and the shortcut is rewritten).
@@ -36,21 +36,25 @@ Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009 o
 | `GET info` | — | 200 `ServerInfo` |
 | `GET settings` | — | 200 `{rev, settings}` |
 | `PUT settings` | `{settings?: Partial<Settings>, rev?}` or bare `Partial<Settings>` (merged) | 200 `{rev, settings}` · 409 · 422 |
+| `POST settings/reset` | — | 200 `{rev, settings}`: every setting back to its default except `port`; tiles, groups, uploads stay |
 | `GET config` | — | 200 config.json document (`docs/schemas/config.schema.json`) |
 | `PUT config` | full config with `rev` | 200 `{ok, rev}` · 409 · 422 · 428 |
 | `GET export` | — | config.json as attachment `ps5-dash-config.json` |
 | `POST import` | config document (any schema_version ≤ 2, migrated; `rev` ignored) | 200 `{ok, rev}` · 422 |
+| `POST import/fs` | `{"path": "/mnt/usb0/x.json"}` — config file on the console's disks (rules of `GET fs`, ≤ 512 KB) | like `POST import` · 400 `bad_path` · 403 `outside` · 404 · 413 · 415 |
+| `POST export/fs` | `{"dir": "/mnt/usb0/backup", "name": "ps5-dash-config.json"}` — name `[A-Za-z0-9._-]{1,64}` ending `.json`, no leading dot; existing whitelisted folder; written via a temp file + rename, never through a symlink | 200 `{ok, path}` · 400 `bad_path` · 403 `outside` · 404 · 415 (target is not a regular file) |
 | `POST tiles` | `TileInput` (or `{tile: TileInput, rev?}`); manual: `name` + `url` required | 201 `{rev, tile}`; id `man:u<N>` (or `sig:<signatureId>`) |
 | `PATCH tiles/{id}` | partial `TileInput`; `id` URL-encoded (`man%3Au1` or `man:u1`) | 200 `{rev, tile}` · 404 · 422 |
 | `DELETE tiles/{id}` | — | 200 `{ok, rev}` · 404 |
-| `POST tiles/{id}/launch`, `…/update` | optional `?slot=<slot key>` (URL-encoded, from `tile.pm.slots`) | 202 `{ok, task}` — result via SSE `task`; 503 `pm_unavailable`/`pm_api_disabled`/`pm_too_old`; 409 `not_installed`/`already_running`/`busy`/`no_update`/`ambiguous_slot`/`pm_status_unknown`/`no_pm_id`; 400 `bad_slot`; 404 `no_such_tile` |
-| `POST pm/refresh` | — | 202 (info + `status?refresh=1` for every pm_id in the background) · 409 `busy` |
+| `POST tiles/{id}/launch` | optional `?slot=<slot key>` (URL-encoded, from `tile.pm.slots`) | 202 `{ok, task}` — result via SSE `task`; 503 `pm_unavailable`/`pm_api_disabled`/`pm_too_old`; 409 `not_installed`/`already_running`/`busy`/`ambiguous_slot`/`pm_status_unknown`/`no_pm_id`; 400 `bad_slot`; 404 `no_such_tile` |
+| `POST tiles/{id}/stop` | — | 200 `{ok, stopped}` — see “Stop” below · 409 `not_stoppable`/`not_running`/`stop_unavailable`/`stop_refused` · 500 `stop_failed` · 404 |
+| `GET pm/catalog` | — | 200 `{payloads: [{id, name, installed}]}` — Payload Manager's catalog (binding a tile to a payload) |
 | `POST icons` | raw PNG/SVG body (≤ 256 KB, ≤ 1024×1024; SVG without script/handlers/external refs) | 201 `{ok, name: "u<N>.png", url, icon: "upload:u<N>.png"}` · 413 `body_too_large` · 415 `unsupported_type` · 422 `unsafe_svg`/`too_big_dimensions` · 409 `too_many_icons` (64) |
 | `DELETE icons/{name}` | — | 200 · 400 `bad_name` · 404 |
 | `POST background` | raw JPEG/PNG body (≤ 4 MB, ≤ 8192 px) | 201 `{ok, name: "b<N>.jpg", url, background: {kind: "upload", value}}` · 413 · 415 · 422 · 409 `too_many_backgrounds` (12) |
 | `POST background/import` | `{"path": "/mnt/usb0/x.jpg"}` — picture on the console (see `GET fs`) | 201 like `POST background` · 400 `bad_path` · 403 `outside` · 404 · 413 · 415 · 409 |
 | `POST icons/import` | `{"path": "/mnt/usb0/x.png"}` — PNG on the console as an own icon | 201 like `POST icons` · 400 · 403 · 404 · 413 · 415 · 422 · 409 |
-| `GET fs` · `GET fs?path=<abs>` | — | console picture picker: `{roots:[{path}]}` (existing ones of /data, /mnt/usb0–7, /mnt/ext0–7) or `{path, parent, entries:[{name, dir}\|{name, size}], truncated}` (folders + *.jpg/jpeg/png, no hidden names, ≤ 400; symlinks leading out of the root are hidden) · 400 `bad_path` · 403 `outside` · 404 |
+| `GET fs` · `GET fs?path=<abs>[&kind=picture\|json]` | — | console file picker (backgrounds, icons, config import/export): `{roots:[{path}]}` (existing ones of /data, /mnt/usb0–7, /mnt/ext0–7) or `{path, parent, entries:[{name, dir}\|{name, size}], truncated}` (folders + *.jpg/jpeg/png, or *.json with `kind=json`; no hidden names, ≤ 400; symlinks leading out of the root are hidden) · 400 `bad_path` · 403 `outside` · 404 |
 | `GET fs/file?path=<abs>` | — | the picture (JPEG/PNG ≤ 4 MB, `Cache-Control: no-store`) for the preview · 400/403/404/413/415 |
 | `DELETE backgrounds/{name}` | — | 200 (if it was the current background, settings fall back to the default colour) · 400 `bad_name` · 404 |
 | `GET diag` | — | attachment `ps5-dash-diag.json`: server, notices, tile count, SSE clients, log tail |
@@ -60,27 +64,39 @@ Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009 o
 | `POST shortcut` | `{action: "reinstall"\|"remove"}` | 202 `Shortcut` (work runs in its own thread; result in the next `GET shortcut`/`state`) · 422 |
 | `POST shutdown` | — | 202; used by a newer copy to take the port over (single instance). A newer copy also finds older ones by process name (`ps5-dash.elf` / `ps5-dash-probe.elf`) and sends SIGTERM (same graceful quit), SIGKILL after 3 s |
 | `GET /`, `/index.html`, `/assets/*` | — | embedded UI: gzip if `Accept-Encoding: gzip`, `ETag` + 304; HTML `no-cache`, `app-<hash>.*` immutable 1 year. Dev: files in `/data/ps5-dash/www/` override (notice `dev_mode`) |
-| `GET /bg/p/<name>.svg` · `/bg/u/b<N>.jpg\|png` · `/icon/u<N>.png\|svg` | — | built-in patterns, uploaded/imported backgrounds and icons (embedded), patterns (embedded), uploads; `ETag`/304; SVG with `Content-Security-Policy: default-src 'none'; sandbox` and `nosniff`. Names are validated strictly (no paths) |
+| `GET /bg/p/<name>.svg` · `/bg/u/b<N>.jpg\|png` · `/icon/u<N>.png\|svg` · `/icon/pm/<key>.png\|jpg\|svg` | — | (`/icon/pm/`: Payload Manager icons from the cache, immutable) built-in patterns, uploaded/imported backgrounds and icons (embedded), patterns (embedded), uploads; `ETag`/304; SVG with `Content-Security-Policy: default-src 'none'; sandbox` and `nosniff`. Names are validated strictly (no paths) |
 
 Body limits: 64 KB by default, `POST icons` 256 KB, `POST background` 4 MB, `POST import`/`PUT config` 1 MB
 (larger `Content-Length` → 413 before the body is read). Uploads are the raw file; the type is taken from the
 content (magic bytes / SVG root), never from the name; stored names are generated by the server.
 
-## Payload Manager (M4)
-ps5-dash talks to PM at `http://<console LAN IP>:8084/api/v1/` (owner rule: the interface address, loopback only
-if no interface is up; `host_ip` in `server`), with `X-PLDMGR-Request: 1`, `Host: <ip>:8084` and no Origin —
-the browser cannot (PM rejects foreign Origin). `GET info` at start and every 10 min; `GET status?id=` for every
-pm_id of the tiles (cache; also after each config change), `refresh=1` only on `POST pm/refresh`.
+## Payload Manager (M4, ux3)
+ps5-dash talks to PM at `http://<console LAN IP>:8084/` (owner rule: the interface address; `host_ip` in `server`),
+with `X-PLDMGR-Request: 1`, `Host: <ip>:8084` and no Origin — the browser cannot (PM rejects foreign Origin).
+`GET /api/v1/info` at start, every 10 min while PM is usable and every 30 s while it is missing / API off (there is no
+manual refresh any more); `GET /api/v1/status?id=` for every pm_id of the tiles (cache; also after each config
+change). Catalog and icons come from PM's own UI routes (not part of its Payload API): `GET /repository_payloads`
+(ids, names, `icon_key`, source; for `GET pm/catalog`) and `GET /repository_icons?source=<id>` (`{icons: {key:
+data-URI}}`, ≤ 12 KB each). The icon of every watched pm_id is decoded, checked by content (PNG/JPEG, SVG without
+script/handlers/external refs) and cached as `<data>/cache/icons/<icon_key>.<ext>` (files no tile refers to are
+deleted); the tile gets `pm_icon: "/icon/pm/<file>"`. No update checking at all (owner, ux3).
 Buttons (`tile.actions`, decided by the server): `launch` = API usable && installed && tile **not online** (hidden
-while it runs; also hidden 20 s after a successful launch); `update` = API usable && some slot `update_available &&
-updatable`. Both hidden while a task of the tile runs. Timeouts: launch 30 s, update 180 s, status 20 s/90 s.
+while it runs; also hidden 20 s after a successful launch, and while a launch runs). Timeouts: launch 30 s, status 20 s.
 `state.pldmgr`: `{checked, available, reachable, enabled, api, version, error, detail, host, port, checked_at,
-refreshed_at, refreshing, watched, tasks: [{id, tile, action}]}`; `error` = `pm_unavailable` (no answer on 8084),
+catalog, watched, tasks: [{id, tile, action}]}`; `error` = `pm_unavailable` (no answer on 8084),
 `pm_api_disabled` (UI: “turn on the API in PM settings”), `pm_too_old` (api < 1).
-`tile.pm`: `{id, known, installed, error, task, slots: [{slot, kind, installed_version, latest_version,
-update_available, updatable, reason, stale}], installed_version, latest_version, update_available, stale}`.
+`tile.pm`: `{id, known, installed, error, task, slots: [{slot, kind}]}`.
+
+### Stop (`POST tiles/{id}/stop`, owner ux3)
+PM's Payload API has no stop, so ps5-dash ends the process itself (`src/core/pstop.c`): running processes from
+sysctl `KERN_PROC` (the same list as discovery level A) are matched against the signature's `match.process`
+(anchored `^…`, minire, case-insensitive). Only config tiles from a signature with `match.process`, bound to a PM
+payload that PM reports installed, and online (`actions.stop`). Never: our own pid, pid ≤ 1, names starting with
+`Sce`/`sce`, `mini-syscore`, `kernel`, `init`, `ps5-dash*`, `pldmgr*`; more than 4 matches = `stop_refused`. SIGTERM,
+up to 1.5 s, then SIGKILL; the tile is re-checked at once. Host builds: `PS5DASH_TEST_PROCS="<pid>:<name>,…"` only.
+
 Task errors (`code` in SSE `task`) are PM's own codes (`busy`, `ambiguous_slot`, `not_installed`, `not_in_catalog`,
-`local_slot`, `source_removed`, `not_allowed`, `download_failed`, `launch_failed`, `internal_error`, `bad_request`,
+`local_slot`, `source_removed`, `not_allowed`, `launch_failed`, `internal_error`, `bad_request`,
 `forbidden`, `api_disabled`, `not_found`) or `pm_timeout`/`pm_unavailable`/`pm_bad_reply`; the UI has a text for each.
 
 ## State (`GET state`)
@@ -91,14 +107,14 @@ Task errors (`code` in SSE `task`) are PM's own codes (`busy`, `ambiguous_slot`,
               "config_readonly": false, "signatures": 73, "host_ip": "192.168.1.50", "network": true },
   "settings": { …config.settings… }, "groups": [],
   "tiles": [ { "id": "man:u1", "name": {"en": "NAS", "ru": "NAS"}, "icon": null, "url": "http://{host}:8080/",
-               "state": "online", "rttMs": 3, "lastStatus": null, "version": null, "source": "manual",
+               "state": "online", "rttMs": 3, "lastStatus": null, "pm_icon": null, "source": "manual",
                "signatureId": null, "check": {"type": "http", "port": 8080, "path": "/", "expect": []},
                "pinned": true, "hidden": false, "order": 0, "groupId": null,
                "pm_id": null, "pm": null,
-               "actions": {"open": true, "launch": false, "update": false, "edit": true} } ],
+               "actions": {"open": true, "launch": false, "stop": false, "edit": true, "pin": false, "unpin": false} } ],
   "scan": { "available": true, "status": "idle", "mode": "quick", "done": 68, "total": 68, "found": 3, "new": 1,
             "lastAt": 1797731457, "lastMs": 420, "intervalS": 60, "services": 3, "processes": true,
-            "filedesc": "off", "hostIp": "192.168.1.50", "network": true },
+            "hostIp": "192.168.1.50", "network": true },
   "shortcut": { "titleId": "DASH10000", "state": "installed", "present": true, "port": 10000, "ip": "192.168.1.50",
                 "deeplink": "http://192.168.1.50:10000/", "error": null, "hung": false, "at": 1797731457 },
   "pldmgr": {"available": true, "version": "0.6.5", "…": "…"},
@@ -108,18 +124,24 @@ Task errors (`code` in SSE `task`) are PM's own codes (`busy`, `ambiguous_slot`,
 ```
 - `host_ip`/`network`: the console interface address (see "Addresses" below); `network: false` = no interface, loopback
   fallback, the UI shows "no network".
+- `server.repo`: project page for the footer (build constant `REPO_URL`, Makefile).
 - Found tiles (discovery layer, M2) come after the config tiles: `source: "discovered"`, `pinned: false`,
-  `actions.edit: false`, `actions.pin: true` and
+  `actions.pin: true` and
   `"discovery": {"port", "kind": "http|banner|tcp", "unknown", "new", "inactive", "present", "title", "firstSeen", "lastSeen"}`.
   Ids: `sig:<signatureId>` (recognised) or `unk:<port>` (unknown: `name: null`, the client shows
   "Unknown service :port"; `hidden: true` unless `settings.show_unknown`). A found service that the config already
   covers (same signature, or a config tile checking the same port) is not repeated. `inactive`: not pinned and not seen
   for 24 h (the UI puts it in a collapsed "Inactive" group); forgotten after 7 days.
-- `scan.status`: `idle` | `running`; `filedesc`: always `off` (level A' rejected: S2 FAIL on PS5 12.60; the field stays for schema compatibility).
+- `scan.status`: `idle` | `running`.
 - `shortcut.state`: `idle` | `running` | `installed` | `unchanged` | `removed` | `failed` | `timeout`; `hung: true` = an
   AppInstUtil call never returned, no further attempts until restart.
 - `state`: `checking` (new/changed check, not yet run) · `online` · `offline` · `unknown` (check `none`).
-- `lastStatus` (offline only): last HTTP status, `-1` refused, `-2` timeout, `-3` malformed reply.
+- `lastStatus` (offline only): last HTTP status, `-1` refused, `-2` timeout.
+- `actions` (ux3): `edit` is always true — every visible tile is edited directly; for a found tile the UI pins it
+  (`POST discovered/{id}/pin`) and then PATCHes the changes as overrides. `pin` = found tile; `unpin` = config tile
+  from a signature (`DELETE tiles/{id}`: it comes back as a found tile while it runs); `stop`, `launch`: see below.
+- `TileInput.icon`: `"pm"` (Payload Manager icon), `"glyph:<name>"`, `"upload:<file>"` or `null` = automatic
+  (`settings.icon_source`: `pm` (default) = the payload's PM icon when the server has one, else a glyph; `builtin`).
 - Notice codes: `fallback_port`, `config_from_bak`, `config_broken`, `config_newer`, `dev_mode`,
   `signatures_invalid`, `health_failed`, `pldmgr_failed`.
 - Settings added in M4: `background.blur` (0–20 px), `tile_alpha` (40–100 %); `background.value` is validated per kind.
@@ -127,6 +149,8 @@ Task errors (`code` in SSE `task`) are PM's own codes (`busy`, `ambiguous_slot`,
   `header_color` (`"auto"` or `#rrggbb`, default `auto`). Built-in photos were removed: background kind `builtin`
   (schema 1, old UIs, imports) is accepted and turned into the default pattern `dots`; `/bg/b/*` is gone.
   `/data/ps5-dash/bg/` (photos written by M4 builds) is no longer read and may be deleted.
+- ux3 (still schema 2, read leniently): `settings.icon_source` (`pm`|`builtin`, default `pm`); check type `tcp` removed
+  (read as `http`, written back as `http` on the next save).
 
 ## Addresses (owner requirement 2026-12-20)
 Every local connection - health, scan, probe, Payload Manager client - goes to the console **interface address**
@@ -154,10 +178,12 @@ used only when no interface exists. Tile links: the UI replaces `{host}` with th
   Regex dialect (`src/core/minire.c`): literals, `.`, classes, `\d \w \s`, `* + ?`, `^ $`, case-insensitive.
 
 ## Health checks
-On the console interface address: `tcp` = connect, `http` = `GET path`, only the status line is read; ok = status in
-`expect`, or any status < 500 if `expect` is empty. Timeout 1.5 s. Online tiles every `health_interval_s` (5 s),
-offline ones every 30 s. Hysteresis: a failed check of an online tile is retried after 1 s; the second failure in a
-row makes it offline (a stopped service is offline after ≤ interval + ~2.5 s; one dropped connect does not blink).
+On the console interface address, one type `http` (or `none` = off; `tcp` in old configs/imports is read as `http`):
+connect, `GET path`, only the status line is read. Refused / connect timeout → failed. A valid HTTP status line →
+ok if in `expect`, or any status < 500 if `expect` is empty. Accepted but no HTTP answer (FTP banner, TLS, binary,
+silence until the timeout, close/reset) → ok with status 0: the service is alive. Timeout 1.5 s. Online tiles every
+`health_interval_s` (5 s), offline ones every 30 s. Hysteresis: a failed check of an online tile is retried after
+1 s; the second failure in a row makes it offline (a stopped service is offline after ≤ interval + ~2.5 s).
 
 ## SSE (`GET events`)
 `retry: 3000`, then events (one-line JSON data), heartbeat comment `: ping` every 15 s:
@@ -168,7 +194,6 @@ row makes it offline (a stopped service is offline after ≤ interval + ~2.5 s; 
 - `scan` `Scan` — scan started / progress / finished (same object as `state.scan`).
 - `resync` `{reason: "discovery"|"netif"}` — found services or the interface address changed: reload `state`.
 - `toast` `{code}` — reserved.
-- `task` `{id, tile, pm_id, action: launch|update, status: running|done|error, elapsed_s, code, updated?, version?,
-  previous_version?}` — Payload Manager task: `running` at start and about every 2 s, then `done`/`error`.
+- `task` `{id, tile, pm_id, action: launch, status: running|done|error, elapsed_s, code}` — Payload Manager task: `running` at start and about every 2 s, then `done`/`error`.
 - `pldmgr` `{}` — PM status/cache changed: reload `state`. `media` `{}` — uploads changed: reload `state`.
 Fallback without EventSource or after 3 stream errors: `GET state` every 5 s with `If-None-Match`.

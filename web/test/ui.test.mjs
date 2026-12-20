@@ -78,28 +78,46 @@ test('D-pad: arrows move focus over the grid, F2 menu traps focus, Escape restor
   w.close(); mock.close();
 });
 
-test('add, edit and delete a tile through the dialogs; client validation shown', async () => {
-  const mock = await startMock();
+test('add, edit and delete a tile through the dialogs: port + path only, no address/TCP; client validation shown', async () => {
+  const mock = await startMock({ scenario: 'pm' });
   const w = await open(mock, 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15');
   const d = w.document;
+  const save = () => Array.from(d.querySelectorAll('.modal .btn')).find((b) => b.textContent === 'Save').click();
   d.getElementById('btn-add').click();
-  await until(() => d.querySelector('.modal input'));
-  const inputs = d.querySelectorAll('.modal input');
-  inputs[1].value = 'http://{host}:7777/';
-  Array.from(d.querySelectorAll('.modal .btn')).find((b) => b.textContent === 'Save').click();
+  await until(() => d.getElementById('tile-name'));
+  assert.equal(d.querySelector('.modal input[type=url]'), null, 'no address field');
+  assert.deepEqual(Array.from(d.querySelectorAll('[data-name="check"] .seg-item')).map((b) => b.getAttribute('data-value')), ['http', 'none'], 'no TCP option');
+  assert.ok(d.getElementById('tile-group') && d.getElementById('tile-pm'), 'group and PM binding always shown');
+  save();
   assert.equal(d.querySelector('.form-error').textContent, 'Enter a name', 'client-side validation');
-  inputs[0].value = 'My NAS';
-  Array.from(d.querySelectorAll('.modal .btn')).find((b) => b.textContent === 'Save').click();
+  d.getElementById('tile-name').value = 'My NAS';
+  save();
+  assert.match(d.querySelector('.form-error').textContent, /port/);
+  d.getElementById('tile-port').value = '7777';
+  d.getElementById('tile-path').value = '/ui';
+  // PM binding: chosen from the catalog, not typed
+  d.getElementById('tile-pm').click();
+  await until(() => d.querySelectorAll('.modal').length === 2 && /FTP server/.test(d.querySelectorAll('.modal')[1].textContent));
+  Array.from(d.querySelectorAll('.modal')[1].querySelectorAll('.menu-item')).find((b) => /kstuff/.test(b.textContent)).click();
+  await until(() => d.querySelectorAll('.modal').length === 1);
+  assert.match(d.getElementById('tile-pm').textContent, /kstuff/);
+  save();
   await until(() => d.querySelectorAll('[data-tile]').length === 4, 7000);
-  assert.equal(mock.state.tiles[3].name.en, 'My NAS');
+  const t = mock.state.tiles[3];
+  assert.equal(t.name.en, 'My NAS'); assert.equal(t.url, 'http://{host}:7777/ui');
   assert.equal(d.querySelector('.modal'), null);
-  // edit mode: Enter/click on a tile opens the editor
+  // edit mode: buttons under the tiles (no icon over the tile), click on a tile opens the editor
   d.getElementById('btn-edit').click();
+  assert.ok(d.querySelector('[data-act="edit"][data-for="man:u4"]'), 'edit button under the tile');
+  assert.equal(d.querySelector('[data-tile="man:u4"] .tile-edit'), null, 'nothing drawn over the tile');
   d.querySelector('[data-tile="man:u4"]').click();
-  await until(() => d.querySelector('.modal input'));
-  d.querySelectorAll('.modal input')[0].value = 'NAS 2';
-  Array.from(d.querySelectorAll('.modal .btn')).find((b) => b.textContent === 'Save').click();
+  await until(() => d.getElementById('tile-name'));
+  assert.equal(d.getElementById('tile-port').value, '7777'); assert.equal(d.getElementById('tile-path').value, '/ui');
+  d.getElementById('tile-name').value = 'NAS 2';
+  save();
   await until(() => mock.state.tiles[3].name.en === 'NAS 2');
+  const patch = mock.state.log.filter((x) => x.m === 'PATCH').pop().b;
+  assert.equal('url' in patch, false, 'unchanged port/path are not sent');
   // delete with confirmation
   await until(() => !d.querySelector('.modal'));
   d.querySelector('[data-tile="man:u4"]').click();
@@ -108,6 +126,23 @@ test('add, edit and delete a tile through the dialogs; client validation shown',
   await until(() => d.querySelectorAll('.modal').length === 2);
   Array.from(d.querySelectorAll('.modal')[1].querySelectorAll('.btn')).find((b) => b.textContent === 'Delete').click();
   await until(() => mock.state.tiles.length === 3);
+  w.close(); mock.close();
+});
+
+test('pinned signature tile: edited directly, pin/unpin separate, no delete', async () => {
+  const mock = await startMock({ scenario: 'pm' });
+  const w = await open(mock); const d = w.document;
+  d.getElementById('btn-edit').click();
+  assert.ok(d.querySelector('[data-act="unpin"][data-for="man:u2"]'), 'unpin is its own button');
+  d.querySelector('[data-tile="man:u2"]').click();
+  await until(() => d.getElementById('tile-name'));
+  assert.equal(Array.from(d.querySelectorAll('.modal .btn')).some((b) => b.textContent === 'Delete'), false);
+  d.getElementById('tile-path').value = '/transmission/web/';
+  Array.from(d.querySelectorAll('.modal .btn')).find((b) => b.textContent === 'Save').click();
+  await until(() => mock.state.log.some((x) => x.m === 'PATCH' && x.id === 'man:u2' && x.b.url === 'http://{host}:9091/transmission/web/'));
+  await until(() => !d.querySelector('.modal'));
+  d.querySelector('[data-act="unpin"][data-for="man:u2"]').click();
+  await until(() => !mock.state.tiles.some((x) => x.id === 'man:u2'));
   w.close(); mock.close();
 });
 
@@ -138,7 +173,7 @@ test('SSE unavailable (flaky): polling mode is shown and state still updates', a
   w.close(); mock.close();
 });
 
-test('M2: unknown/new found tiles, inactive group, scan button, pin in edit mode, settings card', async () => {
+test('M2: unknown/new found tiles, inactive group, scan button, pin + edit of a found tile, settings card', async () => {
   const mock = await startMock({ scenario: 'discovery' });
   try {
     const w = await open(mock);
@@ -154,9 +189,16 @@ test('M2: unknown/new found tiles, inactive group, scan button, pin in edit mode
     assert.equal(mock.state.lastScanMode, 'quick');
     await until(() => /Scanning/.test(d.getElementById('btn-scan').textContent));
     d.getElementById('btn-edit').click();
-    await until(() => d.querySelector('[data-tile="unk:8123"] .tile-edit'));
-    d.querySelector('[data-tile="unk:8123"]').click();
+    await until(() => d.querySelector('[data-act="pin"][data-for="unk:8123"]'));
+    d.querySelector('[data-act="pin"][data-for="unk:8123"]').click();
     await until(() => mock.state.pinned && mock.state.pinned[0] === 'unk:8123');
+    // editing a found tile pins it with the changes as overrides
+    await until(() => d.querySelector('[data-tile="sig:ftpsrv"]'));
+    d.querySelector('[data-tile="sig:ftpsrv"]').click();
+    await until(() => d.getElementById('tile-name'));
+    d.getElementById('tile-name').value = 'My FTP';
+    Array.from(d.querySelectorAll('.modal .btn')).find((b) => b.textContent === 'Save').click();
+    await until(() => mock.state.pinned.includes('sig:ftpsrv') && mock.state.log.some((x) => x.m === 'PATCH' && x.id === 'sig:ftpsrv' && x.b.name.en === 'My FTP'));
     w.location.hash = '#/settings';
     await until(() => d.getElementById('card-discovery'));
     assert.ok(/installed/.test(d.getElementById('shortcut-state').textContent) && /192\.168\.1\.50:10000/.test(d.getElementById('shortcut-state').textContent));

@@ -5,6 +5,7 @@
 #include "../src/core/jsonp.h"
 #include "../src/core/media.h"
 #include "../src/core/pldmgr.h"
+#include "../src/core/pstop.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,13 +17,10 @@ static int g_fail, g_n;
 static void test_pm_parse(void) {
     pm_status_t st; memset(&st, 0, sizeof st);
     const char *ok = "{\"ok\":true,\"id\":\"x\",\"installed\":true,\"slots\":[{\"slot\":\"repo/x@1\",\"kind\":\"repo\","
-                     "\"installed_version\":\"v1\",\"latest_version\":\"v2\",\"update_available\":true,\"updatable\":false,"
-                     "\"reason\":\"source_removed\",\"stale\":true}]}";
+                     "\"installed_version\":\"v1\",\"latest_version\":\"v2\",\"update_available\":true}]}";
     CHECK(pldmgr_parse_status(ok, &st) == 0);
     CHECK(st.installed == 1 && st.nslots == 1);
-    CHECK(!strcmp(st.slots[0].slot, "repo/x@1") && !strcmp(st.slots[0].latest_version, "v2"));
-    CHECK(st.slots[0].update_available == 1 && st.slots[0].updatable == 0 && st.slots[0].stale == 1);
-    CHECK(!strcmp(st.slots[0].reason, "source_removed"));
+    CHECK(!strcmp(st.slots[0].slot, "repo/x@1") && !strcmp(st.slots[0].kind, "repo"));
     CHECK(pldmgr_parse_status("{\"ok\":true,\"installed\":false,\"slots\":[]}", &st) == 0 && !st.installed && !st.nslots);
     CHECK(pldmgr_parse_status("{\"ok\":false,\"error\":\"api_disabled\"}", &st) == -1 && !strcmp(st.error, "api_disabled"));
     CHECK(pldmgr_parse_status("<html>", &st) == -1 && !strcmp(st.error, "bad_reply"));
@@ -41,13 +39,56 @@ static void test_pm_parse(void) {
     char enc[64]; pldmgr_urlenc("repo/ftp srv@1a~", enc, sizeof enc); CHECK(!strcmp(enc, "repo%2Fftp%20srv%401a~"));
     /* without a PM answer every action is 503 */
     char task[16]; const char *err = NULL;
-    CHECK(pldmgr_action("sig:x", "x", 0, "launch", "", task, sizeof task, &err) == 503 && !strcmp(err, "pm_unavailable"));
-    CHECK(pldmgr_action("sig:x", "", 0, "launch", "", task, sizeof task, &err) == 409 && !strcmp(err, "no_pm_id"));
-    int l = 1, u = 1; jbuf_t j; jb_init(&j);
-    pldmgr_tile_json(&j, "x", 0, &l, &u); CHECK(!l && !u && strstr(j.buf, "\"known\":false"));
+    CHECK(pldmgr_launch("sig:x", "x", 0, "", task, sizeof task, &err) == 503 && !strcmp(err, "pm_unavailable"));
+    CHECK(pldmgr_launch("sig:x", "", 0, "", task, sizeof task, &err) == 409 && !strcmp(err, "no_pm_id"));
+    int l = 1; jbuf_t j; jb_init(&j);
+    pldmgr_tile_json(&j, "x", 0, &l); CHECK(!l && strstr(j.buf, "\"known\":false") && !strstr(j.buf, "version"));
     jb_free(&j); jb_init(&j);
-    pldmgr_tile_json(&j, "", 0, &l, &u); CHECK(!strcmp(j.buf, "null"));
+    pldmgr_tile_json(&j, "", 0, &l); CHECK(!strcmp(j.buf, "null"));
     jb_free(&j);
+}
+
+static void test_pm_catalog(void) {
+    static pm_cat_t c[8];
+    const char *multi = "{\"sources\":[{\"id\":\"default\",\"icons_revision\":\"r\",\"payloads\":["
+        "{\"id\":\"ftpsrv\",\"name\":\"FTP server\",\"icon_key\":\"k1\",\"source_id\":\"default\"},"
+        "{\"id\":\"bad id that is far too long for the payload manager id field xx\"},"
+        "{\"id\":\"noicon\",\"name\":\"N\",\"icon_key\":\"../x\"}]},"
+        "{\"id\":\"src2\",\"payloads\":[{\"id\":\"ftpsrv\",\"name\":\"dup\"},{\"id\":\"kstuff\",\"icon_key\":\"k2\"}]}]}";
+    int n = pldmgr_parse_catalog(multi, c, 8);
+    CHECK(n == 3 && !strcmp(c[0].id, "ftpsrv") && !strcmp(c[0].icon_key, "k1") && !strcmp(c[0].source, "default"));
+    CHECK(!strcmp(c[1].id, "noicon") && !c[1].icon_key[0]);                   /* invalid key dropped */
+    CHECK(!strcmp(c[2].id, "kstuff") && !strcmp(c[2].source, "src2") && !strcmp(c[2].name, "kstuff"));
+    CHECK(pldmgr_parse_catalog("{\"payloads\":[{\"id\":\"a\"}]}", c, 8) == 1 && !strcmp(c[0].source, "default"));
+    CHECK(pldmgr_parse_catalog("<html>", c, 8) == -1);
+    static unsigned char buf[4096]; size_t len = 0;
+    const char *icons = "{\"icons\":{\"k1\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAQCAIAAAAAAAAAAAAAAElFTkSuQmCC\",\"k2\":\"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjxzY3JpcHQ+eDwvc2NyaXB0Pjwvc3ZnPg==\","
+                        "\"k3\":\"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4IiBoZWlnaHQ9IjgiPjxyZWN0IHdpZHRoPSI4IiBoZWlnaHQ9IjgiLz48L3N2Zz4=\",\"k4\":\"data:image/png;base64,AAAA\",\"k5\":\"data:text/html;base64,AAAA\"}}";
+    CHECK(pldmgr_find_icon(icons, "k1", buf, sizeof buf, &len) == MT_PNG && len == 45 && buf[1] == 'P');
+    CHECK(pldmgr_find_icon(icons, "k2", buf, sizeof buf, &len) == MT_NONE && !len);   /* script in SVG */
+    CHECK(pldmgr_find_icon(icons, "k3", buf, sizeof buf, &len) == MT_SVG);
+    CHECK(pldmgr_find_icon(icons, "k4", buf, sizeof buf, &len) == MT_NONE);           /* not an image */
+    CHECK(pldmgr_find_icon(icons, "k5", buf, sizeof buf, &len) == MT_NONE);           /* not data:image */
+    CHECK(pldmgr_find_icon(icons, "k9", buf, sizeof buf, &len) == MT_NONE);
+    CHECK(pldmgr_find_icon(icons, "k1", buf, 11, &len) == MT_NONE);                   /* over the cap */
+    CHECK(pldmgr_find_icon(icons, "../k1", buf, sizeof buf, &len) == MT_NONE);
+}
+
+static void test_pstop(void) {
+    int pids[] = { 1, 50, 51, 52, 60, 61, 62, 63, 64, 65, 66 };
+    char names[][PLAT_COMM_MAX] = { "init", "SceShellCore", "transmission", "ps5-dash.elf", "pldmgr.elf", "sceSysCore",
+                                    "web-file-mgr", "elfldr.elf", "mini-syscore.elf", "transmission", "foo" };
+    int out[PSTOP_MAX];
+    CHECK(pstop_select("^transmission", pids, names, 11, 999, out) == 2 && out[0] == 51 && out[1] == 65);
+    CHECK(pstop_select("^transmission", pids, names, 11, 51, out) == 1 && out[0] == 65);        /* never self */
+    CHECK(pstop_select("^pldmgr", pids, names, 11, 999, out) == 0);                             /* PM protected */
+    CHECK(pstop_select("^Sce", pids, names, 11, 999, out) == 0 && pstop_select("^sce", pids, names, 11, 999, out) == 0);
+    CHECK(pstop_select("^ps5-dash", pids, names, 11, 999, out) == 0);
+    CHECK(pstop_select("^mini", pids, names, 11, 999, out) == 0 && pstop_select("^init", pids, names, 11, 999, out) == 0);
+    CHECK(pstop_select("transmission", pids, names, 11, 999, out) == -1);                      /* not anchored */
+    CHECK(pstop_select("^.", pids, names, 11, 999, out) == -1 && pstop_select("", pids, names, 11, 999, out) == -1);
+    CHECK(pstop_select("^.*", pids, names, 11, 999, out) == -1);                                /* > PSTOP_MAX */
+    CHECK(pstop_select("^nothing", pids, names, 11, 999, out) == 0);
 }
 
 static void test_media(void) {
@@ -107,6 +148,8 @@ static void test_settings(void) {
 
 int main(void) {
     test_pm_parse();
+    test_pm_catalog();
+    test_pstop();
     test_media();
     test_settings();
     printf("test_m4: %d checks, %d failed\n", g_n, g_fail);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // XHR client (works on every WebKit; fetch is not needed). Mutations carry X-PS5Dash-Request: 1 (CSRF marker).
-import { FsList, Settings, State, Tile, TileInput, ScanStatus, ShortcutStatus } from './types';
+import { FsList, PmCatalog, Settings, State, Tile, TileInput, ScanStatus, ShortcutStatus } from './types';
 
 export class ApiError extends Error {
   status: number; code: string; detail: string;
@@ -45,12 +45,17 @@ export const api = {
   importConfig: (cfg: unknown) => request<{ ok: boolean; rev: number }>('POST', 'import', cfg),
   getConfig: () => request<any>('GET', 'config'),
   putConfig: (cfg: unknown) => request<{ ok: boolean; rev: number }>('PUT', 'config', cfg),
-  tileAction: (id: string, action: 'launch' | 'update', slot?: string) =>
-    request<{ ok: boolean; task: string }>('POST', 'tiles/' + encodeURIComponent(id) + '/' + action + (slot ? '?slot=' + encodeURIComponent(slot) : '')),
-  pmRefresh: () => request<{ ok: boolean }>('POST', 'pm/refresh'),
+  launch: (id: string, slot?: string) =>
+    request<{ ok: boolean; task: string }>('POST', 'tiles/' + encodeURIComponent(id) + '/launch' + (slot ? '?slot=' + encodeURIComponent(slot) : '')),
+  stop: (id: string) => request<{ ok: boolean; stopped: number }>('POST', 'tiles/' + encodeURIComponent(id) + '/stop'),
+  pmCatalog: () => request<PmCatalog>('GET', 'pm/catalog'),
+  resetSettings: () => request<{ rev: number; settings: Settings }>('POST', 'settings/reset'),
+  exportFs: (dir: string, name: string) => request<{ ok: boolean; path: string }>('POST', 'export/fs', { dir: dir, name: name }),
+  importFs: (path: string) => request<{ ok: boolean; rev: number }>('POST', 'import/fs', { path: path }),
   uploadIcon: (f: Blob) => upload<{ ok: boolean; name: string; url: string; icon: string }>('icons', f),
   uploadBackground: (f: Blob) => upload<{ ok: boolean; name: string; url: string }>('background', f),
-  fsList: (path: string) => request<FsList>('GET', 'fs' + (path ? '?path=' + encodeURIComponent(path) : '')),
+  fsList: (path: string, kind?: 'picture' | 'json') =>
+    request<FsList>('GET', 'fs' + (path ? '?path=' + encodeURIComponent(path) + (kind && kind !== 'picture' ? '&kind=' + kind : '') : '')),
   importBackground: (path: string) => request<{ ok: boolean; name: string; url: string }>('POST', 'background/import', { path: path }),
   importIcon: (path: string) => request<{ ok: boolean; name: string; url: string; icon: string }>('POST', 'icons/import', { path: path }),
   deleteBackground: (name: string) => request<{ ok: boolean }>('DELETE', 'backgrounds/' + encodeURIComponent(name)),

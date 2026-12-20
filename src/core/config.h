@@ -13,7 +13,9 @@
 #define CFG_MAX_PORTS   32
 #define CFG_NAME_MAX    256     /* serialized {"lang":"text",...} object */
 
-enum { CHECK_NONE = 0, CHECK_TCP = 1, CHECK_HTTP = 2 };
+/* "http": GET path; a connection that answers no HTTP (banner, TLS, silence) still counts as online (health.c).
+   The old "tcp" type is read as "http" (migration, docs/CLEANUP.md). */
+enum { CHECK_NONE = 0, CHECK_HTTP = 2 };
 
 typedef struct {
     char id[40];            /* "man:u1" (manual) or "sig:<signature id>" */
@@ -39,6 +41,7 @@ typedef struct {
     int bg_blur;            /* px, 0..20 (M4) */
     int bg_scale;           /* pattern scale in %, 50..300, step 10 (schema 2) */
     char header_color[8];   /* "auto" or #rrggbb: text colour of the header (schema 2) */
+    char icon_source[8];    /* default tile icon: "pm" (Payload Manager catalog icon) | "builtin" (glyph by keywords) */
     int tile_alpha;         /* tile background opacity in %, 40..100 (M4) */
     int health_interval_s, scan_interval_s, show_offline, show_unknown;
     int extra_ports[CFG_MAX_PORTS], nextra, exclude_ports[CFG_MAX_PORTS], nexclude;

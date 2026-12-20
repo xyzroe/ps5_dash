@@ -106,6 +106,7 @@ static int proc_list(proc_t **out) {
     return v ? n : -1;
 }
 
+#ifdef PS5DASH_PROBE   /* S1/S2 spikes: probe ELF only */
 int plat_spike_proclist(jbuf_t *j) {
     proc_t *v = NULL;
     int n = proc_list(&v);
@@ -211,6 +212,7 @@ int plat_spike_pcblist(jbuf_t *j) {
     free(b);
     return listen > 0 && !bad_len ? SPIKE_PASS : SPIKE_FAIL;
 }
+#endif /* PS5DASH_PROBE */
 
 /* ---- run-time library loading (no NEEDED entries) ---- */
 typedef int (*load_start_fn)(const char *, size_t, const void *, uint32_t, void *, int *);
@@ -241,8 +243,7 @@ static int ensure_lib(const char *lib, jbuf_t *j) {
     return ok ? 0 : -1;
 }
 
-/* S7 (console language via dlsym) removed: it brought the payload down on 12.60 (report 0bf6fe7); the UI language
-   comes from the browser / settings. */
+#ifdef PS5DASH_PROBE   /* S6 spike: probe ELF only (the app uses src/ps5/shortcut.c) */
 
 /* ---- S6: home-screen tile, in process ---- */
 #define TILE_ID  "DASH10000"
@@ -355,6 +356,7 @@ done:
     jb_obj_end(j);
     return res;
 }
+#endif /* PS5DASH_PROBE */
 
 /* ---- shared helpers (ps5util.h) ---- */
 #include "ps5util.h"
@@ -384,6 +386,17 @@ int plat_proclist(char (*names)[PLAT_COMM_MAX], int max) {
    and are never touched. */
 #include <sys/syscall.h>
 void plat_set_process_name(const char *name) { syscall(SYS_thr_set_name, -1, name); }
+
+int plat_proc_pids(int *pids, char (*names)[PLAT_COMM_MAX], int max) {
+    proc_t *v = NULL;
+    int n = proc_list(&v), k = 0;
+    for (int i = 0; i < n && k < max; i++) {
+        if (v[i].stat == 5) continue;
+        pids[k] = v[i].pid; snprintf(names[k], PLAT_COMM_MAX, "%s", v[i].comm); k++;
+    }
+    free(v);
+    return n < 0 ? -1 : k;
+}
 
 int plat_peer_pids(int *pids, int max) {
     static const char *const ours[] = { "ps5-dash.elf", "ps5-dash-probe.elf" };
