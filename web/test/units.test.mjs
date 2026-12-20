@@ -106,3 +106,15 @@ test('backgrounds: urls only for valid values; icons map by keyword', () => {
   assert.equal(U.glyphFor('transmission'), 'download');
   assert.equal(U.glyphFor('zzz'), null);
 });
+
+test('PS5 key map (probe S4, 12.60): key/keyCode, code is ignored', () => {
+  const k = (key, keyCode) => U.keyAction({ key, keyCode, code: 'Unidentified' });
+  assert.equal(k('ArrowUp', 38), 'up'); assert.equal(k(undefined, 40), 'down');
+  assert.equal(k('ArrowLeft', 37), 'left'); assert.equal(k('', 39), 'right');
+  assert.equal(k('Escape', 27), 'back'); assert.equal(k(undefined, 27), 'back');
+  assert.equal(k('F2', 113), 'menu'); assert.equal(k('F3', 114), 'settings');
+  assert.equal(k('F5', 116), 'prev'); assert.equal(k('F6', 117), 'next');
+  assert.equal(k('F7', 118), 'l2'); assert.equal(k('F8', 119), 'r2');
+  assert.equal(k('Enter', 13), 'ok');
+  assert.equal(k('a', 65), null);
+});
