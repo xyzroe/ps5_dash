@@ -35,4 +35,6 @@ int fspick_is_picture(const char *name);
 void fspick_h_list(http_conn_t *c, const http_req_t *r);
 void fspick_h_file(http_conn_t *c, const http_req_t *r);
 void fspick_h_import(http_conn_t *c, const http_req_t *r);
+/* POST /api/v1/icons/import {path}: a PNG from a disk as an own icon (console has no file input) */
+void fspick_h_import_icon(http_conn_t *c, const http_req_t *r);
 #endif

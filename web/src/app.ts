@@ -13,6 +13,8 @@ export const app = {
   route: 'home' as 'home' | 'settings',
   refresh: function () { /* set by main */ },
   render: function () { /* set by main */ },
+  /** switch the page in place: no history entries (Circle must stay the browser's back / exit) */
+  go: function (_r: 'home' | 'settings') { /* set by main */ },
 };
 
 export const isConsole = typeof navigator !== 'undefined' && /PlayStation/i.test(navigator.userAgent || '');

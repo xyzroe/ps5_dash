@@ -46,6 +46,9 @@ int media_name_ok(const char *name, char prefix);
 int media_store_bg(const unsigned char *d, size_t n, char *name, size_t cap, const char **code, const char **detail);
 /* reply 201 for a stored background and publish the change */
 void media_bg_stored(http_conn_t *c, const char *name);
+/* icons: same as above for an imported icon (PNG/SVG checks of the upload) */
+int media_store_icon(const unsigned char *d, size_t n, char *name, size_t cap, const char **code, const char **detail);
+void media_icon_stored(http_conn_t *c, const char *name);
 
 void media_h_icon_upload(http_conn_t *c, const http_req_t *r);
 void media_h_icon_delete(http_conn_t *c, const http_req_t *r);

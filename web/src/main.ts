@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Boot: first render from one GET state, then live updates (SSE, fallback polling). Hash routes: #/ and #/settings.
+// Boot: first render from one GET state, then live updates (SSE, fallback polling). Pages home/settings live in memory (no history
+// entries, so Circle stays the browser's back/exit); #/settings in the URL is only read as a deep link.
 import './style.css';
 import { api } from './api';
 import { app, errText } from './app';
@@ -43,7 +44,16 @@ function route(): void {
   focusFirst();
 }
 
+function go(r: 'home' | 'settings'): void {
+  app.route = r;
+  // drop a deep-link hash in place (replaceState adds no history entry)
+  if (location.hash && history.replaceState) history.replaceState(null, '', location.pathname + location.search);
+  render();
+  focusFirst();
+}
+
 app.render = render;
+app.go = go;
 
 if (/PlayStation/i.test(navigator.userAgent || '')) document.documentElement.className += ' ps5-console';
 setLang(resolveLang('auto'));
@@ -53,11 +63,13 @@ installDrag(root);
 installNav({
   intercept: function (k) { return !modalOpen() && moveKey(k); },
   back: function () {
-    if (closeModal()) return;
-    if (app.editMode) { app.editMode = false; render(); return; }
-    if (app.route === 'settings') location.hash = '#/';
+    if (closeModal()) return true;
+    if (app.editMode) { app.editMode = false; render(); return true; }
+    if (app.route === 'settings') { go('home'); return true; }
+    return false;
   },
-  settings: function () { if (!modalOpen()) location.hash = app.route === 'settings' ? '#/' : '#/settings'; },
+  // F3 toggles our settings; with a dialog open it is left to the browser (docs/M4-NOTES.md)
+  settings: function () { if (modalOpen()) return false; go(app.route === 'settings' ? 'home' : 'settings'); return true; },
   menu: function (el) {
     const id = el.getAttribute('data-tile');
     const tile = app.state && app.state.tiles.filter(function (x) { return x.id === id; })[0];

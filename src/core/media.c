@@ -231,6 +231,17 @@ int media_store_bg(const unsigned char *d, size_t n, char *name, size_t cap, con
     return store(d, n, 0, name, cap, code, detail);
 }
 
+int media_store_icon(const unsigned char *d, size_t n, char *name, size_t cap, const char **code, const char **detail) {
+    return store(d, n, 1, name, cap, code, detail);
+}
+
+void media_icon_stored(http_conn_t *c, const char *name) {
+    char out[200];
+    snprintf(out, sizeof out, "{\"ok\":true,\"name\":\"%s\",\"url\":\"/icon/%s\",\"icon\":\"upload:%s\"}", name, name, name);
+    http_send_json(c->fd, 201, out);
+    media_changed();
+}
+
 void media_bg_stored(http_conn_t *c, const char *name) {
     char out[200];
     snprintf(out, sizeof out, "{\"ok\":true,\"name\":\"%s\",\"url\":\"/bg/u/%s\",\"background\":{\"kind\":\"upload\",\"value\":\"%s\"}}", name, name, name);
@@ -242,11 +253,7 @@ static void upload(http_conn_t *c, const http_req_t *r, int icon) {
     char name[24]; const char *code, *detail;
     int st = store((const unsigned char *)r->body, r->body_len, icon, name, sizeof name, &code, &detail);
     if (st) { if (detail) http_send_error_detail(c->fd, st, code, detail); else http_send_error(c->fd, st, code); return; }
-    if (!icon) { media_bg_stored(c, name); return; }
-    char out[200];
-    snprintf(out, sizeof out, "{\"ok\":true,\"name\":\"%s\",\"url\":\"/icon/%s\",\"icon\":\"upload:%s\"}", name, name, name);
-    http_send_json(c->fd, 201, out);
-    media_changed();
+    if (!icon) media_bg_stored(c, name); else media_icon_stored(c, name);
 }
 void media_h_icon_upload(http_conn_t *c, const http_req_t *r) { upload(c, r, 1); }
 void media_h_bg_upload(http_conn_t *c, const http_req_t *r) { upload(c, r, 0); }

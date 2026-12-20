@@ -30,7 +30,10 @@ export function pickerRows(l: FsList, maxBytes: number): { kind: 'up' | 'root' |
   return out;
 }
 
-export function pickConsoleFile(maxBytes: number, onPicked: (name: string) => void): void {
+/** importer: background (default) or icon; onPicked gets the whole server answer */
+export function pickConsoleFile(maxBytes: number, onPicked: (name: string, res?: any) => void,
+  importer?: (path: string) => Promise<{ data: any }>): void {
+  const imp = importer || api.importBackground;
   const where = h('p.picker-path');
   const list = h('div.picker-list', { role: 'listbox' });
   const prevImg = h('img.picker-img', { alt: '' }) as HTMLImageElement;
@@ -68,7 +71,7 @@ export function pickConsoleFile(maxBytes: number, onPicked: (name: string) => vo
           if (r.tooBig) { toast(t('upload.too_large', { kb: Math.round(maxBytes / 1024) }), 'error'); return; }
           if (busy) return;
           busy = true; toast(t('picker.importing'));
-          api.importBackground(r.path).then(function (res) { busy = false; closeModal(); onPicked(res.data.name); },
+          imp(r.path).then(function (res) { busy = false; closeModal(); onPicked(res.data.name, res.data); },
             function (e) { busy = false; toast(errText(e), 'error'); });
         } }, icon(ic), h('span.picker-name', { text: r.kind === 'up' ? t('picker.up') : r.label }),
         r.kind === 'pic' ? h('span.picker-size', { text: fmtSize(r.size || 0) + (r.tooBig ? ' · ' + t('picker.too_big') : '') }) : null);

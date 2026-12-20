@@ -73,11 +73,12 @@ export function focusEl(el: HTMLElement | null): void {
 export function focusFirst(): void { const f = focusables(); if (f.length) focusEl(f[0]); }
 
 export interface NavHandlers {
-  back(): void; menu(el: HTMLElement): void;
+  /** Escape / Circle: close the top overlay; false = nothing to close, the browser keeps the key (history back / exit) */
+  back(): boolean; menu(el: HTMLElement): void;
   /** modes that take the D-pad over (tile move mode): return true if consumed */
   intercept?(k: Dir | 'ok' | 'back'): boolean;
-  /** Options (F3): open the settings */
-  settings?(): void;
+  /** Options (F3): toggle the settings; false = not handled, the browser keeps the key (its own menu) */
+  settings?(): boolean;
 }
 
 function isTextInput(el: Element | null): boolean {
@@ -104,9 +105,34 @@ export function jumpGroup(step: number): boolean {
   return false;
 }
 
+/** Input mode: "pad" after a D-pad / key action, "pointer" after a real pointer movement. In pad mode the PS5
+ *  browser's Cross is a native click at the (hidden) cursor position, which can sit over any element: such a click
+ *  is redirected to the element we focused. Native clicks have detail >= 1; element.click() and keyboard
+ *  activation have detail 0 and are never redirected (so our own redirect cannot fire twice). */
+let inputMode: 'pad' | 'pointer' = 'pointer';
+let lastPt: { x: number; y: number } | null = null;
+const POINTER_THRESHOLD = 6;
+export function getInputMode(): 'pad' | 'pointer' { return inputMode; }
+export function setInputMode(m: 'pad' | 'pointer'): void { inputMode = m; lastPt = null; }
+
+/** the click target is inside (or a label of) the focused element: the click is "ours" anyway */
+function onFocused(target: EventTarget | null, f: HTMLElement): boolean {
+  const t = target as Node | null;
+  if (!t) return false;
+  if (f === t || f.contains(t)) return true;
+  const lab = (t as Element).closest ? (t as Element).closest('label') as HTMLLabelElement | null : null;
+  return !!(lab && (lab.control === f || lab.contains(f)));
+}
+
+function padFocus(): HTMLElement | null {
+  const f = document.activeElement as HTMLElement | null;
+  return f && f !== document.body && f !== document.documentElement ? f : null;
+}
+
 export function installNav(handlers: NavHandlers): void {
   document.addEventListener('keydown', function (e: KeyboardEvent) {
     const act = keyAction(e);
+    if (act) setInputMode('pad');
     const dir = isDir(act) ? act : null;
     const active = document.activeElement;
     const text = isTextInput(active);
@@ -119,17 +145,37 @@ export function installNav(handlers: NavHandlers): void {
       if (move(dir)) e.preventDefault();
       return;
     }
-    if (act === 'back') { e.preventDefault(); handlers.back(); return; }
+    // only when something was closed: otherwise the browser goes back / closes itself as in every other PS5 app
+    if (act === 'back') { if (handlers.back()) e.preventDefault(); return; }
     if ((act === 'menu' || (e.key === 'm' && !text)) && active && (active as HTMLElement).hasAttribute('data-tile')) {
       e.preventDefault(); handlers.menu(active as HTMLElement); return;
     }
-    if (act === 'settings' && handlers.settings) { e.preventDefault(); handlers.settings(); return; }
+    if (act === 'settings' && handlers.settings) { if (handlers.settings()) e.preventDefault(); return; }
     if ((act === 'prev' || act === 'next') && !text) { if (jumpGroup(act === 'next' ? 1 : -1)) e.preventDefault(); }
   });
-  // Cross on the PS5 = a click on the focused element, with no key event: a mode that owns "ok" (tile move) gets it
-  // first, so the tile link does not open while moving
+  document.addEventListener('mousemove', function (e: MouseEvent) {
+    // synthetic mousemoves after scrolling repeat the same coordinates: only a real movement switches the mode
+    const p = { x: e.screenX || e.clientX, y: e.screenY || e.clientY };
+    if (!lastPt) { lastPt = p; return; }
+    if (Math.abs(p.x - lastPt.x) + Math.abs(p.y - lastPt.y) >= POINTER_THRESHOLD) inputMode = 'pointer';
+    lastPt = p;
+  }, true);
+  document.addEventListener('touchstart', function () { inputMode = 'pointer'; }, true);
+  // pad mode: a native press elsewhere must not move the focus away from our element
+  function guardPress(e: MouseEvent) {
+    if (inputMode !== 'pad' || !(e.detail >= 1)) return;
+    const f = padFocus();
+    if (f && !onFocused(e.target, f) && e.cancelable) e.preventDefault();
+  }
+  document.addEventListener('mousedown', guardPress, true);
   document.addEventListener('click', function (e: MouseEvent) {
-    if (handlers.intercept && handlers.intercept('ok')) { e.preventDefault(); e.stopPropagation(); }
+    // Cross on the PS5 = a click with no key event: a mode that owns "ok" (tile move) gets it first
+    if (handlers.intercept && handlers.intercept('ok')) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (inputMode !== 'pad' || !(e.detail >= 1)) return;
+    const f = padFocus();
+    if (!f || onFocused(e.target, f)) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    f.click();
   }, true);
   pollGamepad(handlers);
 }
