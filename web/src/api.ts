@@ -40,4 +40,34 @@ export const api = {
   deleteTile: (id: string) => request<{ ok: boolean; rev: number }>('DELETE', 'tiles/' + encodeURIComponent(id)),
   putSettings: (s: Partial<Settings>) => request<{ rev: number; settings: Settings }>('PUT', 'settings', s),
   importConfig: (cfg: unknown) => request<{ ok: boolean; rev: number }>('POST', 'import', cfg),
+  getConfig: () => request<any>('GET', 'config'),
+  putConfig: (cfg: unknown) => request<{ ok: boolean; rev: number }>('PUT', 'config', cfg),
+  tileAction: (id: string, action: 'launch' | 'update', slot?: string) =>
+    request<{ ok: boolean; task: string }>('POST', 'tiles/' + encodeURIComponent(id) + '/' + action + (slot ? '?slot=' + encodeURIComponent(slot) : '')),
+  pmRefresh: () => request<{ ok: boolean }>('POST', 'pm/refresh'),
+  uploadIcon: (f: Blob) => upload<{ ok: boolean; name: string; url: string; icon: string }>('icons', f),
+  uploadBackground: (f: Blob) => upload<{ ok: boolean; name: string; url: string }>('background', f),
+  deleteBackground: (name: string) => request<{ ok: boolean }>('DELETE', 'backgrounds/' + encodeURIComponent(name)),
+  deleteIcon: (name: string) => request<{ ok: boolean }>('DELETE', 'icons/' + encodeURIComponent(name)),
 };
+
+/** raw file body (no multipart): the server decides the type by content */
+export function upload<T>(path: string, f: Blob): Promise<Resp<T>> {
+  return new Promise(function (resolve, reject) {
+    const x = new XMLHttpRequest();
+    x.open('POST', '/api/v1/' + path, true);
+    x.timeout = 120000;
+    x.setRequestHeader('X-PS5Dash-Request', '1');
+    x.setRequestHeader('Content-Type', f.type || 'application/octet-stream');
+    x.onload = function () {
+      let data: any = null;
+      try { data = x.responseText ? JSON.parse(x.responseText) : null; } catch (e) { data = null; }
+      if (x.status >= 200 && x.status < 300) { resolve({ status: x.status, data: data, etag: null }); return; }
+      const err = data && data.error ? data.error : {};
+      reject(new ApiError(x.status, err.code || 'http_' + x.status, err.detail || ''));
+    };
+    x.onerror = function () { reject(new ApiError(0, 'network', '')); };
+    x.ontimeout = function () { reject(new ApiError(0, 'timeout', '')); };
+    x.send(f);
+  });
+}

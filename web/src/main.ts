@@ -9,17 +9,20 @@ import { focusFirst, installNav } from './nav';
 import { startLive } from './live';
 import { applyPatch } from './store';
 import { State } from './types';
+import { applyAppearance } from './theme';
+import { installDrag, moveKey } from './order';
+import { onTask, tasks } from './pm';
 import { openTile, renderApp, setLiveMode, updateTiles } from './views';
 
 const root = document.getElementById('app')!;
 
 function applySettings(s: State): void {
   setLang(resolveLang(s.settings.lang));
-  const html = document.documentElement;
-  let theme = s.settings.theme;
-  if (theme === 'auto') theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-  html.setAttribute('data-theme', theme);
-  html.style.setProperty('--accent', s.settings.accent);
+  applyAppearance(s.settings);
+  // tasks still running on the server (after a reload): keep their progress labels
+  const run = s.pldmgr && s.pldmgr.tasks ? s.pldmgr.tasks : [];
+  for (const id in tasks) if (!run.some(function (x) { return x.tile === id; })) delete tasks[id];
+  run.forEach(function (x) { if (!tasks[x.tile]) tasks[x.tile] = { action: x.action, elapsed: 0 }; });
 }
 
 function setState(s: State): void {
@@ -45,7 +48,9 @@ if (/PlayStation/i.test(navigator.userAgent || '')) document.documentElement.cla
 setLang(resolveLang('auto'));
 render();
 
+installDrag(root);
 installNav({
+  intercept: function (k) { return !modalOpen() && moveKey(k); },
   back: function () {
     if (closeModal()) return;
     if (app.editMode) { app.editMode = false; render(); return; }
@@ -67,6 +72,12 @@ api.state().then(function (r) {
     patch: function (p) { if (!app.state) return; app.state = applyPatch(app.state, p); updateTiles(p.tiles); },
     mode: function (m) { app.mode = m; setLiveMode(m); },
     etag: function () { return app.state ? app.state.etag : ''; },
+    task: function (ev) {
+      onTask(ev, function (id) {
+        const tl = app.state && app.state.tiles.filter(function (x) { return x.id === id; })[0];
+        if (tl) updateTiles([tl]);
+      });
+    },
   });
   app.refresh = live.refresh;
 }, function (e) {

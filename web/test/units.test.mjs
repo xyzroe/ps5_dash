@@ -67,3 +67,27 @@ test('i18n: plural rules and fallbacks', () => {
   assert.equal(U.resolveLang('auto', 'de-DE'), 'en');
   assert.equal(U.resolveLang('ru', 'en-US'), 'ru');
 });
+
+test('order: stepMove swaps inside a group and joins the neighbour group at an edge', () => {
+  const seq = [{ id: 'a', order: 0, groupId: null }, { id: 'b', order: 1, groupId: null }, { id: 'c', order: 0, groupId: 'g1' }];
+  assert.deepEqual(U.stepMove(seq, 'a', 1).map((p) => p.id), ['b', 'a', 'c']);
+  const x = U.stepMove(seq, 'b', 1);
+  assert.deepEqual(x.map((p) => [p.id, p.groupId]), [['a', null], ['b', 'g1'], ['c', 'g1']]);
+  assert.equal(U.stepMove(seq, 'a', -1), seq, 'no move past the start');
+  const tiles = [{ id: 't1', order: 5, groupId: 'g2' }, { id: 't2', order: 1, groupId: null }, { id: 't3', order: 0, groupId: 'g1' }, { id: 't4', order: 0, groupId: 'gone' }];
+  const groups = [{ id: 'g2', order: 1 }, { id: 'g1', order: 0 }];
+  assert.deepEqual(U.sequence(tiles, groups).map((p) => p.id), ['t4', 't2', 't3', 't1']);
+});
+
+test('backgrounds: urls only for valid values; icons map by keyword', () => {
+  assert.equal(U.bgUrl({ kind: 'builtin', value: 'bokeh' }), '/bg/b/bokeh.jpg');
+  assert.equal(U.bgUrl({ kind: 'pattern', value: 'hex' }), '/bg/p/hex.svg');
+  assert.equal(U.bgUrl({ kind: 'upload', value: 'b3.png' }), '/bg/u/b3.png');
+  assert.equal(U.bgUrl({ kind: 'upload', value: '../x.png' }), '');
+  assert.equal(U.bgUrl({ kind: 'builtin', value: 'a)b' }), '');
+  assert.match(U.bgStyle({ kind: 'builtin', value: 'bokeh', fit: 'contain' }), /background-size:contain/);
+  assert.equal(U.bgStyle({ kind: 'color', value: '#112233' }), 'background-color:#112233');
+  assert.equal(U.glyphFor('ftpsrv'), 'folder');
+  assert.equal(U.glyphFor('transmission'), 'download');
+  assert.equal(U.glyphFor('zzz'), null);
+});

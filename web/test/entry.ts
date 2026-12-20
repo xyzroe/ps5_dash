@@ -3,3 +3,6 @@
 export { pickNext } from '../src/nav';
 export { applyPatch, visibleTiles, resolveUrl, countByState } from '../src/store';
 export { t, setLang, pluralForm, resolveLang, pickName } from '../src/i18n';
+export { stepMove, sequence, renumber } from '../src/order';
+export { bgUrl, bgStyle } from '../src/theme';
+export { glyphFor } from '../src/icons';

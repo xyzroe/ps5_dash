@@ -66,7 +66,8 @@
       },
       "value": {
        "type": "string",
-       "maxLength": 127
+       "maxLength": 127,
+       "description": "color: \"\" or #rrggbb; builtin/pattern: [a-z0-9-]{1,40}; upload: b<N>.jpg|png"
       },
       "fit": {
        "enum": [
@@ -79,6 +80,12 @@
        "type": "number",
        "minimum": 0,
        "maximum": 0.9
+      },
+      "blur": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 20,
+       "description": "px, CSS filter on the background layer (M4)"
       }
      }
     },
@@ -120,6 +127,12 @@
        }
       }
      }
+    },
+    "tile_alpha": {
+     "type": "integer",
+     "minimum": 40,
+     "maximum": 100,
+     "description": "tile/card background opacity in % (M4)"
     }
    }
   },
@@ -201,7 +214,8 @@
        "string",
        "null"
       ],
-      "maxLength": 95
+      "maxLength": 95,
+      "description": "glyph:<name> (built-in), upload:u<N>.png|svg (POST icons), or a signature icon id; null = automatic"
      },
      "check": {
       "type": "object",
