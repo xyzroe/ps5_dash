@@ -40,6 +40,14 @@ void api_notice(const char *code, const char *detail) {
     registry_bump();
 }
 
+static void api_notice_clear(const char *code) {
+    pthread_mutex_lock(&g_mu);
+    for (int i = 0; i < g_nnotice; i++)
+        if (!strcmp(g_notice[i].code, code)) { memmove(&g_notice[i], &g_notice[i + 1], sizeof *g_notice * (size_t)(g_nnotice - i - 1)); g_nnotice--; break; }
+    pthread_mutex_unlock(&g_mu);
+    registry_bump();
+}
+
 /* ---- runtime tile (cfg lock held) ---- */
 static void disc_meta_json(jbuf_t *j, const disc_meta_t *m);
 static void tile_runtime_json(jbuf_t *j, const cfg_tile_t *raw, const disc_meta_t *dm) {

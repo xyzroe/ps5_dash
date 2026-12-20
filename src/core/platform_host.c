@@ -3,6 +3,7 @@
 #include "platform.h"
 #include "log.h"
 #include <stdio.h>
+#include <string.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -24,7 +25,6 @@ int plat_spike_shortcut(const char *action, int port, jbuf_t *j) {
 
 /* ---- M2 ---- */
 int plat_proclist(char (*names)[PLAT_COMM_MAX], int max) { (void)names; (void)max; return -1; }
-int plat_listen_ports(int *ports, int max) { (void)ports; (void)max; return -1; }
 const char *plat_app_root(void) {
     const char *e = getenv("PS5DASH_APP_ROOT");
     return e && *e ? e : "run-data/user-app";
@@ -44,3 +44,31 @@ int plat_appinst_uninstall(const char *titleid, int *rc, char *err, size_t cap) 
     lg("host: appinst uninstall %s (simulated)", titleid);
     return 0;
 }
+
+/* host: peers are found over HTTP only (tests run several copies on purpose), unless PS5DASH_HOST_PEERS=1
+   (tests/instance.sh, value = absolute directory of the binaries): then processes started from that directory
+   with basename ps5-dash / ps5-dash-probe count as peers (other checkouts running tests are never touched),
+   like the exact process names on the console */
+#include <signal.h>
+#include <stdlib.h>
+#include <unistd.h>
+void plat_set_process_name(const char *name) { (void)name; }
+int plat_peer_pids(int *pids, int max) {
+    const char *e = getenv("PS5DASH_HOST_PEERS");
+    if (!e || e[0] != '/') return -1;
+    size_t el = strlen(e);
+    FILE *f = popen("ps -axo pid=,stat=,comm=", "r");
+    if (!f) return -1;
+    char line[512];
+    int k = 0, self = getpid();
+    while (k < max && fgets(line, sizeof line, f)) {
+        int pid = 0; char st[16], comm[400];
+        if (sscanf(line, "%d %15s %399[^\n]", &pid, st, comm) != 3 || pid == self || st[0] == 'Z') continue;
+        const char *b = strrchr(comm, '/'); b = b ? b + 1 : comm;
+        if (strncmp(comm, e, el) || comm[el] != '/' || strchr(comm + el + 1, '/')) continue;
+        if (!strcmp(b, "ps5-dash") || !strcmp(b, "ps5-dash-probe")) pids[k++] = pid;
+    }
+    pclose(f);
+    return k;
+}
+int plat_kill(int pid, int sig) { return kill(pid, sig); }

@@ -30,6 +30,10 @@ int net_http_split(const char *raw, size_t len, const char **body) {
 }
 
 int net_http_req(const char *method, int port, const char *path, const char *extra_headers, int timeout_ms, char *body, size_t cap) {
+    return net_http_req_at(netif_addr(), method, port, path, extra_headers, timeout_ms, body, cap);
+}
+
+int net_http_req_at(in_addr_t addr, const char *method, int port, const char *path, const char *extra_headers, int timeout_ms, char *body, size_t cap) {
     if (cap) body[0] = 0;
     long deadline = now_ms() + timeout_ms;
     int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -37,7 +41,7 @@ int net_http_req(const char *method, int port, const char *path, const char *ext
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
     struct sockaddr_in a; memset(&a, 0, sizeof a);
     a.sin_family = AF_INET; a.sin_port = htons((unsigned short)port);
-    a.sin_addr.s_addr = netif_addr();
+    a.sin_addr.s_addr = addr;
     int rc = -1;
     char *raw = NULL;
     if (connect(fd, (struct sockaddr *)&a, sizeof a) && errno != EINPROGRESS) goto out;

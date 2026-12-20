@@ -20,6 +20,8 @@ void api_init(const api_ctx_t *ctx, const char *data_dir);
 int api_config_port(void);
 /* after the listener is up */
 void api_set_server(int port, int base_port, int took_over);
+/* the reclaim thread moved the server back to the base port: update state, deeplink (shortcut) and clients */
+void api_port_moved(int port);
 /* visible in GET state "notices" and the UI banner (code is translated by the client) */
 void api_notice(const char *code, const char *detail);
 

@@ -75,8 +75,24 @@ extern const unsigned char g_signatures_json[];
 extern const unsigned int g_signatures_json_len;
 #endif
 
+/* reclaim thread: the base port became free, the server now listens there */
+static void on_port_moved(int port) {
+    g_port = port;
+#ifndef PS5DASH_PROBE
+    api_port_moved(port);
+#endif
+    char ip[64], m[160];
+    int net = netif_ip(ip, sizeof ip);
+    snprintf(m, sizeof m, "%s: moved to http://%s:%d/", APP_NAME, net ? ip : "<no network>", port);
+    lg("%s", m);
+    plat_notify(m);
+}
+static void on_term(int sig) { (void)sig; g_quit = 1; }   /* a newer copy asks us to quit */
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
+    signal(SIGTERM, on_term);
+    plat_set_process_name(APP_NAME ".elf");   /* elfldr names payloads "payload.elf"; peers are found by this name */
     g_start = time(NULL);
     char path[256];
     const char *dir = plat_data_dir();
@@ -142,15 +158,16 @@ int main(void) {
     memcpy(routes, core_routes, sizeof core_routes);
     probe_init(g_port, &g_quit, PS5DASH_VERSION);
     memcpy(routes + ncore, probe_routes, sizeof *routes * probe_nroutes);
-    http_server_t s = { fd, g_port, routes, n, &g_quit, NULL };
+    http_server_t s = { fd, g_port, routes, n, &g_quit, NULL, 0, 0 };
 #else
     api_set_server(g_port, g_base, g_took_over);
     if (health_start(&g_quit)) api_notice("health_failed", "health thread could not start");
     api_m2_start();   /* discovery thread + home-screen shortcut (own thread with a timeout) */
-    http_server_t s = { fd, g_port, api_routes, api_nroutes, &g_quit, NULL };
+    http_server_t s = { fd, g_port, api_routes, api_nroutes, &g_quit, NULL, 0, 0 };
 #endif
+    if (g_port != g_base && instance_reclaim_start(g_base, &s, on_port_moved, &g_quit)) lg("instance: reclaim thread not started");
     http_serve(&s);
-    close(fd);
+    close(s.listen_fd);
 #ifndef PS5DASH_PROBE
     sse_wake_all();
 #endif

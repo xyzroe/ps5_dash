@@ -66,10 +66,14 @@ typedef struct {
     size_t nroutes;
     volatile int *quit;    /* loop ends when *quit != 0 */
     void *user;
+    volatile int swap_fd1;  /* != 0: another thread bound a new listening socket (fd + 1); the loop switches to it */
+    volatile int swap_port;
 } http_server_t;
 
 /* bind 0.0.0.0:port with SO_REUSEADDR; returns fd or -1 (errno kept) */
 int http_listen(int port);
 /* accept loop (poll 250 ms so *quit is noticed); returns when *quit is set */
 void http_serve(http_server_t *s);
+/* hands a new listening socket to a running http_serve (port reclaim); the old one is closed by the loop */
+void http_swap_listen(http_server_t *s, int fd, int port);
 #endif
