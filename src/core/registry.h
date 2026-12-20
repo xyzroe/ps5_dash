@@ -35,4 +35,9 @@ long registry_rev(void);
 void registry_bump(void);
 /* called (outside the lock) when a tile's visible state changed */
 void registry_on_change(void (*cb)(const char *id));
+/* M2: signatures array node (valid while the process runs; signatures are loaded once at start) */
+const jnode_t *registry_signatures(void);
+/* M2: extra runtime tiles (discovery layer) that also get health entries; fn is called by registry_sync without the
+   registry lock held and must fill at most max tiles */
+void registry_set_extra(int (*fn)(const cfg_t *c, cfg_tile_t *out, int max));
 #endif

@@ -362,3 +362,55 @@ done:
     jb_obj_end(j);
     return res;
 }
+
+/* ---- shared helpers (ps5util.h) ---- */
+#include "ps5util.h"
+void *ps5_dsym(const char *lib, const char *name, int by_nid) { return dsym(lib, name, by_nid); }
+int ps5_load_lib(const char *lib) {
+    jbuf_t j; jb_init(&j);
+    int r = ensure_lib(lib, &j);
+    jb_free(&j);
+    return r;
+}
+
+/* ---- M2: level A (process names) and A' (listening ports, opt-in) ---- */
+int plat_proclist(char (*names)[PLAT_COMM_MAX], int max) {
+    proc_t *v = NULL;
+    int n = proc_list(&v), k = 0;
+    for (int i = 0; i < n && k < max; i++) {
+        if (v[i].stat == 5) continue;                   /* zombie */
+        snprintf(names[k++], PLAT_COMM_MAX, "%s", v[i].comm);
+    }
+    free(v);
+    return n < 0 ? -1 : k;
+}
+
+int plat_listen_ports(int *ports, int max) {
+    proc_t *v = NULL;
+    int n = proc_list(&v), k = 0;
+    if (n < 0) return -1;
+    for (int i = 0; i < n && k < max; i++) {
+        if (v[i].pid <= 1 || v[i].stat == 5) continue;
+        int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_FILEDESC, v[i].pid };
+        size_t len = 0;
+        char *b = sysctl_alloc(mib, 4, &len);
+        if (!b) continue;
+        for (char *p = b; p + offsetof(struct kinfo_file, kf_path) <= b + len && k < max;) {
+            struct kinfo_file *kf = (struct kinfo_file *)p;
+            if (kf->kf_structsize <= 0 || p + kf->kf_structsize > b + len) break;
+            p += kf->kf_structsize;
+            if (kf->kf_type != KF_TYPE_SOCKET || kf->kf_sock_type != SOCK_STREAM) continue;
+            int fam = 0, port = sa_port(&kf->kf_sa_local, &fam);
+            if (port <= 0) continue;
+            /* listening sockets have no peer: kf_sa_peer port 0 */
+            int pfam = 0, peer = sa_port(&kf->kf_sa_peer, &pfam);
+            if (peer > 0) continue;
+            int dup = 0;
+            for (int q = 0; q < k; q++) if (ports[q] == port) dup = 1;
+            if (!dup) ports[k++] = port;
+        }
+        free(b);
+    }
+    free(v);
+    return k;
+}

@@ -9,7 +9,8 @@ VERSION_STR ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 
 GEN   := build/gen
 CORE  := src/core/json.c src/core/http.c src/core/log.c src/core/task.c src/core/netclient.c \
          src/core/report.c src/core/instance.c src/core/jsonp.c src/core/config.c src/core/health.c \
-         src/core/registry.c src/core/sse.c src/core/static.c src/core/api.c
+         src/core/registry.c src/core/sse.c src/core/static.c src/core/api.c \
+         src/core/netif.c src/core/minire.c src/core/scan.c src/core/svcprobe.c src/core/discovery.c src/core/shortcut.c
 PROBE := src/probe/probe.c
 ASSETS_C := $(GEN)/hello_html.c $(GEN)/probe_html.c $(GEN)/icon0_png.c $(GEN)/signatures_json.c $(GEN)/web_assets.c
 ESBUILD ?= $(shell command -v esbuild 2>/dev/null || echo web/node_modules/.bin/esbuild)
@@ -42,21 +43,27 @@ $(GEN)/web_assets.c: web/dist/index.html tools/embed_web.py
 	@mkdir -p $(GEN); python3 tools/embed_web.py web/dist $@
 
 # ---- host ----
-build/host/test_core: tests/test_core.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C) src/core/*.h src/probe/*.h
+build/host/test_core: tests/test_core.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C) src/core/*.h src/core/*.inc src/probe/*.h
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_CFLAGS) -o $@ tests/test_core.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C)
-build/host/test_m1: tests/test_m1.c $(CORE) src/core/platform_host.c $(ASSETS_C) src/core/*.h
+build/host/test_m1: tests/test_m1.c $(CORE) src/core/platform_host.c $(ASSETS_C) src/core/*.h src/core/*.inc
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_CFLAGS) -o $@ tests/test_m1.c $(CORE) src/core/platform_host.c $(ASSETS_C)
-build/host/ps5-dash: src/main.c $(CORE) src/core/platform_host.c $(ASSETS_C) src/core/*.h
+build/host/test_m2: tests/test_m2.c $(CORE) src/core/platform_host.c $(ASSETS_C) src/core/*.h
+	@mkdir -p build/host
+	$(HOSTCC) $(HOST_CFLAGS) -o $@ tests/test_m2.c $(CORE) src/core/platform_host.c $(ASSETS_C)
+build/host/ps5-dash: src/main.c $(CORE) src/core/platform_host.c $(ASSETS_C) src/core/*.h src/core/*.inc
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_CFLAGS) -DPS5DASH_VERSION='"$(VERSION_STR)"' -o $@ src/main.c $(CORE) src/core/platform_host.c $(ASSETS_C)
-build/host/ps5-dash-probe: src/main.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C) src/core/*.h
+build/host/ps5-dash-probe: src/main.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C) src/core/*.h src/core/*.inc
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_CFLAGS) -DPS5DASH_PROBE -DPS5DASH_VERSION='"$(VERSION_STR)"' -o $@ src/main.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C)
-test-c: build/host/test_core build/host/test_m1 build/host/ps5-dash-probe build/host/ps5-dash
+test-c: build/host/test_core build/host/test_m1 build/host/test_m2 build/host/ps5-dash-probe build/host/ps5-dash
 	./build/host/test_core
 	./build/host/test_m1
+	./build/host/test_m2
+	tests/check-shortcut-dynlib.sh
+	tests/m2-api.sh build/host/ps5-dash
 	tests/smoke.sh build/host/ps5-dash-probe
 	tests/m1-api.sh build/host/ps5-dash
 test-web:
@@ -69,10 +76,10 @@ host: build/host/ps5-dash build/host/ps5-dash-probe
 ifdef PS5_PAYLOAD_SDK
 include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
 PS5_CFLAGS := -std=c11 -O2 $(WARN) -DPS5DASH_VERSION='"$(VERSION_STR)"'
-PS5_SRC := src/main.c $(CORE) src/ps5/platform_ps5.c $(ASSETS_C)
-build/ps5-dash.elf: $(PS5_SRC) src/core/*.h
+PS5_SRC := src/main.c $(CORE) src/ps5/platform_ps5.c src/ps5/shortcut.c $(ASSETS_C)
+build/ps5-dash.elf: $(PS5_SRC) src/core/*.h src/core/*.inc
 	$(CC) $(PS5_CFLAGS) -o $@ $(PS5_SRC) -lpthread
-build/ps5-dash-probe.elf: $(PS5_SRC) $(PROBE) src/core/*.h src/probe/*.h
+build/ps5-dash-probe.elf: $(PS5_SRC) $(PROBE) src/core/*.h src/core/*.inc src/probe/*.h
 	$(CC) $(PS5_CFLAGS) -DPS5DASH_PROBE -o $@ $(PS5_SRC) $(PROBE) -lpthread
 elf: build/ps5-dash.elf build/ps5-dash-probe.elf
 else

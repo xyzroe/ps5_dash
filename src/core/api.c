@@ -1,6 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "api.h"
 #include "config.h"
+#include "discovery.h"
+#include "netif.h"
+#include "shortcut.h"
+#include "svcprobe.h"
 #include "health.h"
 #include "json.h"
 #include "jsonp.h"
@@ -37,7 +41,8 @@ void api_notice(const char *code, const char *detail) {
 }
 
 /* ---- runtime tile (cfg lock held) ---- */
-static void tile_runtime_json(jbuf_t *j, const cfg_tile_t *raw) {
+static void disc_meta_json(jbuf_t *j, const disc_meta_t *m);
+static void tile_runtime_json(jbuf_t *j, const cfg_tile_t *raw, const disc_meta_t *dm) {
     static const char *const types[] = { "none", "tcp", "http" };
     cfg_tile_t t;
     registry_resolve(raw, &t);
@@ -52,7 +57,7 @@ static void tile_runtime_json(jbuf_t *j, const cfg_tile_t *raw) {
     if (has && h.rtt_ms >= 0) jb_kv_int(j, "rttMs", h.rtt_ms); else jb_kv_raw(j, "rttMs", NULL);
     if (has && h.state == HS_OFFLINE) jb_kv_int(j, "lastStatus", h.status); else jb_kv_raw(j, "lastStatus", NULL);
     jb_kv_raw(j, "version", NULL);
-    jb_kv_str(j, "source", raw->sig[0] ? "signature" : "manual");
+    jb_kv_str(j, "source", dm ? "discovered" : raw->sig[0] ? "signature" : "manual");
     jb_kv_str(j, "signatureId", raw->sig[0] ? raw->sig : NULL);
     jb_key(j, "check"); jb_obj_begin(j);
     jb_kv_str(j, "type", types[t.check_type]); jb_kv_int(j, "port", t.check_port); jb_kv_str(j, "path", t.check_path);
@@ -61,8 +66,10 @@ static void tile_runtime_json(jbuf_t *j, const cfg_tile_t *raw) {
     jb_arr_end(j); jb_obj_end(j);
     jb_kv_bool(j, "pinned", t.pinned); jb_kv_bool(j, "hidden", t.hidden); jb_kv_int(j, "order", t.order);
     jb_kv_str(j, "groupId", t.group[0] ? t.group : NULL);
+    if (dm) disc_meta_json(j, dm);
     jb_key(j, "actions"); jb_obj_begin(j);
-    jb_kv_bool(j, "open", t.url[0] != 0); jb_kv_bool(j, "launch", 0); jb_kv_bool(j, "update", 0); jb_kv_bool(j, "edit", 1);
+    jb_kv_bool(j, "open", t.url[0] != 0); jb_kv_bool(j, "launch", 0); jb_kv_bool(j, "update", 0); jb_kv_bool(j, "edit", dm == NULL);
+    jb_kv_bool(j, "pin", dm != NULL);
     jb_obj_end(j);
     jb_obj_end(j);
 }
@@ -85,11 +92,15 @@ static void server_json(jbuf_t *j) {
     jb_kv_int(j, "uptime", (long long)(time(NULL) - g_ctx.start));
     jb_kv_bool(j, "dev_mode", static_dev_active()); jb_kv_bool(j, "config_readonly", g_readonly);
     jb_kv_int(j, "signatures", registry_sig_count());
+    char ip[48]; int net = netif_ip(ip, sizeof ip);
+    jb_kv_str(j, "host_ip", ip); jb_kv_bool(j, "network", net);
     jb_obj_end(j);
 }
 
 static void state_etag(char *out, size_t cap) { snprintf(out, cap, "W/\"s%ld-c%ld\"", registry_rev(), g_cfg->rev); }
 
+static void disc_tiles_json(jbuf_t *j);
+static int extra_tiles(const cfg_t *c, cfg_tile_t *out, int max);
 static void state_json(jbuf_t *j) {
     char etag[64]; state_etag(etag, sizeof etag);
     jb_obj_begin(j);
@@ -106,9 +117,11 @@ static void state_json(jbuf_t *j) {
     }
     jb_arr_end(j);
     jb_key(j, "tiles"); jb_arr_begin(j);
-    for (int i = 0; i < g_cfg->ntiles; i++) { jb_val_comma(j); tile_runtime_json(j, &g_cfg->tiles[i]); }
+    for (int i = 0; i < g_cfg->ntiles; i++) { jb_val_comma(j); tile_runtime_json(j, &g_cfg->tiles[i], NULL); }
+    disc_tiles_json(j);
     jb_arr_end(j);
-    jb_key(j, "scan"); jb_obj_begin(j); jb_kv_bool(j, "available", 0); jb_kv_str(j, "status", "idle"); jb_obj_end(j);
+    jb_key(j, "scan"); disc_scan_json(j);
+    jb_key(j, "shortcut"); shortcut_status_json(j);
     jb_key(j, "pldmgr"); jb_obj_begin(j); jb_kv_bool(j, "available", 0); jb_obj_end(j);
     jb_key(j, "notices"); notices_json(j);
     jb_obj_end(j);
@@ -119,11 +132,16 @@ static void on_tile_change(const char *id) {
     jbuf_t j; jb_init(&j);
     pthread_mutex_lock(&g_mu);
     int i = cfg_tile_find(g_cfg, id);
-    if (i >= 0) {
+    static cfg_tile_t dt; static disc_meta_t dmeta;   /* under g_mu */
+    int disc = i < 0 && disc_get(g_cfg, id, &dt, &dmeta);
+    if (i >= 0 || disc) {
         char etag[64]; state_etag(etag, sizeof etag);
         jb_obj_begin(&j); jb_kv_str(&j, "etag", etag);
-        jb_key(&j, "tiles"); jb_arr_begin(&j); jb_val_comma(&j); tile_runtime_json(&j, &g_cfg->tiles[i]); jb_arr_end(&j);
+        jb_key(&j, "tiles"); jb_arr_begin(&j); jb_val_comma(&j);
+        if (disc) tile_runtime_json(&j, &dt, &dmeta); else tile_runtime_json(&j, &g_cfg->tiles[i], NULL);
+        jb_arr_end(&j);
         jb_obj_end(&j);
+        i = 0;
     }
     pthread_mutex_unlock(&g_mu);
     if (i >= 0 && !j.oom) sse_publish("state", j.buf);
@@ -169,6 +187,7 @@ static int commit(http_conn_t *c, cfg_t *nc) {
     memcpy(g_cfg, nc, sizeof *nc);
     registry_set_interval(g_cfg->s.health_interval_s);
     registry_sync(g_cfg);
+    disc_set_user(g_cfg, g_ctx.port);
     char d[48]; snprintf(d, sizeof d, "{\"config_rev\":%ld}", g_cfg->rev);
     sse_publish("config", d);
     return 0;
@@ -276,7 +295,7 @@ static void h_export(http_conn_t *c, const http_req_t *r) {
 
 static void send_tile(http_conn_t *c, int code, int idx) {   /* lock held */
     jbuf_t j; jb_init(&j);
-    jb_obj_begin(&j); jb_kv_int(&j, "rev", g_cfg->rev); jb_key(&j, "tile"); tile_runtime_json(&j, &g_cfg->tiles[idx]); jb_obj_end(&j);
+    jb_obj_begin(&j); jb_kv_int(&j, "rev", g_cfg->rev); jb_key(&j, "tile"); tile_runtime_json(&j, &g_cfg->tiles[idx], NULL); jb_obj_end(&j);
     send_jbuf(c->fd, code, &j, NULL);
 }
 
@@ -390,6 +409,8 @@ static void h_static(http_conn_t *c, const http_req_t *r) {
     if (static_serve(c->fd, r, r->path) < 0) http_send_error(c->fd, 404, "not_found");
 }
 
+#include "api_disc.inc"
+
 const http_route_t api_routes[] = {
     { "GET",    "/api/v1/state",         h_state },
     { "GET",    "/api/v1/events",        h_events },
@@ -405,13 +426,14 @@ const http_route_t api_routes[] = {
     { "DELETE", "/api/v1/tiles/*",       h_tile_item },
     { "POST",   "/api/v1/tiles/*",       h_tile_item },
     { "GET",    "/api/v1/diag",          h_diag },
-    { "POST",   "/api/v1/scan",          h_not_impl },
+    { "POST",   "/api/v1/scan",          h_scan },
+    { "POST",   "/api/v1/discovered/*",  h_discovered },
     { "POST",   "/api/v1/pm/refresh",    h_not_impl },
     { "POST",   "/api/v1/icons",         h_not_impl },
     { "POST",   "/api/v1/background",    h_not_impl },
     { "DELETE", "/api/v1/backgrounds/*", h_not_impl },
-    { "GET",    "/api/v1/shortcut",      h_not_impl },
-    { "POST",   "/api/v1/shortcut",      h_not_impl },
+    { "GET",    "/api/v1/shortcut",      h_shortcut },
+    { "POST",   "/api/v1/shortcut",      h_shortcut },
     { "POST",   "/api/v1/shutdown",      h_shutdown },
     { "GET",    "/api/*",                h_api_404 },
     { "POST",   "/api/*",                h_api_404 },
@@ -439,8 +461,11 @@ void api_init(const api_ctx_t *ctx, const char *data_dir) {
     else if (rc == CFG_BROKEN) api_notice("config_broken", notice);
     else if (rc == CFG_NEWER) api_notice("config_newer", notice);
     registry_on_change(on_tile_change);
+    registry_set_extra(extra_tiles);
     pthread_mutex_lock(&g_mu);
     registry_set_interval(g_cfg->s.health_interval_s);
+    disc_init(data_dir, registry_signatures());
+    disc_set_user(g_cfg, 0);
     registry_sync(g_cfg);
     pthread_mutex_unlock(&g_mu);
 }
