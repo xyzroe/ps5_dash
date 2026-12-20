@@ -1,0 +1,320 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* M2 host tests: mini regex, signature matching, port scan + probe against fake services that listen on the
+   interface address only (never loopback), the quiet "elfldr" target (fails the test if it receives a byte),
+   timeouts, discovery merge, shortcut param.json and idempotency. */
+#include "../src/core/discovery.h"
+#include "../src/core/health.h"
+#include "../src/core/jsonp.h"
+#include "../src/core/log.h"
+#include "../src/core/minire.h"
+#include "../src/core/netif.h"
+#include "../src/core/scan.h"
+#include "../src/core/shortcut.h"
+#include "../src/core/svcprobe.h"
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static int g_fail, g_n;
+#define CHECK(c) do { g_n++; if (!(c)) { g_fail++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
+
+/* ---- fake services ---- */
+enum { F_HTTP, F_FTP, F_TELNET, F_ELFLDR, F_BLACKHOLE };
+typedef struct { int fd, port, type, got_bytes, conns; volatile int stop; pthread_t th; const char *reply; } fake_t;
+
+static int listen_on(in_addr_t addr, int *port) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    struct sockaddr_in a; memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET; a.sin_addr.s_addr = addr; a.sin_port = 0;
+    if (bind(fd, (struct sockaddr *)&a, sizeof a) || listen(fd, 16)) { close(fd); return -1; }
+    socklen_t l = sizeof a; getsockname(fd, (struct sockaddr *)&a, &l);
+    *port = ntohs(a.sin_port);
+    return fd;
+}
+
+static void *fake_run(void *arg) {
+    fake_t *f = arg;
+    while (!f->stop) {
+        struct pollfd pf = { f->fd, POLLIN, 0 };
+        if (poll(&pf, 1, 100) <= 0) continue;
+        int c = accept(f->fd, NULL, NULL);
+        if (c < 0) continue;
+        f->conns++;
+        char buf[2048];
+        if (f->type == F_FTP) { const char *b = "220 fake ftpd ready\r\n"; send(c, b, strlen(b), 0); }
+        if (f->type == F_TELNET) { const char b[] = "\xff\xfb\x01login: "; send(c, b, sizeof b - 1, 0); }
+        struct pollfd cp = { c, POLLIN, 0 };
+        int wait = f->type == F_BLACKHOLE ? 3000 : 700;
+        if (poll(&cp, 1, wait) > 0) {
+            ssize_t n = recv(c, buf, sizeof buf - 1, 0);
+            if (n > 0) {
+                f->got_bytes += (int)n;
+                if (f->type == F_HTTP) send(c, f->reply, strlen(f->reply), 0);
+                if (f->type == F_BLACKHOLE) usleep(1500000);   /* read the request, never answer */
+            }
+        }
+        close(c);
+    }
+    return NULL;
+}
+
+static int fake_start(fake_t *f, int type, in_addr_t addr, const char *reply) {
+    memset(f, 0, sizeof *f);
+    f->type = type; f->reply = reply;
+    f->fd = listen_on(addr, &f->port);
+    if (f->fd < 0) return -1;
+    pthread_create(&f->th, NULL, fake_run, f);
+    return 0;
+}
+static void fake_stop(fake_t *f) { f->stop = 1; pthread_join(f->th, NULL); close(f->fd); }
+
+static const char *HTTP_TR = "HTTP/1.1 409 Conflict\r\nServer: Transmission\r\nX-Transmission-Session-Id: abc\r\n"
+                             "Content-Type: text/html\r\n\r\n<html><head><title>409: Conflict</title></head></html>";
+static const char *HTTP_PLAIN = "HTTP/1.0 200 OK\r\nServer: tinyweb/1.0\r\nContent-Type: text/html\r\n\r\n"
+                                "<html><head><title>  My   Tool </title></head><body>hello</body></html>";
+
+static void t_minire(void) {
+    CHECK(mre_match("^220", "220 ready", 9));
+    CHECK(!mre_match("^220", " 220", 4));
+    CHECK(mre_match(".+", "x", 1) && !mre_match(".+", "", 0));
+    CHECK(mre_match("^transmission", "Transmission-daemon", 19));       /* case-insensitive */
+    CHECK(mre_match("ftp\\d+$", "myftp42", 7) && !mre_match("ftp\\d+$", "myftp42x", 8));
+    CHECK(mre_match("v[0-9]+\\.[0-9]+", "ver v1.25", 9));
+    CHECK(mre_match("a[^b]c", "axc", 3) && !mre_match("a[^b]c", "abc", 3));
+    CHECK(mre_match("colou?r", "color", 5) && mre_match("colou?r", "colour", 6));
+    CHECK(mre_match(NULL, "x", 1) && mre_match("", "", 0));
+    CHECK(mre_match("x*$", "", 0));
+}
+
+static const char *SIGS =
+  "{\"schema_version\":1,\"signatures\":["
+  "{\"id\":\"tr\",\"name\":{\"en\":\"Transmission\"},\"kind\":\"http\",\"quiet\":false,\"url\":\"http://{host}:%d/transmission/web/\","
+  " \"ports\":[{\"port\":%d,\"proto\":\"tcp\"}],\"match\":{\"process\":\"^transmission\",\"http\":{\"path\":\"/\",\"status\":409,"
+  " \"headers\":{\"X-Transmission-Session-Id\":\".+\"},\"strong\":true},\"banner\":null}},"
+  "{\"id\":\"weak\",\"name\":{\"en\":\"Weak\"},\"kind\":\"http\",\"quiet\":false,\"url\":\"http://{host}:%d/\","
+  " \"ports\":[{\"port\":%d,\"proto\":\"tcp\"}],\"match\":{\"http\":{\"path\":\"/\",\"status\":null,\"strong\":false}}},"
+  "{\"id\":\"ftp\",\"name\":{\"en\":\"FTP\"},\"kind\":\"ftp\",\"quiet\":false,\"url\":\"ftp://{host}:%d/\","
+  " \"ports\":[{\"port\":%d,\"proto\":\"tcp\"}],\"match\":{\"http\":null,\"banner\":\"^220\"}},"
+  "{\"id\":\"elfldr\",\"name\":{\"en\":\"elfldr\"},\"kind\":\"tcp\",\"quiet\":true,\"url\":\"\","
+  " \"ports\":[{\"port\":%d,\"proto\":\"tcp\"}],\"match\":{}},"
+  "{\"id\":\"titled\",\"name\":{\"en\":\"Titled\"},\"kind\":\"http\",\"quiet\":false,\"url\":\"\","
+  " \"ports\":[{\"port\":1}],\"match\":{\"http\":{\"path\":\"/\",\"title\":\"^my tool$\",\"server\":\"tinyweb\"}}}"
+  "]}";
+
+static jnode_t *g_root;
+static const jnode_t *load_sigs(int tr, int weak, int ftp, int elf) {
+    static char buf[4096];
+    snprintf(buf, sizeof buf, SIGS, tr, tr, weak, weak, ftp, ftp, elf);
+    jp_free(g_root);
+    g_root = jp_parse(buf, strlen(buf), NULL, 0);
+    return jp_get(g_root, "signatures");
+}
+
+static void fake_res(probe_res_t *r, int port, int kind, int status, const char *hdrs, const char *title, const char *banner) {
+    memset(r, 0, sizeof *r);
+    r->port = port; r->kind = kind; r->status = status;
+    snprintf(r->path, sizeof r->path, "/");
+    snprintf(r->headers, sizeof r->headers, "%s", hdrs ? hdrs : "");
+    probe_header(r, "Server", r->server, sizeof r->server);
+    snprintf(r->title, sizeof r->title, "%s", title ? title : "");
+    snprintf(r->banner, sizeof r->banner, "%s", banner ? banner : "");
+}
+
+static void t_match(void) {
+    const jnode_t *s = load_sigs(9091, 5940, 2121, 9021);
+    CHECK(s && s->count == 5);
+    probe_res_t r; int sc = 0;
+    fake_res(&r, 9091, PR_HTTP, 409, "X-Transmission-Session-Id: abc\r\nServer: x\r\n", "", NULL);
+    const jnode_t *m = probe_match(s, &r, NULL, 0, &sc);
+    CHECK(m && !strcmp(jp_str(m, "id", ""), "tr") && sc >= 3);
+    const char *procs[] = { "init", "transmission-da" };
+    probe_match(s, &r, procs, 2, &sc); CHECK(sc >= 4);                       /* process adds one */
+    r.port = 7777; m = probe_match(s, &r, NULL, 0, &sc);                     /* strong: other port still ok */
+    CHECK(m && !strcmp(jp_str(m, "id", ""), "tr"));
+    fake_res(&r, 9091, PR_HTTP, 200, "", "", NULL);                          /* explicit status contradicts */
+    m = probe_match(s, &r, NULL, 0, &sc); CHECK(!m);
+    fake_res(&r, 5940, PR_HTTP, 200, "", "x", NULL);                         /* weak: port + sane reply = 2 */
+    m = probe_match(s, &r, NULL, 0, &sc); CHECK(m && !strcmp(jp_str(m, "id", ""), "weak") && sc == 2);
+    r.port = 5941; CHECK(!probe_match(s, &r, NULL, 0, &sc));                 /* weak elsewhere: 1 = unknown */
+    fake_res(&r, 5940, PR_HTTP, 503, "", "", NULL); CHECK(!probe_match(s, &r, NULL, 0, &sc));
+    fake_res(&r, 2121, PR_BANNER, 0, NULL, NULL, "220 hi"); m = probe_match(s, &r, NULL, 0, &sc);
+    CHECK(m && !strcmp(jp_str(m, "id", ""), "ftp"));
+    fake_res(&r, 2121, PR_BANNER, 0, NULL, NULL, "SSH-2.0"); CHECK(!probe_match(s, &r, NULL, 0, &sc));
+    fake_res(&r, 2121, PR_HTTP, 200, "", "", NULL); CHECK(!probe_match(s, &r, NULL, 0, &sc));   /* banner sig, HTTP reply */
+    fake_res(&r, 5940, PR_BANNER, 0, NULL, NULL, "220 x"); CHECK(!probe_match(s, &r, NULL, 0, &sc)); /* http sig, banner */
+    fake_res(&r, 9021, PR_TCP, 0, NULL, NULL, NULL); m = probe_match(s, &r, NULL, 0, &sc);
+    CHECK(m && !strcmp(jp_str(m, "id", ""), "elfldr"));
+    fake_res(&r, 4444, PR_HTTP, 200, "Server: tinyweb/1.0\r\n", "My Tool", NULL);    /* title + server, any port */
+    m = probe_match(s, &r, NULL, 0, &sc); CHECK(m && !strcmp(jp_str(m, "id", ""), "titled"));
+    fake_res(&r, 4444, PR_HTTP, 200, "Server: tinyweb/1.0\r\n", "Other", NULL); CHECK(!probe_match(s, &r, NULL, 0, &sc));
+    /* tie between two weak signatures on one port -> unknown */
+    const char *two = "{\"schema_version\":1,\"signatures\":[{\"id\":\"a\",\"kind\":\"http\",\"ports\":[{\"port\":8080}],\"match\":{\"http\":{\"path\":\"/\"}}},"
+                      "{\"id\":\"b\",\"kind\":\"http\",\"ports\":[{\"port\":8080}],\"match\":{\"http\":{\"path\":\"/\"}}}]}";
+    jnode_t *t2 = jp_parse(two, strlen(two), NULL, 0);
+    fake_res(&r, 8080, PR_HTTP, 200, "", "", NULL);
+    CHECK(!probe_match(jp_get(t2, "signatures"), &r, NULL, 0, &sc));
+    jp_free(t2);
+    CHECK(probe_port_is_quiet(9020) && probe_port_is_quiet(9021) && probe_port_is_quiet(3232) && !probe_port_is_quiet(9091));
+    CHECK(probe_sig_quiet_port(s, 9021) && !probe_sig_quiet_port(s, 9091));
+    const char *paths[4]; CHECK(probe_paths_for_port(s, 9091, paths, 4) == 1 && !strcmp(paths[0], "/"));
+}
+
+static void t_shortcut(void) {
+    char root[] = "/tmp/ps5dash-m2-scXXXXXX";
+    CHECK(mkdtemp(root) != NULL);
+    char pj[600];
+    int n = shortcut_param_json(pj, sizeof pj, "192.168.1.50", 10000);
+    jnode_t *o = jp_parse(pj, (size_t)n, NULL, 0);
+    CHECK(o && !strcmp(jp_str(o, "titleId", ""), "DASH10000") && jp_num(o, "applicationCategoryType", 0) == 65536);
+    CHECK(o && !strcmp(jp_str(o, "deeplinkUri", ""), "http://192.168.1.50:10000/"));
+    CHECK(o && !strcmp(jp_str(jp_get(jp_get(o, "localizedParameters"), "en-US"), "titleName", ""), "PS5 Dash"));
+    CHECK(!strstr(pj, "127.0.0.1"));
+    jp_free(o);
+    extern int plat_host_appinst_calls;
+    char err[160];
+    int c0 = plat_host_appinst_calls;
+    CHECK(!shortcut_present(root));
+    CHECK(shortcut_sync(root, "192.168.1.50", 10000, 0, err, sizeof err) == SC_INSTALLED && plat_host_appinst_calls == c0 + 1);
+    CHECK(shortcut_present(root));
+    CHECK(shortcut_sync(root, "192.168.1.50", 10000, 0, err, sizeof err) == SC_UNCHANGED && plat_host_appinst_calls == c0 + 1);
+    CHECK(shortcut_sync(root, "192.168.1.50", 10003, 0, err, sizeof err) == SC_INSTALLED && plat_host_appinst_calls == c0 + 2);
+    char path[300], buf[600];
+    snprintf(path, sizeof path, "%s/DASH10000/sce_sys/param.json", root);
+    FILE *f = fopen(path, "r"); size_t k = f ? fread(buf, 1, sizeof buf - 1, f) : 0; if (f) fclose(f); buf[k] = 0;
+    CHECK(strstr(buf, "http://192.168.1.50:10003/") != NULL);
+    CHECK(shortcut_sync(root, "10.0.0.7", 10003, 0, err, sizeof err) == SC_INSTALLED);       /* IP change */
+    CHECK(shortcut_sync(root, "10.0.0.7", 10003, 1, err, sizeof err) == SC_INSTALLED);       /* force */
+    snprintf(path, sizeof path, "%s/DASH10000/sce_sys/icon0.png", root);
+    struct stat st; CHECK(!stat(path, &st) && st.st_size > 100);
+    setenv("PS5DASH_APPINST_FAIL", "1", 1);
+    CHECK(shortcut_sync(root, "10.0.0.8", 10003, 0, err, sizeof err) == SC_FAILED && strstr(err, "simulated"));
+    CHECK(!shortcut_present(root));                         /* no marker after a failed registration */
+    unsetenv("PS5DASH_APPINST_FAIL");
+    CHECK(shortcut_sync(root, "10.0.0.8", 10003, 0, err, sizeof err) == SC_INSTALLED);
+    CHECK(shortcut_remove(root, err, sizeof err) == SC_REMOVED && !shortcut_present(root));
+}
+
+static int has(const int *v, int n, int x) { for (int i = 0; i < n; i++) if (v[i] == x) return 1; return 0; }
+
+static void t_net(void) {
+    char ip[48];
+    if (!netif_ip(ip, sizeof ip)) { printf("SKIP network tests: no non-loopback IPv4 interface\n"); return; }
+    in_addr_t a = netif_addr();
+    fake_t tr, plain, ftp, tel, elf, hole, lo;
+    CHECK(!fake_start(&tr, F_HTTP, a, HTTP_TR));
+    CHECK(!fake_start(&plain, F_HTTP, a, HTTP_PLAIN));
+    CHECK(!fake_start(&ftp, F_FTP, a, NULL));
+    CHECK(!fake_start(&tel, F_TELNET, a, NULL));
+    CHECK(!fake_start(&elf, F_ELFLDR, a, NULL));
+    CHECK(!fake_start(&hole, F_BLACKHOLE, a, NULL));
+    CHECK(!fake_start(&lo, F_HTTP, htonl(INADDR_LOOPBACK), HTTP_PLAIN));   /* loopback-only: must stay invisible */
+    int closed_fd, closed; closed_fd = listen_on(a, &closed); close(closed_fd);
+    /* level B */
+    int ports[] = { tr.port, plain.port, ftp.port, tel.port, elf.port, hole.port, lo.port, closed }, open_p[16];
+    long long t0 = health_now_ms();
+    int nf = scan_ports(ports, 8, SCAN_QUICK_CONC, SCAN_TIMEOUT_MS, open_p, 16, NULL, NULL, NULL, 0, 0);
+    CHECK(nf == 6 && has(open_p, 6, tr.port) && has(open_p, 6, elf.port) && !has(open_p, 6, lo.port) && !has(open_p, 6, closed));
+    CHECK(health_now_ms() - t0 < 1000);
+    usleep(200000);
+    CHECK(elf.got_bytes == 0);
+    /* level C */
+    probe_res_t r;
+    CHECK(probe_port(plain.port, 0, "/", PROBE_TIMEOUT_MS, &r) == PR_HTTP && r.status == 200 && !strcmp(r.title, "My Tool") && strstr(r.server, "tinyweb"));
+    probe_free(&r);
+    CHECK(probe_port(ftp.port, 0, "/", PROBE_TIMEOUT_MS, &r) == PR_BANNER && !strncmp(r.banner, "220 fake", 8)); probe_free(&r);
+    CHECK(probe_port(tel.port, 0, "/", PROBE_TIMEOUT_MS, &r) == PR_BANNER && strstr(r.banner, "login")); probe_free(&r);
+    usleep(800000);
+    CHECK(ftp.got_bytes == 0 && tel.got_bytes == 0);       /* banner services: nothing was sent */
+    CHECK(probe_port(elf.port, 1, "/", PROBE_TIMEOUT_MS, &r) == PR_TCP); probe_free(&r);
+    t0 = health_now_ms();
+    CHECK(probe_port(hole.port, 0, "/", 800, &r) == PR_TCP); probe_free(&r);
+    long long el = health_now_ms() - t0;
+    if (!(el >= 700 && el < 1300)) printf("hole el=%lld\n", el);
+    CHECK(el >= 700 && el < 1300);                          /* timeout honoured */
+    CHECK(probe_port(lo.port, 0, "/", 500, &r) == PR_CLOSED); probe_free(&r);
+    CHECK(probe_port(closed, 0, "/", 500, &r) == PR_CLOSED); probe_free(&r);
+    /* discovery: quick scan with signatures on the fake ports */
+    const jnode_t *s = load_sigs(tr.port, 1, ftp.port, elf.port);
+    char dir[] = "/tmp/ps5dash-m2-dXXXXXX"; CHECK(mkdtemp(dir) != NULL);
+    disc_init(dir, s);
+    cfg_t *c = calloc(1, sizeof *c); cfg_defaults(c);
+    c->s.extra_ports[0] = plain.port; c->s.extra_ports[1] = tel.port; c->s.extra_ports[2] = lo.port; c->s.nextra = 3;
+    disc_set_user(c, 10000);
+    CHECK(disc_scan_now(0) == 5);
+    usleep(300000);
+    CHECK(elf.got_bytes == 0);
+    static cfg_tile_t t[DISC_MAX]; static disc_meta_t m[DISC_MAX];
+    int n = disc_tiles(c, t, m, DISC_MAX), seen = 0;
+    char unk_tel[16]; snprintf(unk_tel, sizeof unk_tel, "unk:%d", tel.port);
+    for (int i = 0; i < n; i++) {
+        if (!strcmp(t[i].id, "sig:tr") && t[i].check_port == tr.port && t[i].check_type == CHECK_HTTP && m[i].is_new) seen |= 1;
+        if (!strcmp(t[i].id, "sig:ftp") && t[i].check_type == CHECK_TCP) seen |= 2;
+        if (!strcmp(t[i].id, "sig:elfldr")) seen |= 4;
+        /* the plain service is recognised by title + server although its port is not in the signature */
+        if (!strcmp(t[i].id, "sig:titled") && m[i].port == plain.port && !strcmp(m[i].title, "My Tool") && strstr(t[i].url, "http://{host}:")) seen |= 8;
+        if (!strcmp(t[i].id, unk_tel) && t[i].hidden && !t[i].url[0]) seen |= 16;
+        CHECK(m[i].port != lo.port);
+    }
+    if (n != 5 || seen != 31) { printf("n=%d seen=%d\n", n, seen); for (int i = 0; i < n; i++) printf("  %s port=%d hidden=%d url=%s title=%s new=%d ct=%d\n", t[i].id, m[i].port, t[i].hidden, t[i].url, m[i].title, m[i].is_new, t[i].check_type); }
+    CHECK(n == 5 && seen == 31);
+    c->s.show_unknown = 1;
+    n = disc_tiles(c, t, m, DISC_MAX);
+    for (int i = 0; i < n; i++) if (m[i].unknown) CHECK(!t[i].hidden);
+    /* a config tile with the signature covers the found one */
+    snprintf(c->tiles[0].id, sizeof c->tiles[0].id, "sig:tr"); snprintf(c->tiles[0].sig, sizeof c->tiles[0].sig, "tr"); c->ntiles = 1;
+    CHECK(disc_tiles(c, t, m, DISC_MAX) == 4);
+    c->ntiles = 0;
+    char sp[300]; snprintf(sp, sizeof sp, "%s/state.json", dir);
+    struct stat st; CHECK(!stat(sp, &st) && st.st_size > 20);
+    /* service goes away: present = 0, still listed (not 24 h yet) */
+    fake_stop(&ftp);
+    CHECK(disc_scan_now(0) == 4);
+    n = disc_tiles(c, t, m, DISC_MAX);
+    int ftp_gone = 0;
+    for (int i = 0; i < n; i++) if (!strcmp(t[i].id, "sig:ftp") && !m[i].present && !m[i].inactive) ftp_gone = 1;
+    CHECK(ftp_gone);
+    /* reload from state.json */
+    disc_init(dir, s);
+    n = disc_tiles(c, t, m, DISC_MAX);
+    CHECK(n == 5);
+    for (int i = 0; i < n; i++) CHECK(!m[i].is_new);
+    /* full scan finds the plain service without extra_ports and recognises it by title + server */
+    c->s.nextra = 0; disc_set_user(c, 10000);
+    fake_t fresh;   /* a service no list knows: only the full scan can find it */
+    CHECK(!fake_start(&fresh, F_HTTP, a, "HTTP/1.0 200 OK\r\n\r\n<title>Fresh</title>"));
+    t0 = health_now_ms();
+    int nfull = disc_scan_now(1);
+    el = health_now_ms() - t0;
+    printf("full scan: %d open, %lld ms\n", nfull, el);
+    CHECK(nfull >= 4 && el < 120000);
+    usleep(300000);
+    CHECK(elf.got_bytes == 0);
+    CHECK(disc_get(c, "sig:titled", &t[0], &m[0]) && m[0].port == plain.port && strstr(t[0].url, "http://{host}:"));
+    char fr_id[16]; snprintf(fr_id, sizeof fr_id, "unk:%d", fresh.port);
+    CHECK(disc_get(c, fr_id, &t[0], &m[0]) && m[0].is_new && !strcmp(m[0].title, "Fresh"));
+    fake_stop(&fresh);
+    char lo_id[16]; snprintf(lo_id, sizeof lo_id, "unk:%d", lo.port);
+    CHECK(!disc_get(c, lo_id, &t[0], &m[0]));
+    free(c);
+    fake_stop(&tr); fake_stop(&plain); fake_stop(&tel); fake_stop(&elf); fake_stop(&hole); fake_stop(&lo);
+}
+
+int main(void) {
+    signal(SIGPIPE, SIG_IGN);
+    log_open(NULL);
+    t_minire();
+    t_match();
+    t_shortcut();
+    t_net();
+    printf("test_m2: %d checks, %d failed\n", g_n, g_fail);
+    return g_fail ? 1 : 0;
+}
