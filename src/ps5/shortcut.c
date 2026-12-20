@@ -24,12 +24,19 @@ static int appinst_init(int *rc, char *err, size_t cap) {
 int plat_appinst_install(const char *titleid, int *rc, char *err, size_t cap) {
     *rc = 0;
     if (appinst_init(rc, err, cap)) return -1;
-    /* Wudg3Xe3heE = sceAppInstUtilAppInstallTitleDir (registers only this folder) */
+    /* Wudg3Xe3heE = sceAppInstUtilAppInstallTitleDir (registers only this folder). It is NOT exported on 12.60
+       (probe report docs/probe-12.60.json: resolve_title_dir); then, like Payload Manager, Leonida and the
+       Transmission icon helper on the same console, sceAppInstUtilAppInstallAll registers every folder in /user/app. */
     int (*dir)(const char *, const char *, void *) = (int (*)(const char *, const char *, void *))ps5_dsym(APPINST, "Wudg3Xe3heE", 1);
     if (!dir) dir = (int (*)(const char *, const char *, void *))ps5_dsym(APPINST, "sceAppInstUtilAppInstallTitleDir", 0);
-    if (!dir) { snprintf(err, cap, "resolve AppInstallTitleDir"); return -1; }
-    *rc = dir(titleid, "/user/app/", NULL);
-    lg("shortcut: AppInstallTitleDir %s -> 0x%08X", titleid, (unsigned)*rc);
+    if (dir) *rc = dir(titleid, "/user/app/", NULL);
+    else {
+        int (*all)(void *) = (int (*)(void *))ps5_dsym(APPINST, "sceAppInstUtilAppInstallAll", 0);
+        if (!all) { snprintf(err, cap, "resolve AppInstallTitleDir/AppInstallAll"); return -1; }
+        *rc = all(NULL);
+        lg("shortcut: AppInstallAll (no TitleDir on this firmware) -> 0x%08X", (unsigned)*rc);
+    }
+    if (dir) lg("shortcut: AppInstallTitleDir %s -> 0x%08X", titleid, (unsigned)*rc);
     if (*rc) { snprintf(err, cap, "install 0x%08X", (unsigned)*rc); return -1; }
     return 0;
 }
