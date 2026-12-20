@@ -8,6 +8,10 @@ import { h, icon } from './h';
 import { focusEl, focusFirst } from './nav';
 import { getLang, pickName, t } from './i18n';
 import { CheckType, Tile, TileInput } from './types';
+import { chooseGroup, iconPicker } from './custom';
+import { tileIcon } from './icons';
+import { startMove } from './order';
+import { runAction } from './pm';
 
 const stack: { el: HTMLElement; prev: Element | null }[] = [];
 
@@ -73,9 +77,21 @@ export function tileEditor(tile: Tile | null): void {
   const port = h('input', { type: 'number', 'data-nav': '', min: '1', max: '65535', value: tile && tile.check.port ? String(tile.check.port) : '', placeholder: t('tile.port_ph') }) as HTMLInputElement;
   const path = h('input', { type: 'text', 'data-nav': '', maxlength: '127', value: tile ? tile.check.path : '/' }) as HTMLInputElement;
   const err = h('p.form-error', { role: 'alert' });
+  let iconVal: string | null = tile ? tile.icon : null;
+  const iconBtn = h('button.btn.icon-pick', { type: 'button', 'data-nav': '', id: 'tile-icon' });
+  const drawIcon = function () {
+    while (iconBtn.firstChild) iconBtn.removeChild(iconBtn.firstChild);
+    iconBtn.appendChild(tileIcon(iconVal, name.value || '?', tile ? tile.signatureId : null));
+    iconBtn.appendChild(h('span', { text: t('icon.change') }));
+  };
+  drawIcon();
+  iconBtn.addEventListener('click', function () { iconPicker(iconVal, function (v) { iconVal = v; drawIcon(); }); });
+  const pmId = h('input', { type: 'text', 'data-nav': '', maxlength: '47', value: tile && tile.pm_id ? tile.pm_id : '', placeholder: 'ftpsrv', id: 'tile-pm' }) as HTMLInputElement;
   const body = h('div.form', null,
     field(t('tile.name'), name), field(t('tile.url'), url, t('tile.url_hint')),
-    field(t('tile.check'), ctype), h('div.row2', null, field(t('tile.port'), port, t('tile.port_hint')), field(t('tile.path'), path)), err);
+    field(t('icon.title'), iconBtn),
+    field(t('tile.check'), ctype), h('div.row2', null, field(t('tile.port'), port, t('tile.port_hint')), field(t('tile.path'), path)),
+    !tile || tile.source === 'manual' ? field(t('tile.pm_id'), pmId, t('tile.pm_id_hint')) : null, err);
 
   function save() {
     const nm: { [k: string]: string } = {};
@@ -84,6 +100,8 @@ export function tileEditor(tile: Tile | null): void {
     if (!nm.en) nm.en = nm[lang];
     const input: TileInput = { name: nm, url: url.value.trim(), check: { type: ctype.value as CheckType, path: path.value.trim() || '/' } };
     if (port.value) input.check!.port = parseInt(port.value, 10);
+    input.icon = iconVal;
+    if (!tile || tile.source === 'manual') input.pm_id = pmId.value.trim() || null;
     if (!name.value.trim()) { err.textContent = t('tile.err_name'); focusEl(name); return; }
     const p = tile ? api.patchTile(tile.id, input) : api.addTile(input);
     p.then(function () { closeModal(); toast(tile ? t('tile.saved') : t('tile.added')); app.refresh(); },
@@ -110,6 +128,10 @@ export function tileMenu(tile: Tile, open: () => void): void {
   const body = h('div.menu', null,
     tile.actions.open ? btn(t('tile.open'), '.menu-item', function () { closeModal(); open(); }) : null,
     tile.actions.pin ? btn(t('disc.pin'), '.menu-item', function () { closeModal(); pinTile(tile); }, 'pin') : null,
+    tile.actions.launch ? btn(t('pm.launch'), '.menu-item', function () { closeModal(); runAction(tile, 'launch'); }, 'play') : null,
+    tile.actions.update ? btn(t('pm.update'), '.menu-item', function () { closeModal(); runAction(tile, 'update'); }, 'download') : null,
+    tile.actions.pin ? null : btn(t('order.move'), '.menu-item', function () { closeModal(); startMove(tile.id); }, 'move'),
+    tile.actions.pin ? null : btn(t('group.choose'), '.menu-item', function () { closeModal(); chooseGroup(tile.id); }, 'folder'),
     tile.actions.pin ? null : btn(t('tile.edit'), '.menu-item', function () { closeModal(); tileEditor(tile); }, 'edit'),
     tile.actions.pin ? null : btn(t('tile.delete'), '.menu-item.danger-text', function () { closeModal(); deleteTile(tile, false); }, 'trash'));
   openModal(pickName(tile.name, tile.id), body, [btn(t('common.close'), '.ghost', function () { closeModal(); })]);

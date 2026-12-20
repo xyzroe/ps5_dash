@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Node mock of the ps5-dash REST/SSE API (docs/API.md) for UI development without a console and for tests.
 //   node web/test/mock-server.mjs [--port 3000] [--scenario normal|flaky|empty]   serves web/dist + /api/v1
-// Scenarios: normal (3 tiles, one goes offline/online every 10 s), flaky (SSE refused: UI must fall back to
+// Scenarios: pm (Payload Manager tiles: launch/update, slow update with SSE task progress), pmoff (API off),
+// normal (3 tiles, one goes offline/online every 10 s), flaky (SSE refused: UI must fall back to
 // polling), empty (no tiles). Mutations require X-PS5Dash-Request: 1 or same Origin, like the real server.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -20,7 +21,7 @@ export function makeState(scenario = 'normal') {
     tile('man:u2', { en: 'Transmission' }, 9091, 'online'),
     tile('man:u3', { en: 'FTP server', ru: 'FTP-сервер' }, 2121, 'offline'),
   ];
-  if (scenario === 'discovery') {
+  if (scenario === 'discovery' || scenario === 'merged') {
     const d = (id, name, port, extra) => ({ ...tile(id, name, port, 'online'), source: 'discovered', pinned: false, order: 1000 + port,
       actions: { open: true, launch: false, update: false, edit: false, pin: true },
       discovery: { port, kind: 'http', unknown: !name, new: true, inactive: false, present: true, title: null, firstSeen: 1, lastSeen: 1, ...extra } });
@@ -28,18 +29,32 @@ export function makeState(scenario = 'normal') {
     tiles.push(d('sig:ftpsrv', { en: 'ftpsrv' }, 2122, { new: false }));
     tiles.push(d('sig:old', { en: 'Old one' }, 7000, { new: false, inactive: true, present: false }));
   }
+  if (scenario === 'pm' || scenario === 'pmoff' || scenario === 'merged') {
+    const on = scenario !== 'pmoff';
+    const pm = (id, iv, lv) => ({ id, known: true, installed: true, error: null, task: null, installed_version: iv, latest_version: lv,
+      update_available: iv !== lv, stale: false, slots: [{ slot: `repo/${id}@1a2b3c4d`, kind: 'repo', installed_version: iv, latest_version: lv, update_available: iv !== lv, updatable: true, reason: null, stale: false }] });
+    tiles[2].pm_id = 'ftpsrv'; tiles[2].pm = pm('ftpsrv', 'v1.0', 'v1.1'); tiles[2].actions.launch = on; tiles[2].actions.update = on; tiles[2].icon = 'glyph:folder';
+    tiles[1].pm_id = 'transmission'; tiles[1].pm = pm('transmission', 'v4', 'v4');
+  }
   tiles.forEach((t, i) => { if (!t.discovery) t.order = i; });
   return {
     etag: 'W/"s1-c1"', config_rev: 1,
     server: { app: 'ps5-dash', version: 'mock', platform: 'host', port: 10000, base_port: 10000, fallback_port: false, took_over: false, uptime: 1, dev_mode: false, config_readonly: false, signatures: 73, host_ip: '192.168.1.50', network: true },
     settings: { port: 10000, lang: 'auto', theme: 'dark', accent: '#4f8cff', tile_size: 'm', background: { kind: 'color', value: '', fit: 'cover', dim: 0.4 }, health_interval_s: 5, scan_interval_s: 60, show_offline: true, show_unknown: false, scan: { extra_ports: [], exclude_ports: [] } },
-    groups: [], tiles, scan: { available: true, status: 'idle', mode: null, done: 0, total: 0, found: 0, new: 0 }, shortcut: { titleId: 'DASH10000', state: 'installed', present: true, port: 10000, ip: '192.168.1.50', deeplink: 'http://192.168.1.50:10000/', error: null, hung: false, at: 1 }, pldmgr: { available: false }, notices: [],
+    groups: [], tiles, scan: { available: true, status: 'idle', mode: null, done: 0, total: 0, found: 0, new: 0 }, shortcut: { titleId: 'DASH10000', state: 'installed', present: true, port: 10000, ip: '192.168.1.50', deeplink: 'http://192.168.1.50:10000/', error: null, hung: false, at: 1 },
+    pldmgr: scenario === 'pm' || scenario === 'merged' ? { checked: true, available: true, reachable: true, enabled: true, api: 1, version: '0.6.5', error: null, refreshing: false, refreshed_at: 0, tasks: [] }
+      : { checked: true, available: false, reachable: scenario === 'pmoff', enabled: false, api: 1, error: scenario === 'pmoff' ? 'pm_api_disabled' : 'pm_unavailable', tasks: [] },
+    media: { photos: [{ name: 'bokeh', url: '/bg/b/bokeh.jpg', title: 'Bokeh effect', author: 'Gabriel Santiago' }],
+      patterns: ['dots', 'grid', 'hex'].map((n) => ({ name: n, url: `/bg/p/${n}.svg` })), backgrounds: [], icons: [],
+      limits: { icon_bytes: 262144, background_bytes: 4194304, icons: 64, backgrounds: 12 } },
+    notices: [],
   };
 }
 
 export function startMock({ port = 0, scenario = 'normal', dist = path.join(here, '..', 'dist') } = {}) {
   const st = makeState(scenario);
-  let srev = 1, next = st.tiles.length + 1;
+  let srev = 1, next = st.tiles.length + 1, taskSeq = 0;
+  st.log = [];
   const streams = new Set();
   const bump = () => { srev++; st.etag = `W/"s${srev}-c${st.config_rev}"`; };
   const send = (ev, data) => { for (const r of streams) r.write(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`); };
@@ -59,6 +74,12 @@ export function startMock({ port = 0, scenario = 'normal', dist = path.join(here
     let body = '';
     req.on('data', (c) => { body += c; });
     req.on('end', () => {
+      if (p.startsWith('/bg/') || p.startsWith('/icon/')) {   // built-ins from assets/ for the dev server
+        const mm = p.match(/^\/bg\/([bp])\/([a-z0-9-]+)\.(jpg|svg)$/);
+        const f = mm && path.join(here, '..', '..', 'assets', mm[1] === 'b' ? 'bg' : 'patterns', mm[2] + '.' + mm[3]);
+        if (!f || !fs.existsSync(f)) { res.writeHead(404); res.end(); return; }
+        res.writeHead(200, { 'Content-Type': mm[3] === 'svg' ? 'image/svg+xml' : 'image/jpeg' }); res.end(fs.readFileSync(f)); return;
+      }
       if (!p.startsWith('/api/')) {
         const f = path.join(dist, p === '/' ? 'index.html' : p.replace(/\.\./g, ''));
         if (!fs.existsSync(f) || !fs.statSync(f).isFile()) { res.writeHead(404); res.end('not found'); return; }
@@ -83,7 +104,8 @@ export function startMock({ port = 0, scenario = 'normal', dist = path.join(here
       if (p === '/api/v1/settings' && req.method === 'PUT') {
         const s = b && b.settings ? b.settings : b || {};
         if (s.theme && !['dark', 'light', 'auto'].includes(s.theme)) return err(res, 422, 'invalid', 'theme: dark|light|auto');
-        Object.assign(st.settings, s); commit(); return json(res, 200, { rev: st.config_rev, settings: st.settings });
+        const bg = s.background ? { ...st.settings.background, ...s.background } : st.settings.background;
+        Object.assign(st.settings, s); st.settings.background = bg; st.log.push({ m: 'PUT settings', b: s }); commit(); return json(res, 200, { rev: st.config_rev, settings: st.settings });
       }
       if (p === '/api/v1/tiles' && req.method === 'POST') {
         if (!b || !b.url || !b.name) return err(res, 422, 'invalid', !b || !b.name ? 'name: required' : 'url: required');
@@ -94,6 +116,7 @@ export function startMock({ port = 0, scenario = 'normal', dist = path.join(here
         const t = st.tiles.find((x) => x.id === decodeURIComponent(m[1]));
         if (!t) return err(res, 404, 'no_such_tile', m[1]);
         if (b.name) t.name = b.name; if (b.url) t.url = b.url; if (b.check) Object.assign(t.check, b.check);
+        if ('icon' in b) t.icon = b.icon; if ('groupId' in b) t.groupId = b.groupId; st.log.push({ m: 'PATCH', id: t.id, b });
         commit(); return json(res, 200, { rev: st.config_rev, tile: t });
       }
       if (m && req.method === 'DELETE') {
@@ -101,7 +124,33 @@ export function startMock({ port = 0, scenario = 'normal', dist = path.join(here
         if (i < 0) return err(res, 404, 'no_such_tile', m[1]);
         st.tiles.splice(i, 1); commit(); return json(res, 200, { ok: true, rev: st.config_rev });
       }
-      if (m && req.method === 'POST') return err(res, 501, 'not_implemented', 'M4');
+      if (m && req.method === 'POST') {
+        const t = st.tiles.find((x) => x.id === decodeURIComponent(m[1]));
+        const act = m[2] && m[2].slice(1);
+        if (!t) return err(res, 404, 'no_such_tile', m[1]);
+        if (!st.pldmgr.available) return err(res, 503, st.pldmgr.error || 'pm_unavailable');
+        if (!t.actions[act]) return err(res, 409, act === 'launch' ? 'already_running' : 'no_update');
+        st.log.push({ m: 'POST ' + act, id: t.id });
+        const id = 't' + (++taskSeq), ev = (status, extra = {}) => send('task', { id, tile: t.id, pm_id: t.pm_id, action: act, status, elapsed_s: extra.e || 0, code: null, ...extra });
+        ev('running'); t.pm.task = act; t.actions.launch = false; t.actions.update = false; bump();
+        let e = 0; const iv = setInterval(() => { e += 1; ev('running', { e }); }, 1000);
+        setTimeout(() => {
+          clearInterval(iv); t.pm.task = null;
+          if (act === 'update') { t.pm.installed_version = t.pm.latest_version; t.pm.update_available = false; ev('done', { e, updated: true, version: t.pm.latest_version, previous_version: 'v1.0' }); }
+          else { t.state = 'online'; ev('done', { e }); }
+          bump(); send('pldmgr', {});
+        }, act === 'update' ? 3000 : 500);
+        return json(res, 202, { ok: true, task: id });
+      }
+      if (p === '/api/v1/pm/refresh' && req.method === 'POST') { st.log.push({ m: 'POST pm/refresh' }); return json(res, 202, { ok: true }); }
+      if (p === '/api/v1/config' && req.method === 'GET') return json(res, 200, { schema_version: 1, rev: st.config_rev, settings: st.settings, groups: st.groups, tiles: st.tiles.map((t) => ({ id: t.id, order: t.order, groupId: t.groupId })) });
+      if (p === '/api/v1/config' && req.method === 'PUT') {
+        if (b.rev !== st.config_rev) return err(res, 409, 'rev_conflict');
+        st.log.push({ m: 'PUT config', b });
+        st.groups = b.groups || [];
+        for (const c of b.tiles || []) { const t = st.tiles.find((x) => x.id === c.id); if (t) { t.order = c.order; t.groupId = c.groupId; } }
+        commit(); return json(res, 200, { ok: true, rev: st.config_rev });
+      }
       if (p === '/api/v1/scan' && req.method === 'POST') {
         st.scans = (st.scans || 0) + 1; st.lastScanMode = b && b.mode;
         return json(res, 202, { ok: true, started: true, mode: b && b.mode, scan: { ...st.scan, status: 'running', mode: b && b.mode, done: 10, total: 100 } });

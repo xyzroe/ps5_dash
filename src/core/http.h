@@ -6,7 +6,7 @@
 #include <stddef.h>
 
 #define HTTP_MAX_HEADER 8192
-#define HTTP_MAX_BODY   (64 * 1024)
+#define HTTP_MAX_BODY   (64 * 1024)      /* default; see http_body_limit() */
 #define HTTP_MAX_CONN   24     /* worker threads; SSE streams take at most SSE_MAX_CLIENTS of them */
 
 typedef struct {
@@ -28,6 +28,8 @@ typedef struct {
 
 /* >0: complete header block, returns its length incl. the blank line; 0: need more data;
    -1: malformed; -2: header too large; -3: body too large (Content-Length > HTTP_MAX_BODY) */
+/* body limit for a path: uploads (icons 256 KB, background 4 MB) and config import (1 MB) get more */
+size_t http_body_limit(const char *path);
 int http_parse_request(const char *buf, size_t len, http_req_t *r);
 /* value of `key` in an x-www-form-urlencoded query, decoded; returns length or -1 if absent */
 int http_query_get(const char *query, const char *key, char *out, size_t cap);

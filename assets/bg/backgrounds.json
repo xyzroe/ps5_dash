@@ -1,0 +1,75 @@
+{
+ "schema_version": 1,
+ "backgrounds": [
+  {
+   "name": "golden-gate",
+   "file": "assets/bg/golden-gate.jpg",
+   "kind": "photo",
+   "title": "(NOT A) Drone view of golden gate bridge",
+   "author": "Chris Leipelt",
+   "source": "https://unsplash.com/photos/9M54sNTIa-4",
+   "mirror": "https://commons.wikimedia.org/wiki/File:(NOT_A)_Drone_view_of_golden_gate_bridge_(Unsplash).jpg",
+   "license": "CC0 1.0 (Unsplash, published before the 2017 Unsplash License)"
+  },
+  {
+   "name": "summit",
+   "file": "assets/bg/summit.jpg",
+   "kind": "photo",
+   "title": "10,000 Ft",
+   "author": "Lisa Ung",
+   "source": "https://unsplash.com/photos/k0DPPgrf0lo",
+   "mirror": "https://commons.wikimedia.org/wiki/File:10,000_Ft_(Unsplash).jpg",
+   "license": "CC0 1.0 (Unsplash, published before the 2017 Unsplash License)"
+  },
+  {
+   "name": "dusk-hills",
+   "file": "assets/bg/dusk-hills.jpg",
+   "kind": "photo",
+   "title": "1991",
+   "author": "Felix Russell-Saw",
+   "source": "https://unsplash.com/photos/tKmQCvv5HuQ",
+   "mirror": "https://commons.wikimedia.org/wiki/File:1991_(Unsplash).jpg",
+   "license": "CC0 1.0 (Unsplash, published before the 2017 Unsplash License)"
+  },
+  {
+   "name": "wilderness",
+   "file": "assets/bg/wilderness.jpg",
+   "kind": "photo",
+   "title": "Alone in the unspoilt wilderness",
+   "author": "David Marcu",
+   "source": "https://unsplash.com/photos/78A265wPiO4",
+   "mirror": "https://commons.wikimedia.org/wiki/File:Alone_in_the_unspoilt_wilderness_(Unsplash).jpg",
+   "license": "CC0 1.0 (Unsplash, published before the 2017 Unsplash License)"
+  },
+  {
+   "name": "light-tunnel",
+   "file": "assets/bg/light-tunnel.jpg",
+   "kind": "photo",
+   "title": "Beyond the Cosmos",
+   "author": "Joshua Sortino",
+   "source": "https://unsplash.com/photos/LqKhnDzSF-8",
+   "mirror": "https://commons.wikimedia.org/wiki/File:Beyond_the_Cosmos_(Unsplash).jpg",
+   "license": "CC0 1.0 (Unsplash, published before the 2017 Unsplash License)"
+  },
+  {
+   "name": "bokeh",
+   "file": "assets/bg/bokeh.jpg",
+   "kind": "photo",
+   "title": "Bokeh effect",
+   "author": "Gabriel Santiago",
+   "source": "https://unsplash.com/photos/l1sqXJXBgd0",
+   "mirror": "https://commons.wikimedia.org/wiki/File:Bokeh_effect_(Unsplash).jpg",
+   "license": "CC0 1.0 (Unsplash, published before the 2017 Unsplash License)"
+  },
+  {
+   "name": "green-bridge",
+   "file": "assets/bg/green-bridge.jpg",
+   "kind": "photo",
+   "title": "Bridge into a green thicket",
+   "author": "Marc-Antoine Dépelteau",
+   "source": "https://unsplash.com/photos/Ssr26I0QWVY",
+   "mirror": "https://commons.wikimedia.org/wiki/File:Bridge_into_a_green_thicket_(Unsplash).jpg",
+   "license": "CC0 1.0 (Unsplash, published before the 2017 Unsplash License)"
+  }
+ ]
+}

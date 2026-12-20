@@ -2,7 +2,7 @@
 // Live updates: EventSource (/api/v1/events) when available; after repeated failures or without EventSource,
 // polling GET state every 5 s with If-None-Match. The mode is shown in the header (live / polling / offline).
 import { api } from './api';
-import { ScanStatus, State, StatePatch } from './types';
+import { ScanStatus, State, StatePatch, TaskEvent } from './types';
 
 export type LiveMode = 'live' | 'polling' | 'offline';
 export interface LiveHooks {
@@ -11,6 +11,7 @@ export interface LiveHooks {
   mode(m: LiveMode): void;
   etag(): string;
   scan?(s: ScanStatus): void;   // SSE "scan": progress / result of a scan
+  task?(ev: TaskEvent): void;    // Payload Manager launch/update progress
 }
 
 const POLL_MS = 5000;
@@ -43,6 +44,9 @@ export function startLive(h: LiveHooks, opts?: { noSSE?: boolean }): { stop(): v
     es.addEventListener('config', function () { refresh(); });
     es.addEventListener('scan', function (e: any) { if (!h.scan) return; try { h.scan(JSON.parse(e.data)); } catch (x) { /* ignore */ } });
     es.addEventListener('resync', function () { refresh(); });
+    es.addEventListener('pldmgr', function () { refresh(); });
+    es.addEventListener('media', function () { refresh(); });
+    es.addEventListener('task', function (e: any) { try { if (h.task) h.task(JSON.parse(e.data)); } catch (x) { /* ignore */ } });
     es.onerror = function () {
       fails++;
       h.mode('offline');

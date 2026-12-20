@@ -22,6 +22,8 @@ int api_config_port(void);
 void api_set_server(int port, int base_port, int took_over);
 /* visible in GET state "notices" and the UI banner (code is translated by the client) */
 void api_notice(const char *code, const char *detail);
+/* settings.background.value == value -> reset to the default background (media.c after DELETE) */
+void api_background_removed(const char *value);
 
 extern const http_route_t api_routes[];
 extern const size_t api_nroutes;

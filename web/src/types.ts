@@ -25,6 +25,32 @@ export interface Tile {
   order: number;
   groupId: string | null;
   actions: { open: boolean; launch: boolean; update: boolean; edit: boolean; pin?: boolean };
+  /** Payload Manager binding (signature pm_id or manual); pm = cached PM status, null without pm_id */
+  pm_id?: string | null;
+  pm?: TilePm | null;
+}
+export interface PmSlot {
+  slot: string; kind: string; installed_version: string; latest_version: string | null;
+  update_available: boolean; updatable: boolean; reason: string | null; stale: boolean;
+}
+export interface TilePm {
+  id: string; known: boolean; installed: boolean; error: string | null; task: 'launch' | 'update' | null;
+  slots: PmSlot[]; installed_version: string | null; latest_version: string | null; update_available: boolean; stale: boolean;
+}
+export interface PmState {
+  checked?: boolean; available: boolean; reachable?: boolean; enabled?: boolean; api?: number; version?: string | null;
+  error?: 'pm_unavailable' | 'pm_api_disabled' | 'pm_too_old' | null; detail?: string | null; host?: string | null; port?: number;
+  checked_at?: number; refreshed_at?: number; refreshing?: boolean; tasks?: { id: string; tile: string; action: string }[];
+}
+export interface MediaItem { name: string; url: string; title?: string; author?: string }
+export interface MediaState {
+  photos: MediaItem[]; patterns: MediaItem[]; backgrounds: MediaItem[]; icons: MediaItem[];
+  limits: { icon_bytes: number; background_bytes: number; icons: number; backgrounds: number };
+}
+/** SSE "task": progress / result of a launch or update through Payload Manager */
+export interface TaskEvent {
+  id: string; tile: string; pm_id: string; action: 'launch' | 'update'; status: 'running' | 'done' | 'error';
+  elapsed_s: number; code: string | null; updated?: boolean; version?: string; previous_version?: string;
 }
 
 export interface Settings {
@@ -33,7 +59,8 @@ export interface Settings {
   theme: 'dark' | 'light' | 'auto';
   accent: string;
   tile_size: 's' | 'm' | 'l';
-  background: { kind: string; value: string; fit: string; dim: number };
+  background: { kind: 'color' | 'builtin' | 'pattern' | 'upload'; value: string; fit: 'cover' | 'contain' | 'tile'; dim: number; blur?: number };
+  tile_alpha?: number;
   health_interval_s: number;
   scan_interval_s: number;
   show_offline: boolean;
@@ -59,7 +86,7 @@ export interface Notice { code: string; detail: string }
 export interface ServerInfo {
   app: string; version: string; platform: string; port: number; base_port: number;
   fallback_port: boolean; took_over: boolean; uptime: number; dev_mode: boolean; config_readonly: boolean; signatures: number;
-  /** console interface address used for links and checks; network=false: no interface (loopback fallback) */
+  /** console LAN address (interface); links and host:port use it, not location.hostname; network=false: no interface (loopback fallback) */
   host_ip?: string; network?: boolean;
 }
 
@@ -74,7 +101,8 @@ export interface State {
   tiles: Tile[];
   scan: ScanStatus;
   shortcut?: ShortcutStatus;
-  pldmgr: { available: boolean };
+  pldmgr: PmState;
+  media?: MediaState;
   notices: Notice[];
 }
 
@@ -84,7 +112,7 @@ export interface StatePatch { etag: string; tiles: Tile[] }
 /** body of POST /tiles and PATCH /tiles/{id} */
 export interface TileInput {
   name?: LangMap; url?: string; signatureId?: string | null; icon?: string | null;
-  check?: Partial<Check>; pinned?: boolean; hidden?: boolean; order?: number; groupId?: string | null;
+  check?: Partial<Check>; pm_id?: string | null; pinned?: boolean; hidden?: boolean; order?: number; groupId?: string | null;
 }
 
 export interface ApiErrorBody { error: { code: string; detail?: string } }

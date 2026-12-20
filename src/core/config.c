@@ -25,6 +25,7 @@ void cfg_defaults(cfg_t *c) {
     strcpy(s->lang, "auto"); strcpy(s->theme, "dark"); strcpy(s->accent, "#4f8cff"); strcpy(s->tile_size, "m");
     strcpy(s->bg_kind, "color"); strcpy(s->bg_value, ""); strcpy(s->bg_fit, "cover");
     s->bg_dim = 0.4;
+    s->bg_blur = 0; s->tile_alpha = 92;
     s->health_interval_s = 5; s->scan_interval_s = 60; s->show_offline = 1; s->show_unknown = 0;
 }
 
@@ -120,6 +121,18 @@ static int valid_url(const char *u) {
     return 1;
 }
 
+/* color: "" or #rrggbb; builtin/pattern: [a-z0-9-]{1,40}; upload: b<N>.jpg|png (media.c names) */
+static int bg_value_ok(const char *kind, const char *v) {
+    size_t n = strlen(v);
+    if (!strcmp(kind, "color")) return !n || (n == 7 && v[0] == '#' && strspn(v + 1, "0123456789abcdefABCDEF") == 6);
+    if (!n || n > 40) return 0;
+    if (!strcmp(kind, "upload")) {
+        size_t k = strspn(v, "abcdefghijklmnopqrstuvwxyz0123456789_-");
+        return k > 0 && (!strcmp(v + k, ".jpg") || !strcmp(v + k, ".png"));
+    }
+    return strspn(v, "abcdefghijklmnopqrstuvwxyz0123456789-") == n;
+}
+
 int cfg_settings_from_json(cfg_settings_t *s, const jnode_t *o, int partial, char *err, size_t cap) {
     static const char *const langs[] = { "auto", "en", "ru", NULL }, *const themes[] = { "dark", "light", "auto", NULL },
         *const sizes[] = { "s", "m", "l", NULL }, *const kinds[] = { "color", "builtin", "pattern", "upload", NULL },
@@ -144,7 +157,10 @@ int cfg_settings_from_json(cfg_settings_t *s, const jnode_t *o, int partial, cha
         if (get_s(bg, "fit", s->bg_fit, sizeof s->bg_fit, partial, d.bg_fit, err, cap) || !one_of(s->bg_fit, fits)) ERR("background.fit");
         const jnode_t *dim = jp_get(bg, "dim");
         if (dim) { if (dim->t != JN_NUM || dim->n < 0 || dim->n > 0.9) ERR("background.dim: 0..0.9"); s->bg_dim = dim->n; }
+        if (get_i(bg, "blur", &s->bg_blur, 0, 20, partial, d.bg_blur, err, cap)) return -1;
+        if (!bg_value_ok(s->bg_kind, s->bg_value)) ERR("background.value does not fit kind %s", s->bg_kind);
     }
+    if (get_i(o, "tile_alpha", &s->tile_alpha, 40, 100, partial, d.tile_alpha, err, cap)) return -1;
     const jnode_t *sc = jp_get(o, "scan");
     if (sc) {
         if (sc->t != JN_OBJ) ERR("scan: expected object");
@@ -170,6 +186,7 @@ int cfg_tile_from_json(cfg_tile_t *t, const jnode_t *o, int partial, char *err, 
     if (manual && !t->url[0]) ERR("url: required");
     if (t->url[0] && !valid_url(t->url)) ERR("url: http://host[:port]/path ({host} = address of this page)");
     if (get_s(o, "icon", t->icon, sizeof t->icon, partial, "", err, cap)) return -1;
+    if (strspn(t->icon, "abcdefghijklmnopqrstuvwxyz0123456789:._-") != strlen(t->icon) || strstr(t->icon, "..")) ERR("icon: glyph:<name>, upload:<file> or a signature icon id");
     if (get_s(o, "pm_id", t->pm_id, sizeof t->pm_id, partial, "", err, cap)) return -1;
     if (get_b(o, "pinned", &t->pinned, partial, 1, err, cap)) return -1;
     if (get_b(o, "hidden", &t->hidden, partial, 0, err, cap)) return -1;
@@ -312,7 +329,9 @@ void cfg_settings_json(jbuf_t *j, const cfg_settings_t *s) {
     jb_key(j, "background"); jb_obj_begin(j);
     jb_kv_str(j, "kind", s->bg_kind); jb_kv_str(j, "value", s->bg_value); jb_kv_str(j, "fit", s->bg_fit);
     jb_key(j, "dim"); jb_printf(j, "%.2f", s->bg_dim); j->need_comma = 1;
+    jb_kv_int(j, "blur", s->bg_blur);
     jb_obj_end(j);
+    jb_kv_int(j, "tile_alpha", s->tile_alpha);
     jb_kv_int(j, "health_interval_s", s->health_interval_s); jb_kv_int(j, "scan_interval_s", s->scan_interval_s);
     jb_kv_bool(j, "show_offline", s->show_offline); jb_kv_bool(j, "show_unknown", s->show_unknown);
     jb_key(j, "scan"); jb_obj_begin(j);
