@@ -116,6 +116,28 @@ test('move mode: tile menu -> Move, arrow right, Enter saves the order in one PU
   mock.close();
 });
 
+test('PS5 Cross (a click, no key event) finishes move mode instead of opening the tile; Options (F3) opens settings', async () => {
+  const mock = await startMock();
+  const w = await open(mock); const d = w.document;
+  let opened = 0; w.open = () => { opened++; return null; };
+  d.querySelector('[data-tile="man:u1"]').focus();
+  key(w, 'F2', 113);
+  await until(() => d.querySelector('.modal'));
+  btnText(d, 'Move', d.querySelector('.modal')).click();
+  await until(() => d.querySelector('[data-tile="man:u1"][data-moving="1"]'));
+  key(w, 'ArrowRight', 39);
+  await until(() => d.querySelectorAll('[data-tile]')[1].getAttribute('data-tile') === 'man:u1');
+  const hash0 = w.location.hash;
+  d.activeElement.click();                       /* what the console sends for Cross */
+  await until(() => mock.state.log.some((x) => x.m === 'PUT config'));
+  assert.equal(d.querySelector('[data-moving="1"]'), null);
+  assert.equal(opened, 0, 'tile link not opened');
+  assert.equal(w.location.hash, hash0, 'no navigation');
+  key(w, 'F3', 114);
+  await until(() => w.location.hash === '#/settings');
+  mock.close();
+});
+
 test('icon picker in the tile editor; groups card adds a group', async () => {
   const mock = await startMock();
   const w = await open(mock); const d = w.document;

@@ -16,7 +16,6 @@ void plat_sysinfo(jbuf_t *j);                /* object: fw, sdk, pid, ... (best 
 int plat_spike_proclist(jbuf_t *j);          /* S1: sysctl KERN_PROC names */
 int plat_spike_filedesc_sockets(jbuf_t *j);  /* S2a: KERN_PROC_FILEDESC socket entries per pid */
 int plat_spike_pcblist(jbuf_t *j);           /* S2b: net.inet.tcp.pcblist LISTEN ports */
-int plat_spike_lang(jbuf_t *j);              /* S7: console language via dlsym (optional) */
 /* S6: action = "status" | "create" | "open" | "remove"; port = deeplink port */
 int plat_spike_shortcut(const char *action, int port, jbuf_t *j);
 /* ---- M2 discovery (level A; A' rejected: S2 FAIL on 12.60) ---- */
@@ -33,6 +32,9 @@ int plat_appinst_uninstall(const char *titleid, int *rc, char *err, size_t cap);
 void plat_set_process_name(const char *name);
 /* pids of OTHER running processes named exactly ps5-dash.elf / ps5-dash-probe.elf (any version); count or -1 */
 int plat_peer_pids(int *pids, int max);
+/* one process: parent pid, kinfo ki_stat (1 idle 2 run 3 sleep 4 STOP 5 zombie), ki_flag, thread count, name;
+   0 ok, -1 gone/unknown. Stat 4 includes P_STOPPED_SINGLE: a process inside exit()/core dump waiting for a thread */
+int plat_proc_info(int pid, int *ppid, int *stat, long *flag, int *nthreads, char *name, size_t cap);
 /* signal a process (PS5: kill resolved at run time from libkernel); 0 ok */
 int plat_kill(int pid, int sig);
 #endif
