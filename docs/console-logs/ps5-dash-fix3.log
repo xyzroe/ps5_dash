@@ -1,0 +1,517 @@
+[ 45805.752] ps5-dash e4b60a6 starting (ps5)
+[ 45805.755] registry: 73 signatures
+[ 45805.756] config: defaults (no config.json yet) (rev 0, 0 tiles)
+[ 45807.256] instance: port 10000 held by another service (status -2)
+[ 45807.257] listening: ps5-dash e4b60a6: http://192.168.200.33:10005/ (port busy, fallback)
+[ 45807.258] notify: ps5-dash e4b60a6: http://192.168.200.33:10005/ (port busy, fallback)
+[ 45807.258] notice fallback_port: port 10000 is busy, using 10005
+[ 45807.259] health: thread started
+[ 46002.945] ps5-dash 16942d6 starting (ps5)
+[ 46002.947] registry: 73 signatures
+[ 46002.948] config: loaded (rev 9, 0 tiles)
+[ 46002.949] netif: 192.168.200.33 (wlan0)
+[ 46004.449] instance: port 10000 held by another service (status -2)
+[ 46004.450] listening: ps5-dash 16942d6: http://192.168.200.33:10006/ (port busy, fallback)
+[ 46004.451] notify: ps5-dash 16942d6: http://192.168.200.33:10006/ (port busy, fallback)
+[ 46004.451] notice fallback_port: port 10000 is busy, using 10006
+[ 46004.452] health: thread started
+[ 46004.466] lib libSceIpmi.sprx: loaded (rc 0x00008022)
+[ 46004.469] lib libSceAppInstUtil.sprx: loaded (rc 0x00000023)
+[ 46004.470] shortcut: sync failed: resolve AppInstallTitleDir
+[ 46006.962] discovery: quick scan, 68 ports, 6 open, 6 recognised, 6 new, 2508 ms
+[ 46007.054] health: sig:home-screen-manager online (port 9797, status 200)
+[ 46007.055] health: sig:leonida-ee online (port 1986, status 200)
+[ 46007.058] health: sig:liveshell online (port 9050, status 200)
+[ 46007.059] health: sig:pldmgr online (port 8084, status 200)
+[ 46007.060] health: sig:ps5-web-file-manager online (port 8888, status 200)
+[ 46007.060] health: sig:transmission online (port 9091, status 409)
+[ 46062.646] discovery: quick scan, 68 ports, 6 open, 6 recognised, 0 new, 2505 ms
+[ 46074.952] shortcut: force failed: resolve AppInstallTitleDir
+[ 46087.653] shortcut: force failed: resolve AppInstallTitleDir
+[ 46100.004] discovery: quick scan, 68 ports, 6 open, 6 recognised, 0 new, 2509 ms
+[ 46121.161] health: sig:home-screen-manager offline (port 9797, status -2)
+[ 46151.186] health: sig:home-screen-manager online (port 9797, status 200)
+[ 46160.192] health: sig:home-screen-manager offline (port 9797, status -2)
+[ 46190.217] health: sig:home-screen-manager online (port 9797, status 200)
+[ 46214.740] health: sig:home-screen-manager offline (port 9797, status -2)
+[ 46216.240] health: sig:liveshell offline (port 9050, status -2)
+[ 46244.863] health: sig:home-screen-manager online (port 9797, status 200)
+[ 46266.839] discovery: full scan, 65534 ports, 18 open, 5 recognised, 12 new, 155920 ms
+[ 46266.956] health: unk:9050 offline (port 9050, status -1)
+[ 46266.957] health: unk:8097 online (port 8097, status 200)
+[ 46266.958] health: unk:9049 offline (port 9049, status -1)
+[ 46266.963] health: unk:9092 online (port 9092, status 200)
+[ 46266.966] health: unk:9295 online (port 9295, status 403)
+[ 46266.967] health: unk:10000 online (port 10000, status 0)
+[ 46266.968] health: unk:10001 online (port 10001, status 200)
+[ 46266.968] health: unk:10002 online (port 10002, status 0)
+[ 46266.969] health: unk:10003 online (port 10003, status 0)
+[ 46266.970] health: unk:10004 online (port 10004, status 200)
+[ 46266.971] health: unk:10005 online (port 10005, status 200)
+[ 46266.972] health: unk:41800 online (port 41800, status 0)
+[ 46266.973] health: unk:51413 online (port 51413, status 0)
+[ 46337.340] discovery: quick scan, 80 ports, 16 open, 5 recognised, 0 new, 10409 ms
+[ 46466.071] ps5-dash 16942d6 starting (ps5)
+[ 46466.072] registry: 73 signatures
+[ 46466.073] config: loaded (rev 10, 0 tiles)
+[ 46466.074] discovery: 18 entries from state.json
+[ 46466.074] netif: 192.168.200.33 (wlan0)
+[ 46467.574] instance: port 10000 held by another service (status -2)
+[ 46467.577] listening: ps5-dash 16942d6: http://192.168.200.33:10001/ (port busy, fallback)
+[ 46467.578] notify: ps5-dash 16942d6: http://192.168.200.33:10001/ (port busy, fallback)
+[ 46467.579] notice fallback_port: port 10000 is busy, using 10001
+[ 46467.579] health: thread started
+[ 46467.580] health: sig:home-screen-manager online (port 9797, status 200)
+[ 46467.581] health: sig:leonida-ee online (port 1986, status 200)
+[ 46467.582] health: unk:9050 offline (port 9050, status -1)
+[ 46467.583] health: sig:pldmgr online (port 8084, status 200)
+[ 46467.584] health: sig:ps5-web-file-manager online (port 8888, status 200)
+[ 46467.585] health: sig:transmission online (port 9091, status 409)
+[ 46467.586] health: unk:8097 online (port 8097, status 200)
+[ 46467.587] health: unk:9049 offline (port 9049, status -1)
+[ 46467.588] health: unk:9092 online (port 9092, status 200)
+[ 46467.590] health: unk:9295 online (port 9295, status 403)
+[ 46467.591] health: unk:10000 online (port 10000, status 0)
+[ 46467.592] health: unk:10001 online (port 10001, status 200)
+[ 46467.593] health: unk:10002 online (port 10002, status 0)
+[ 46467.594] health: unk:10003 online (port 10003, status 0)
+[ 46467.595] lib libSceIpmi.sprx: loaded (rc 0x00008022)
+[ 46467.595] health: unk:10004 offline (port 10004, status -1)
+[ 46467.596] health: unk:10005 offline (port 10005, status -1)
+[ 46467.598] lib libSceAppInstUtil.sprx: loaded (rc 0x00000023)
+[ 46467.600] health: unk:41800 online (port 41800, status 0)
+[ 46467.605] health: unk:51413 online (port 51413, status 0)
+[ 46467.605] shortcut: sync failed: resolve AppInstallTitleDir
+[ 46477.088] discovery: quick scan, 79 ports, 13 open, 5 recognised, 0 new, 9507 ms
+[ 46546.687] discovery: quick scan, 79 ports, 13 open, 5 recognised, 0 new, 9507 ms
+[ 46583.836] ps5-dash 1dd2a92-dirty starting (ps5)
+[ 46583.838] registry: 73 signatures
+[ 46583.839] config: loaded (rev 10, 0 tiles)
+[ 46583.911] media: wrote 7 built-in backgrounds to /data/ps5-dash/bg
+[ 46583.912] discovery: 18 entries from state.json
+[ 46583.913] netif: 192.168.200.33 (wlan0)
+[ 46585.413] instance: port 10000 held by another service (status -2)
+[ 46585.414] listening: ps5-dash 1dd2a92-dirty: http://192.168.200.33:10004/ (port busy, fallback)
+[ 46585.415] notify: ps5-dash 1dd2a92-dirty: http://192.168.200.33:10004/ (port busy, fallback)
+[ 46585.416] notice fallback_port: port 10000 is busy, using 10004
+[ 46585.416] pldmgr: 192.168.200.33:8084 available (api 1, enabled 1, 0.6.6)
+[ 46585.417] health: thread started
+[ 46585.418] health: sig:home-screen-manager online (port 9797, status 200)
+[ 46585.420] health: sig:leonida-ee online (port 1986, status 200)
+[ 46585.421] health: unk:9050 offline (port 9050, status -1)
+[ 46585.422] health: sig:pldmgr online (port 8084, status 200)
+[ 46585.423] health: sig:ps5-web-file-manager online (port 8888, status 200)
+[ 46585.424] health: sig:transmission online (port 9091, status 409)
+[ 46585.426] health: unk:8097 online (port 8097, status 200)
+[ 46585.431] health: unk:9049 offline (port 9049, status -1)
+[ 46585.432] health: unk:9092 online (port 9092, status 200)
+[ 46585.433] health: unk:9295 online (port 9295, status 403)
+[ 46585.434] health: unk:10000 online (port 10000, status 0)
+[ 46585.435] health: unk:10001 online (port 10001, status 200)
+[ 46585.436] health: unk:10002 online (port 10002, status 0)
+[ 46585.436] lib libSceIpmi.sprx: loaded (rc 0x00008022)
+[ 46585.437] health: unk:10003 online (port 10003, status 0)
+[ 46585.439] health: unk:10004 online (port 10004, status 200)
+[ 46585.439] health: unk:10005 offline (port 10005, status -1)
+[ 46585.440] lib libSceAppInstUtil.sprx: loaded (rc 0x00000023)
+[ 46585.440] health: unk:41800 online (port 41800, status 0)
+[ 46585.442] shortcut: sync failed: resolve AppInstallTitleDir
+[ 46585.442] health: unk:51413 online (port 51413, status 0)
+[ 46587.835] health: unk:10004 online (port 10004, status 200)
+[ 46595.226] discovery: quick scan, 79 ports, 14 open, 5 recognised, 0 new, 9808 ms
+[ 46615.080] discovery: quick scan, 79 ports, 14 open, 5 recognised, 0 new, 8308 ms
+[ 46663.633] discovery: quick scan, 79 ports, 13 open, 5 recognised, 0 new, 8309 ms
+[ 46671.945] health: unk:10003 offline (port 10003, status -1)
+[ 46680.483] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 5309 ms
+[ 46701.982] health: unk:10003 online (port 10003, status 0)
+[ 46707.989] health: unk:10002 offline (port 10002, status -1)
+[ 46729.033] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 5308 ms
+[ 46736.620] health: unk:10003 offline (port 10003, status -1)
+[ 46738.024] health: unk:10002 online (port 10002, status 0)
+[ 46743.182] health: unk:10003 offline (port 10003, status -1)
+[ 46745.883] discovery: quick scan, 79 ports, 12 open, 5 recognised, 0 new, 5308 ms
+[ 46766.806] health: unk:10003 online (port 10003, status 0)
+[ 46772.814] health: unk:10002 offline (port 10002, status -1)
+[ 46794.434] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 5307 ms
+[ 46802.852] health: unk:10002 online (port 10002, status 0)
+[ 46803.856] health: unk:10003 offline (port 10003, status -1)
+[ 46811.283] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 5307 ms
+[ 46826.400] health: unk:10002 offline (port 10002, status -1)
+[ 46833.411] health: unk:10003 online (port 10003, status 0)
+[ 46834.014] health: unk:10003 online (port 10003, status 0)
+[ 46855.038] health: unk:10003 offline (port 10003, status -1)
+[ 46856.437] health: unk:10002 online (port 10002, status 0)
+[ 46859.824] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 5306 ms
+[ 46876.687] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 5310 ms
+[ 46885.198] health: unk:10003 online (port 10003, status 0)
+[ 46903.620] health: unk:10000 offline (port 10000, status -1)
+[ 46925.213] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 5307 ms
+[ 46933.652] health: unk:10000 online (port 10000, status 0)
+[ 46939.977] health: unk:10000 offline (port 10000, status -1)
+[ 46942.078] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 5308 ms
+[ 46947.386] health: unk:10000 offline (port 10000, status -1)
+[ 46961.403] health: unk:10003 offline (port 10003, status -1)
+[ 46970.015] health: unk:10000 online (port 10000, status 0)
+[ 46977.417] health: unk:10000 online (port 10000, status 0)
+[ 46990.606] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 5310 ms
+[ 46991.443] health: unk:10003 online (port 10003, status 0)
+[ 47007.469] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 5309 ms
+[ 47012.978] health: unk:10002 offline (port 10002, status -1)
+[ 47043.010] health: unk:10002 online (port 10002, status 0)
+[ 47054.623] health: unk:10002 offline (port 10002, status -1)
+[ 47055.994] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 5307 ms
+[ 47072.858] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 5306 ms
+[ 47075.163] health: unk:10002 offline (port 10002, status -1)
+[ 47084.774] health: unk:10002 online (port 10002, status 0)
+[ 47090.782] health: unk:10002 offline (port 10002, status -1)
+[ 47101.197] health: unk:10003 offline (port 10003, status -1)
+[ 47105.203] health: unk:10002 online (port 10002, status 0)
+[ 47120.826] health: unk:10002 online (port 10002, status 0)
+[ 47121.386] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 5308 ms
+[ 47131.230] health: unk:10003 online (port 10003, status 0)
+[ 47131.842] health: unk:10002 offline (port 10002, status -1)
+[ 47138.250] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 5310 ms
+[ 47619.830] ps5-dash 0bf6fe7 starting (ps5)
+[ 47619.831] registry: 73 signatures
+[ 47619.833] config: loaded (rev 77, 0 tiles)
+[ 47619.834] discovery: 18 entries from state.json
+[ 47619.836] netif: 192.168.200.33 (wlan0)
+[ 47619.837] instance: port 10000 busy, holder unknown, 2 other ps5-dash process(es)
+[ 47619.839] instance: signal 15 to peer pid 173 -> 0
+[ 47619.840] instance: signal 15 to peer pid 172 -> 0
+[ 47622.892] instance: signal 9 to peer pid 172 -> 0
+[ 47627.977] instance: port 10000 still busy after 8000 ms
+[ 47627.978] listening: ps5-dash 0bf6fe7: http://192.168.200.33:10004/ (port busy, fallback)
+[ 47627.978] notify: ps5-dash 0bf6fe7: http://192.168.200.33:10004/ (port busy, fallback)
+[ 47627.979] notice fallback_port: port 10000 is busy, using 10004
+[ 47627.980] health: thread started
+[ 47627.980] pldmgr: 192.168.200.33:8084 available (api 1, enabled 1, 0.6.6)
+[ 47627.980] health: sig:home-screen-manager online (port 9797, status 200)
+[ 47627.982] health: sig:leonida-ee online (port 1986, status 200)
+[ 47627.983] health: unk:9050 offline (port 9050, status -1)
+[ 47627.984] health: sig:pldmgr online (port 8084, status 200)
+[ 47627.985] health: sig:ps5-web-file-manager online (port 8888, status 200)
+[ 47627.986] health: sig:transmission online (port 9091, status 409)
+[ 47627.988] health: unk:8097 online (port 8097, status 200)
+[ 47627.989] health: unk:9049 offline (port 9049, status -1)
+[ 47627.990] health: unk:9092 online (port 9092, status 200)
+[ 47627.992] health: unk:9295 online (port 9295, status 403)
+[ 47627.992] health: unk:10000 online (port 10000, status 0)
+[ 47627.993] lib libSceIpmi.sprx: loaded (rc 0x00008022)
+[ 47627.996] lib libSceAppInstUtil.sprx: loaded (rc 0x00000023)
+[ 47629.494] health: unk:10001 offline (port 10001, status -2)
+[ 47629.494] health: unk:10002 offline (port 10002, status -1)
+[ 47629.495] health: unk:10003 online (port 10003, status 0)
+[ 47629.496] health: unk:10004 online (port 10004, status 200)
+[ 47629.497] health: unk:10005 offline (port 10005, status -1)
+[ 47629.498] health: unk:41800 online (port 41800, status 0)
+[ 47629.498] health: unk:51413 online (port 51413, status 0)
+[ 47633.757] shortcut: AppInstallAll (no TitleDir on this firmware) -> 0x00000000
+[ 47633.763] shortcut: DASH10000 registered, deeplink http://192.168.200.33:10004/
+[ 47634.488] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 6506 ms
+[ 47634.504] health: unk:10001 online (port 10001, status 0)
+[ 47659.533] health: unk:10002 online (port 10002, status 0)
+[ 47701.096] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 6509 ms
+[ 47708.364] tiles: pinned sig:ps5-web-file-manager as sig:ps5-web-file-manager
+[ 47714.156] tiles: pinned unk:9295 as man:u1
+[ 47714.196] health: man:u1 online (port 9295, status 403)
+[ 47716.045] tiles: pinned unk:9092 as man:u2
+[ 47716.198] health: man:u2 online (port 9092, status 200)
+[ 47717.051] tiles: pinned sig:transmission as sig:transmission
+[ 47717.591] tiles: pinned unk:9050 as man:u3
+[ 47717.600] health: man:u3 offline (port 9050, status -1)
+[ 47717.993] tiles: pinned unk:9049 as man:u4
+[ 47718.001] health: man:u4 offline (port 9049, status -1)
+[ 47718.292] tiles: pinned unk:8097 as man:u5
+[ 47718.404] health: man:u5 online (port 8097, status 200)
+[ 47718.625] tiles: pinned sig:pldmgr as sig:pldmgr
+[ 47718.956] tiles: pinned sig:leonida-ee as sig:leonida-ee
+[ 47726.083] tiles: pinned sig:home-screen-manager as sig:home-screen-manager
+[ 47728.902] tiles: pinned unk:10005 as man:u6
+[ 47729.018] health: man:u6 offline (port 10005, status -1)
+[ 47730.771] tiles: pinned unk:10003 as man:u7
+[ 47730.821] health: man:u7 online (port 10003, status 0)
+[ 47731.223] health: unk:10000 offline (port 10000, status -1)
+[ 47732.525] tiles: pinned unk:10001 as man:u8
+[ 47732.625] health: man:u8 online (port 10001, status 0)
+[ 47735.873] tiles: pinned unk:10000 as man:u9
+[ 47736.030] health: man:u9 online (port 10000, status 0)
+[ 47737.644] tiles: pinned unk:10002 as man:u10
+[ 47737.833] health: man:u10 online (port 10002, status 0)
+[ 47739.345] tiles: pinned unk:10004 as man:u11
+[ 47739.436] health: man:u11 online (port 10004, status 200)
+[ 47767.687] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 6509 ms
+[ 47783.892] health: man:u10 offline (port 10002, status -1)
+[ 47785.001] shortcut: AppInstallAll (no TitleDir on this firmware) -> 0x00000000
+[ 47785.011] shortcut: DASH10000 registered, deeplink http://192.168.200.33:10004/
+[ 47813.931] health: man:u10 online (port 10002, status 0)
+[ 47834.182] health: man:u9 offline (port 10000, status -1)
+[ 47834.280] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 6508 ms
+[ 47834.983] health: man:u10 offline (port 10002, status -1)
+[ 47864.219] health: man:u9 online (port 10000, status 0)
+[ 47865.022] health: man:u10 online (port 10002, status 0)
+[ 47900.871] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 6509 ms
+[ 47903.069] health: man:u7 offline (port 10003, status -1)
+[ 47933.107] health: man:u7 online (port 10003, status 0)
+[ 47967.463] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 6508 ms
+[ 48031.236] health: man:u7 offline (port 10003, status -1)
+[ 48034.054] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 6507 ms
+[ 48061.274] health: man:u7 online (port 10003, status 0)
+[ 48067.282] health: man:u7 offline (port 10003, status -1)
+[ 48078.295] health: man:u10 offline (port 10002, status -1)
+[ 48097.448] health: man:u7 online (port 10003, status 0)
+[ 48099.148] discovery: quick scan, 79 ports, 10 open, 5 recognised, 0 new, 5007 ms
+[ 48108.460] health: man:u10 online (port 10002, status 0)
+[ 48123.480] health: man:u7 offline (port 10003, status -1)
+[ 48140.303] health: man:u8 offline (port 10001, status -1)
+[ 48153.517] health: man:u7 online (port 10003, status 0)
+[ 48164.253] discovery: quick scan, 79 ports, 10 open, 5 recognised, 0 new, 5008 ms
+[ 48170.362] health: man:u8 online (port 10001, status 0)
+[ 48208.606] health: man:u10 offline (port 10002, status -1)
+[ 48225.627] health: man:u9 offline (port 10000, status -1)
+[ 48229.345] discovery: quick scan, 79 ports, 10 open, 5 recognised, 0 new, 5007 ms
+[ 48238.641] health: man:u10 online (port 10002, status 0)
+[ 48255.662] health: man:u9 online (port 10000, status 0)
+[ 48272.685] health: man:u9 offline (port 10000, status -1)
+[ 48294.435] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 5007 ms
+[ 48302.720] health: man:u9 online (port 10000, status 0)
+[ 48344.774] health: man:u9 offline (port 10000, status -1)
+[ 48359.538] discovery: quick scan, 79 ports, 10 open, 5 recognised, 0 new, 5008 ms
+[ 48374.810] health: man:u9 online (port 10000, status 0)
+[ 48377.814] health: man:u7 offline (port 10003, status -1)
+[ 48380.218] health: sig:transmission offline (port 9091, status -1)
+[ 48381.621] health: unk:51413 offline (port 51413, status -1)
+[ 48386.632] health: unk:41800 offline (port 41800, status -1)
+[ 48390.845] health: man:u9 offline (port 10000, status -1)
+[ 48397.769] health: man:u1 offline (port 9295, status -3)
+[ 48397.770] health: man:u8 offline (port 10001, status -1)
+[ 48397.771] health: man:u10 offline (port 10002, status -1)
+[ 48398.975] health: man:u2 offline (port 9092, status -1)
+[ 48399.806] instance: base port 10000 is free again, moving from 10004
+[ 48399.806] ps5-dash: moved to http://192.168.200.33:10000/
+[ 48399.807] notify: ps5-dash: moved to http://192.168.200.33:10000/
+[ 48400.377] health: sig:ps5-web-file-manager offline (port 8888, status -1)
+[ 48400.378] health: sig:pldmgr offline (port 8084, status -1)
+[ 48400.378] health: sig:leonida-ee offline (port 1986, status -1)
+[ 48400.379] health: sig:home-screen-manager offline (port 9797, status -1)
+[ 48400.580] health: man:u5 offline (port 8097, status -1)
+[ 48400.613] netif: 127.0.0.1 (lo) - no network, loopback fallback
+[ 48400.614] shortcut: no network yet, the deeplink waits for an interface address
+[ 48401.819] discovery: quick scan, 79 ports, 5 open, 3 recognised, 2 new, 1204 ms
+[ 48401.981] health: sig:elfldr online (port 9021, status 0)
+[ 48401.982] health: unk:10101 online (port 10101, status 404)
+[ 48402.784] health: man:u11 offline (port 10004, status -1)
+[ 49005.840] discovery: quick scan, 79 ports, 7 open, 5 recognised, 0 new, 2205 ms
+[ 49012.918] shortcut: AppInstallAll (no TitleDir on this firmware) -> 0x00000000
+[ 49012.923] shortcut: DASH10000 registered, deeplink http://192.168.200.33:10000/
+[ 49014.029] netif: 192.168.200.33 (wlan0)
+[ 49018.740] discovery: quick scan, 79 ports, 10 open, 5 recognised, 0 new, 4708 ms
+[ 49018.955] health: sig:elfldr offline (port 9021, status -1)
+[ 49018.956] health: unk:10101 offline (port 10101, status -1)
+[ 49032.970] health: sig:transmission online (port 9091, status 409)
+[ 49032.971] health: unk:51413 online (port 51413, status 0)
+[ 49032.972] health: unk:41800 online (port 41800, status 0)
+[ 49034.774] health: man:u1 online (port 9295, status 403)
+[ 49034.775] health: man:u2 online (port 9092, status 200)
+[ 49064.859] shutdown requested (newer copy takes the port over)
+[ 49064.861] ps5-dash exiting
+[ 49245.891] ps5-dash c09a8f1 starting (ps5)
+[ 49245.893] registry: 73 signatures
+[ 49245.896] config: broken, defaults (rev 0, 0 tiles)
+[ 49245.896] notice config_broken: config.json invalid (tiles[4] (man:u3): url: required), saved as config.json.broken; defaults used
+[ 49245.898] discovery: 20 entries from state.json
+[ 49245.900] netif: 192.168.200.33 (wlan0)
+[ 49251.900] instance: port 10000 busy, holder unknown, 3 other ps5-dash process(es)
+[ 49251.902] instance: signal 15 to peer pid 192 -> 0
+[ 49251.902] instance: signal 15 to peer pid 186 -> 0
+[ 49251.903] instance: signal 15 to peer pid 172 -> 0
+[ 49254.941] instance: signal 9 to peer pid 186 -> 0
+[ 49254.942] instance: signal 9 to peer pid 172 -> 0
+[ 49260.005] instance: port 10000 still busy after 8000 ms
+[ 49260.006] listening: ps5-dash c09a8f1: http://192.168.200.33:10001/ (port busy, fallback)
+[ 49260.007] notify: ps5-dash c09a8f1: http://192.168.200.33:10001/ (port busy, fallback)
+[ 49260.007] notice fallback_port: port 10000 is busy, using 10001
+[ 49260.008] pldmgr: 192.168.200.33:8084 available (api 1, enabled 1, 0.6.6)
+[ 49260.008] health: thread started
+[ 49260.009] health: sig:home-screen-manager online (port 9797, status 200)
+[ 49260.010] health: sig:leonida-ee online (port 1986, status 200)
+[ 49260.011] health: unk:9050 offline (port 9050, status -1)
+[ 49260.012] health: sig:pldmgr online (port 8084, status 200)
+[ 49260.013] health: sig:ps5-web-file-manager online (port 8888, status 200)
+[ 49260.014] health: sig:transmission online (port 9091, status 409)
+[ 49260.014] health: unk:8097 online (port 8097, status 200)
+[ 49260.015] health: unk:9049 offline (port 9049, status -1)
+[ 49260.017] health: unk:9092 online (port 9092, status 200)
+[ 49260.017] health: unk:9295 online (port 9295, status 0)
+[ 49260.018] health: unk:10000 online (port 10000, status 0)
+[ 49260.019] health: unk:10001 online (port 10001, status 0)
+[ 49260.020] health: unk:10002 offline (port 10002, status -1)
+[ 49260.021] health: unk:10003 offline (port 10003, status -1)
+[ 49260.021] health: unk:10004 offline (port 10004, status -1)
+[ 49260.022] health: unk:10005 offline (port 10005, status -1)
+[ 49260.023] health: unk:41800 online (port 41800, status 0)
+[ 49260.023] health: unk:51413 online (port 51413, status 0)
+[ 49260.024] health: sig:elfldr offline (port 9021, status -1)
+[ 49260.025] health: unk:10101 offline (port 10101, status -1)
+[ 49260.025] lib libSceIpmi.sprx: loaded (rc 0x0000a022)
+[ 49260.028] lib libSceAppInstUtil.sprx: loaded (rc 0x00000023)
+[ 49265.069] shortcut: AppInstallAll (no TitleDir on this firmware) -> 0x00000000
+[ 49265.075] shortcut: DASH10000 registered, deeplink http://192.168.200.33:10001/
+[ 49266.517] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 6508 ms
+[ 49266.631] health: unk:9295 online (port 9295, status 403)
+[ 49333.107] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 6506 ms
+[ 49373.656] discovery: quick scan, 79 ports, 11 open, 5 recognised, 0 new, 6507 ms
+[ 49396.153] health: sig:transmission offline (port 9091, status -1)
+[ 49396.154] health: unk:51413 offline (port 51413, status -1)
+[ 49401.162] health: unk:41800 offline (port 41800, status -1)
+[ 49412.779] health: unk:9295 offline (port 9295, status -1)
+[ 49413.160] instance: base port 10000 is free again, moving from 10001
+[ 49413.161] ps5-dash: moved to http://192.168.200.33:10000/
+[ 49413.162] notify: ps5-dash: moved to http://192.168.200.33:10000/
+[ 49414.717] netif: 127.0.0.1 (lo) - no network, loopback fallback
+[ 49414.718] shortcut: no network yet, the deeplink waits for an interface address
+[ 49416.324] health: unk:9092 offline (port 9092, status -1)
+[ 49416.325] health: unk:10001 offline (port 10001, status -1)
+[ 76785.543] shortcut: AppInstallAll (no TitleDir on this firmware) -> 0x00000000
+[ 76785.548] shortcut: DASH10000 registered, deeplink http://192.168.200.33:10000/
+[ 76788.705] netif: 192.168.200.33 (wlan0)
+[ 76791.807] health: sig:elfldr offline (port 9021, status -1)
+[ 76793.416] discovery: quick scan, 79 ports, 9 open, 5 recognised, 0 new, 4708 ms
+[ 76793.610] health: unk:10101 offline (port 10101, status -1)
+[ 76805.821] health: sig:transmission online (port 9091, status 409)
+[ 76805.822] health: unk:41800 online (port 41800, status 0)
+[ 76805.823] health: unk:51413 online (port 51413, status 0)
+[ 76807.626] health: unk:9092 online (port 9092, status 200)
+[ 76836.524] shutdown requested (newer copy takes the port over)
+[ 76836.774] ps5-dash exiting
+[ 76993.083] ps5-dash 189170e starting (ps5)
+[ 76993.084] registry: 73 signatures
+[ 76993.086] config: loaded (rev 14, 0 tiles)
+[ 76993.087] discovery: 20 entries from state.json
+[ 76993.089] netif: 192.168.200.33 (wlan0)
+[ 76993.089] instance: port 10000 busy, holder ps5-dash, 3 other ps5-dash process(es)
+[ 76993.091] instance: shutdown request to port 10000 -> 202
+[ 76993.193] instance: port 10000 free 100 ms after the shutdown request
+[ 76993.195] instance: peer pid 206 before: gone
+[ 76993.195] instance: SIGCONT to peer pid 206 -> 0
+[ 76993.196] instance: signal 15 to peer pid 206 -> 0 (errno 0)
+[ 76993.197] instance: peer pid 186 before: gone
+[ 76993.198] instance: SIGCONT to peer pid 186 -> 0
+[ 76993.198] instance: signal 15 to peer pid 186 -> 0 (errno 0)
+[ 76993.199] instance: peer pid 172 before: gone
+[ 76993.200] instance: SIGCONT to peer pid 172 -> 0
+[ 76993.200] instance: signal 15 to peer pid 172 -> 0 (errno 0)
+[ 76993.701] instance: peer pid 206 500 ms after the signal: gone
+[ 76993.702] instance: peer pid 186 500 ms after the signal: gone
+[ 76993.703] instance: peer pid 172 500 ms after the signal: gone
+[ 76996.740] instance: peer pid 186 before: gone
+[ 76996.741] instance: signal 9 to peer pid 186 -> 0 (errno 0)
+[ 76996.742] instance: peer pid 172 before: gone
+[ 76996.742] instance: signal 9 to peer pid 172 -> 0 (errno 0)
+[ 76997.243] instance: peer pid 186 500 ms after the signal: gone
+[ 76997.244] instance: peer pid 172 500 ms after the signal: gone
+[ 76998.745] instance: peer pid 186 2 s after SIGKILL: gone
+[ 76998.746] instance: peer pid 172 2 s after SIGKILL: gone
+[ 76998.746] instance: port 10000 taken after 3035 ms (2 peer(s) left)
+[ 76998.747] listening: ps5-dash 189170e: http://192.168.200.33:10000/
+[ 76998.748] notify: ps5-dash 189170e: http://192.168.200.33:10000/
+[ 76998.749] health: thread started
+[ 76998.749] pldmgr: 192.168.200.33:8084 available (api 1, enabled 1, 0.6.6)
+[ 76998.750] health: sig:home-screen-manager online (port 9797, status 200)
+[ 76998.751] health: sig:leonida-ee online (port 1986, status 200)
+[ 76998.753] health: unk:9050 offline (port 9050, status -1)
+[ 76998.754] health: sig:pldmgr online (port 8084, status 200)
+[ 76998.755] health: sig:ps5-web-file-manager online (port 8888, status 200)
+[ 76998.756] health: sig:transmission online (port 9091, status 409)
+[ 76998.758] health: unk:8097 online (port 8097, status 200)
+[ 76998.758] health: unk:9049 offline (port 9049, status -1)
+[ 76998.759] health: unk:9092 online (port 9092, status 200)
+[ 76998.760] health: unk:9295 online (port 9295, status 0)
+[ 76998.761] health: unk:10000 online (port 10000, status 0)
+[ 76998.762] health: unk:10001 offline (port 10001, status -1)
+[ 76998.763] health: unk:10002 offline (port 10002, status -1)
+[ 76998.763] health: unk:10003 offline (port 10003, status -1)
+[ 76998.764] health: unk:10004 offline (port 10004, status -1)
+[ 76998.765] health: unk:10005 offline (port 10005, status -1)
+[ 76998.766] health: unk:41800 online (port 41800, status 0)
+[ 76998.767] health: unk:51413 online (port 51413, status 0)
+[ 76998.768] health: sig:elfldr offline (port 9021, status -1)
+[ 76998.768] health: unk:10101 offline (port 10101, status -1)
+[ 77003.759] discovery: quick scan, 79 ports, 10 open, 5 recognised, 0 new, 5008 ms
+[ 77003.772] health: unk:9295 online (port 9295, status 403)
+[ 77040.513] discovery: quick scan, 79 ports, 10 open, 5 recognised, 0 new, 5006 ms
+[ 77105.598] discovery: quick scan, 79 ports, 10 open, 5 recognised, 0 new, 5009 ms
+[ 77170.686] discovery: quick scan, 79 ports, 10 open, 5 recognised, 0 new, 5009 ms
+[ 77235.777] discovery: quick scan, 79 ports, 10 open, 5 recognised, 0 new, 5008 ms
+[ 77300.861] discovery: quick scan, 79 ports, 10 open, 5 recognised, 0 new, 5009 ms
+[ 77365.952] discovery: quick scan, 79 ports, 10 open, 5 recognised, 0 new, 5009 ms
+[ 77431.042] discovery: quick scan, 79 ports, 10 open, 5 recognised, 0 new, 5007 ms
+[ 77477.767] shutdown requested (newer copy takes the port over)
+[ 77477.768] ps5-dash exiting
+[ 41016.475] ps5-dash 8542b49-dirty starting (ps5)
+[ 41016.477] registry: 73 signatures
+[ 41016.478] config: loaded (rev 15, 0 tiles)
+[ 41016.480] discovery: 12 entries from state.json
+[ 41016.481] netif: 192.168.200.33 (wlan0)
+[ 41016.482] instance: port 10000 busy, holder ps5-dash, 1 other ps5-dash process(es)
+[ 41016.483] instance: shutdown request to port 10000 -> 202
+[ 41016.584] instance: port 10000 free 100 ms after the shutdown request
+[ 41016.586] instance: peer pid 135 before: gone
+[ 41016.586] instance: SIGCONT to peer pid 135 -> 0
+[ 41016.587] instance: signal 15 to peer pid 135 -> 0 (errno 0)
+[ 41017.088] instance: peer pid 135 500 ms after the signal: gone
+[ 41017.189] instance: port 10000 taken after 100 ms (0 peer(s) left)
+[ 41017.190] listening: ps5-dash 8542b49-dirty: http://192.168.200.33:10000/
+[ 41017.191] notify: ps5-dash 8542b49-dirty: http://192.168.200.33:10000/
+[ 41017.192] health: thread started
+[ 41017.193] health: sig:home-screen-manager online (port 9797, status 200)
+[ 41017.194] health: sig:leonida-ee offline (port 1986, status -1)
+[ 41017.194] pldmgr: 192.168.200.33:8084 available (api 1, enabled 1, 0.6.6)
+[ 41017.195] health: unk:9050 offline (port 9050, status -1)
+[ 41017.199] health: sig:pldmgr online (port 8084, status 200)
+[ 41017.200] health: sig:ps5-web-file-manager online (port 8888, status 200)
+[ 41017.201] health: sig:transmission online (port 9091, status 409)
+[ 41017.206] lib libSceIpmi.sprx: loaded (rc 0x00008022)
+[ 41017.207] health: unk:8097 online (port 8097, status 200)
+[ 41017.208] health: unk:9049 offline (port 9049, status -1)
+[ 41017.208] lib libSceAppInstUtil.sprx: loaded (rc 0x00000023)
+[ 41017.596] health: unk:9092 online (port 9092, status 200)
+[ 41017.598] health: unk:9295 online (port 9295, status 403)
+[ 41017.599] health: sig:elfldr offline (port 9021, status -1)
+[ 41017.600] health: unk:10101 offline (port 10101, status -1)
+[ 41017.898] discovery: quick scan, 72 ports, 7 open, 4 recognised, 0 ignored, 0 new, 704 ms
+[ 41022.393] shortcut: AppInstallAll (no TitleDir on this firmware) -> 0x00000000
+[ 41022.401] shortcut: DASH10000 registered, deeplink http://192.168.200.33:10000/
+[ 41076.788] tiles: pinned sig:leonida-ee as sig:leonida-ee
+[ 41078.680] discovery: quick scan, 72 ports, 7 open, 4 recognised, 0 ignored, 0 new, 702 ms
+[ 41097.301] tiles: pinned sig:pldmgr as sig:pldmgr
+[ 41104.593] tiles: pinned sig:ps5-web-file-manager as sig:ps5-web-file-manager
+[ 41139.452] discovery: quick scan, 72 ports, 7 open, 4 recognised, 0 ignored, 0 new, 702 ms
+[ 41157.775] discovery: quick scan, 72 ports, 7 open, 4 recognised, 0 ignored, 0 new, 702 ms
+[ 41204.478] tiles: pinned unk:8097 as man:u1
+[ 41204.519] health: man:u1 online (port 8097, status 200)
+[ 41218.125] tiles: pinned unk:9092 as man:u2
+[ 41218.250] health: man:u2 online (port 9092, status 200)
+[ 41218.549] discovery: quick scan, 72 ports, 7 open, 4 recognised, 0 ignored, 0 new, 702 ms
+[ 41219.960] tiles: pinned sig:transmission as sig:transmission
+[ 41221.164] tiles: pinned unk:9050 as man:u3
+[ 41221.252] health: man:u3 offline (port 9050, status -1)
+[ 41223.646] tiles: pinned unk:9295 as man:u4
+[ 41223.656] health: man:u4 online (port 9295, status 403)
+[ 41225.581] tiles: pinned unk:9049 as man:u5
+[ 41225.658] health: man:u5 offline (port 9049, status -1)
+[ 41227.300] tiles: pinned sig:home-screen-manager as sig:home-screen-manager
+[ 41244.620] tiles: pinned unk:10101 as man:u6
+[ 41244.676] health: man:u6 offline (port 10101, status -1)
+[ 41261.003] tiles: deleted man:u6
+[ 41261.091] health: unk:10101 offline (port 10101, status -1)
+[ 41279.323] discovery: quick scan, 72 ports, 7 open, 4 recognised, 0 ignored, 0 new, 704 ms
+[ 41340.107] discovery: quick scan, 72 ports, 7 open, 4 recognised, 0 ignored, 0 new, 704 ms
+[ 41394.683] tiles: pinned unk:10101 as man:u7
+[ 41394.877] health: man:u7 offline (port 10101, status -1)
+[ 41400.886] discovery: quick scan, 72 ports, 7 open, 4 recognised, 0 ignored, 0 new, 701 ms
+[ 41461.665] discovery: quick scan, 72 ports, 7 open, 4 recognised, 0 ignored, 0 new, 703 ms
+[ 41522.444] discovery: quick scan, 72 ports, 7 open, 4 recognised, 0 ignored, 0 new, 704 ms
+[ 41583.229] discovery: quick scan, 72 ports, 7 open, 4 recognised, 0 ignored, 0 new, 704 ms
+[ 41644.013] discovery: quick scan, 72 ports, 7 open, 4 recognised, 0 ignored, 0 new, 703 ms
+[ 41704.797] discovery: quick scan, 72 ports, 7 open, 4 recognised, 0 ignored, 0 new, 704 ms
