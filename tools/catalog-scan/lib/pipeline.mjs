@@ -3,7 +3,7 @@
 
 import { normalizeRecord, dedup, prefilter } from './normalize.mjs';
 import { summarize } from './confidence.mjs';
-import { autoSignature, applyOverride, SCHEMA_VERSION, validate } from './signature.mjs';
+import { autoSignature, applyOverride, PROCESS_BY_ID, SCHEMA_VERSION, validate } from './signature.mjs';
 import { makeShards, shardKey } from './shards.mjs';
 import { scanKey } from './cache.mjs';
 
@@ -91,6 +91,7 @@ export function build(results, { overrides = {}, extra = [], sources = [], gener
     seen.set(s.id, n + 1);
     if (n) s.id = `${s.id}-${(s.titleid || String(n + 1)).toLowerCase()}`;
   }
+  for (const s of sigs) if (s.match && !s.match.process && PROCESS_BY_ID[s.id]) s.match.process = PROCESS_BY_ID[s.id];
   sigs.sort((a, b) => a.id.localeCompare(b.id));
   const doc = { schema_version: SCHEMA_VERSION, generated, sources, signatures: sigs };
   const errs = validate(doc);

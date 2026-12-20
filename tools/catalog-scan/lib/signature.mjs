@@ -5,6 +5,12 @@ import { pmSlug } from './normalize.mjs';
 import { confAtLeast } from './confidence.mjs';
 
 export const SCHEMA_VERSION = 1;
+// Process names seen in the S1 process list on a real PS5 12.60 (docs/probe-12.60.json); minire patterns (case-insensitive,
+// no alternation). They add one point to the score (src/core/svcprobe.c), never identify a service on their own.
+export const PROCESS_BY_ID = {
+  transmission: '^transmission', 'leonida-ee': '^leonida', 'home-screen-manager': '^homescreenmanager',
+  pldmgr: '^pldmgr', 'ps5-web-file-manager': '^web-file-mgr', elfldr: '^elfldr',
+};
 const QUIET_PORTS = new Set([9020, 9021, 3232, 9081, 9090, 47991]);
 
 export function urlFor(kind, port, path = '/') {

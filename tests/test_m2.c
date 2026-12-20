@@ -308,11 +308,36 @@ static void t_net(void) {
     fake_stop(&tr); fake_stop(&plain); fake_stop(&tel); fake_stop(&elf); fake_stop(&hole); fake_stop(&lo);
 }
 
+/* process names from the S1 list on a real PS5 12.60 (docs/probe-12.60.json) against the embedded signatures */
+extern const unsigned char g_signatures_json[];
+extern const unsigned int g_signatures_json_len;
+static void t_proc_names_1260(void) {
+    static const char *const ps[] = { "payload.elf", "web-file-mgr.elf", "transmission_d.elf", "leonida-webui",
+        "kraken-mount.elf", "Transmission.elf", "HomeScreenManager", "kstuff.elf", "pldmgr.elf", "elfldr.elf", "SceShellUI" };
+    static const struct { const char *id, *proc; } want[] = { { "transmission", "Transmission.elf" },
+        { "transmission", "transmission_d.elf" }, { "leonida-ee", "leonida-webui" }, { "home-screen-manager", "HomeScreenManager" },
+        { "pldmgr", "pldmgr.elf" }, { "ps5-web-file-manager", "web-file-mgr.elf" }, { "elfldr", "elfldr.elf" } };
+    jnode_t *d = jp_parse((const char *)g_signatures_json, g_signatures_json_len, NULL, 0);
+    const jnode_t *sigs = jp_get(d, "signatures");
+    CHECK(sigs != NULL);
+    for (size_t w = 0; w < sizeof want / sizeof *want; w++) {
+        const char *pat = NULL;
+        for (const jnode_t *x = sigs ? sigs->child : NULL; x; x = x->next)
+            if (!strcmp(jp_str(x, "id", ""), want[w].id)) pat = jp_str(jp_get(x, "match"), "process", NULL);
+        CHECK(pat && mre_match(pat, want[w].proc, strlen(want[w].proc)));
+        int hits = 0;   /* each pattern names its own service only */
+        for (size_t i = 0; pat && i < sizeof ps / sizeof *ps; i++) hits += mre_match(pat, ps[i], strlen(ps[i]));
+        CHECK(hits == (!strcmp(want[w].id, "transmission") ? 2 : 1));
+    }
+    jp_free(d);
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     log_open(NULL);
     t_minire();
     t_match();
+    t_proc_names_1260();
     t_shortcut();
     t_net();
     printf("test_m2: %d checks, %d failed\n", g_n, g_fail);

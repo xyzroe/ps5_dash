@@ -318,8 +318,17 @@ static void *conn_thread(void *arg) {
     return NULL;
 }
 
+void http_swap_listen(http_server_t *s, int fd, int port) { s->swap_port = port; __sync_synchronize(); s->swap_fd1 = fd + 1; }
+
 void http_serve(http_server_t *s) {
     while (!*s->quit) {
+        if (s->swap_fd1) {
+            __sync_synchronize();
+            int nf = s->swap_fd1 - 1;
+            s->swap_fd1 = 0;
+            close(s->listen_fd);
+            s->listen_fd = nf; s->port = s->swap_port;
+        }
         struct pollfd pf = { s->listen_fd, POLLIN, 0 };
         pthread_mutex_lock(&g_conn_mu);
         int full = g_conn_active >= HTTP_MAX_CONN;

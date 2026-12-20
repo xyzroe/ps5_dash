@@ -48,6 +48,16 @@ static void on_netif_change(void) {
     sse_publish("resync", "{\"reason\":\"netif\"}");
 }
 
+void api_port_moved(int port) {
+    pthread_mutex_lock(&g_mu);
+    g_ctx.port = port;
+    disc_set_user(g_cfg, port);
+    pthread_mutex_unlock(&g_mu);
+    api_notice_clear("fallback_port");
+    shortcut_kick("sync");          /* deeplink follows the port */
+    sse_publish("resync", "{\"reason\":\"port\"}");
+}
+
 void api_m2_start(void) {
     pthread_mutex_lock(&g_mu);
     disc_set_user(g_cfg, g_ctx.port);

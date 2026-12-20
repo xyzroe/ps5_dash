@@ -195,7 +195,7 @@ static void t_server(void) {
     int base = 18000 + (int)(getpid() % 1000) * 10;
     int fd = instance_acquire(base, 9, &port, &took);
     CHECK(fd >= 0 && port == base && !took);
-    http_server_t s = { fd, port, R, 5, &g_srv_quit, NULL };
+    http_server_t s = { fd, port, R, 5, &g_srv_quit, NULL, 0, 0 };
     pthread_t th; pthread_create(&th, NULL, srv_thread, &s);
     char body[256], raw[2048];
     CHECK(net_http_req("GET", port, "/", NULL, 2000, body, sizeof body) == 200 && !strcmp(body, "{\"ok\":1}"));
