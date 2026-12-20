@@ -11,7 +11,7 @@ CORE  := src/core/json.c src/core/http.c src/core/log.c src/core/task.c src/core
          src/core/report.c src/core/instance.c src/core/jsonp.c src/core/config.c src/core/health.c \
          src/core/registry.c src/core/sse.c src/core/static.c src/core/api.c \
          src/core/netif.c src/core/minire.c src/core/scan.c src/core/svcprobe.c src/core/discovery.c src/core/shortcut.c \
-         src/core/pldmgr.c src/core/media.c
+         src/core/pldmgr.c src/core/media.c src/core/fspick.c
 PROBE := src/probe/probe.c
 ASSETS_C := $(GEN)/hello_html.c $(GEN)/probe_html.c $(GEN)/icon0_png.c $(GEN)/signatures_json.c $(GEN)/web_assets.c $(GEN)/media_builtin.c
 ESBUILD ?= $(shell command -v esbuild 2>/dev/null || echo web/node_modules/.bin/esbuild)
@@ -33,13 +33,9 @@ $(GEN)/icon0_png.c: assets/icon0.png tools/embed.py
 $(GEN)/signatures_json.c: data/signatures.json tools/embed.py
 	@mkdir -p $(GEN); python3 tools/embed.py $< g_signatures_json $@
 
-# built-in backgrounds: BG_EMBED=1 puts the photos into the ELF (first run copies them to /data/ps5-dash/bg);
-# BG_EMBED=0 keeps the ELF small and serves photos only from /data/ps5-dash/bg (patterns are always embedded)
-BG_EMBED ?= 1
-$(GEN)/media_builtin.c: tools/embed_media.py assets/bg/backgrounds.json $(wildcard assets/bg/*.jpg assets/patterns/*.svg) $(GEN)/.bg_embed_$(BG_EMBED)
-	@mkdir -p $(GEN); python3 tools/embed_media.py $(BG_EMBED) $@
-$(GEN)/.bg_embed_$(BG_EMBED):
-	@mkdir -p $(GEN); rm -f $(GEN)/.bg_embed_*; touch $@
+# built-in backgrounds: the SVG patterns (always embedded; built-in photos were removed, docs/M4-NOTES.md)
+$(GEN)/media_builtin.c: tools/embed_media.py $(wildcard assets/patterns/*.svg)
+	@mkdir -p $(GEN); python3 tools/embed_media.py $@
 
 # ---- web UI (esbuild, no framework) ----
 web/dist/index.html: $(WEB_SRC) tools/web_html.py
@@ -64,22 +60,27 @@ build/host/test_m2: tests/test_m2.c $(CORE) src/core/platform_host.c $(ASSETS_C)
 build/host/test_m4: tests/test_m4.c $(CORE) src/core/platform_host.c $(ASSETS_C) src/core/*.h
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_CFLAGS) -o $@ tests/test_m4.c $(CORE) src/core/platform_host.c $(ASSETS_C)
+build/host/test_ui2: tests/test_ui2.c $(CORE) src/core/platform_host.c $(ASSETS_C) src/core/*.h
+	@mkdir -p build/host
+	$(HOSTCC) $(HOST_CFLAGS) -o $@ tests/test_ui2.c $(CORE) src/core/platform_host.c $(ASSETS_C)
 build/host/ps5-dash: src/main.c $(CORE) src/core/platform_host.c $(ASSETS_C) src/core/*.h src/core/*.inc
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_CFLAGS) -DPS5DASH_VERSION='"$(VERSION_STR)"' -o $@ src/main.c $(CORE) src/core/platform_host.c $(ASSETS_C)
 build/host/ps5-dash-probe: src/main.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C) src/core/*.h src/core/*.inc
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_CFLAGS) -DPS5DASH_PROBE -DPS5DASH_VERSION='"$(VERSION_STR)"' -o $@ src/main.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C)
-test-c: build/host/test_core build/host/test_m1 build/host/test_m2 build/host/test_m4 build/host/ps5-dash-probe build/host/ps5-dash
+test-c: build/host/test_core build/host/test_m1 build/host/test_m2 build/host/test_m4 build/host/test_ui2 build/host/ps5-dash-probe build/host/ps5-dash
 	./build/host/test_core
 	./build/host/test_m1
 	./build/host/test_m2
 	./build/host/test_m4
+	./build/host/test_ui2
 	tests/check-shortcut-dynlib.sh
 	tests/m2-api.sh build/host/ps5-dash
 	tests/smoke.sh build/host/ps5-dash-probe
 	tests/m1-api.sh build/host/ps5-dash
 	tests/m4-api.sh build/host/ps5-dash
+	tests/ui2-api.sh build/host/ps5-dash
 	python3 tools/credits-check.py
 	tests/instance.sh build/host/ps5-dash build/host/ps5-dash-probe
 test-web:

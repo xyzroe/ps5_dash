@@ -25,7 +25,7 @@ void cfg_defaults(cfg_t *c) {
     strcpy(s->lang, "auto"); strcpy(s->theme, "dark"); strcpy(s->accent, "#4f8cff"); strcpy(s->tile_size, "m");
     strcpy(s->bg_kind, "color"); strcpy(s->bg_value, ""); strcpy(s->bg_fit, "cover");
     s->bg_dim = 0.4;
-    s->bg_blur = 0; s->tile_alpha = 92;
+    s->bg_blur = 0; s->tile_alpha = 92; s->bg_scale = 100; strcpy(s->header_color, "auto");
     s->health_interval_s = 5; s->scan_interval_s = 60; s->show_offline = 1; s->show_unknown = 0;
 }
 
@@ -121,7 +121,7 @@ static int valid_url(const char *u) {
     return 1;
 }
 
-/* color: "" or #rrggbb; builtin/pattern: [a-z0-9-]{1,40}; upload: b<N>.jpg|png (media.c names) */
+/* color: "" or #rrggbb; pattern: [a-z0-9-]{1,40}; upload: b<N>.jpg|png (media.c names) */
 static int bg_value_ok(const char *kind, const char *v) {
     size_t n = strlen(v);
     if (!strcmp(kind, "color")) return !n || (n == 7 && v[0] == '#' && strspn(v + 1, "0123456789abcdefABCDEF") == 6);
@@ -135,7 +135,7 @@ static int bg_value_ok(const char *kind, const char *v) {
 
 int cfg_settings_from_json(cfg_settings_t *s, const jnode_t *o, int partial, char *err, size_t cap) {
     static const char *const langs[] = { "auto", "en", "ru", NULL }, *const themes[] = { "dark", "light", "auto", NULL },
-        *const sizes[] = { "s", "m", "l", NULL }, *const kinds[] = { "color", "builtin", "pattern", "upload", NULL },
+        *const sizes[] = { "s", "m", "l", NULL }, *const kinds[] = { "color", "pattern", "upload", NULL },
         *const fits[] = { "cover", "contain", "tile", NULL };
     if (!o || o->t != JN_OBJ) ERR("settings: expected object");
     cfg_settings_t d; cfg_t tmp; cfg_defaults(&tmp); d = tmp.s;
@@ -152,15 +152,22 @@ int cfg_settings_from_json(cfg_settings_t *s, const jnode_t *o, int partial, cha
     const jnode_t *bg = jp_get(o, "background");
     if (bg) {
         if (bg->t != JN_OBJ) ERR("background: expected object");
-        if (get_s(bg, "kind", s->bg_kind, sizeof s->bg_kind, partial, d.bg_kind, err, cap) || !one_of(s->bg_kind, kinds)) ERR("background.kind");
+        if (get_s(bg, "kind", s->bg_kind, sizeof s->bg_kind, partial, d.bg_kind, err, cap)) ERR("background.kind");
         if (get_s(bg, "value", s->bg_value, sizeof s->bg_value, partial, "", err, cap)) return -1;
+        /* built-in photos were removed (schema 2): a stored/imported/old-UI "builtin" becomes the default pattern */
+        if (!strcmp(s->bg_kind, "builtin")) { strcpy(s->bg_kind, "pattern"); strcpy(s->bg_value, CFG_DEFAULT_PATTERN); }
+        if (!one_of(s->bg_kind, kinds)) ERR("background.kind: color|pattern|upload");
         if (get_s(bg, "fit", s->bg_fit, sizeof s->bg_fit, partial, d.bg_fit, err, cap) || !one_of(s->bg_fit, fits)) ERR("background.fit");
         const jnode_t *dim = jp_get(bg, "dim");
         if (dim) { if (dim->t != JN_NUM || dim->n < 0 || dim->n > 0.9) ERR("background.dim: 0..0.9"); s->bg_dim = dim->n; }
         if (get_i(bg, "blur", &s->bg_blur, 0, 20, partial, d.bg_blur, err, cap)) return -1;
+        if (get_i(bg, "scale", &s->bg_scale, 50, 300, partial, d.bg_scale, err, cap)) return -1;
         if (!bg_value_ok(s->bg_kind, s->bg_value)) ERR("background.value does not fit kind %s", s->bg_kind);
     }
     if (get_i(o, "tile_alpha", &s->tile_alpha, 40, 100, partial, d.tile_alpha, err, cap)) return -1;
+    if (get_s(o, "header_color", s->header_color, sizeof s->header_color, partial, d.header_color, err, cap)) return -1;
+    if (strcmp(s->header_color, "auto") && (s->header_color[0] != '#' || strlen(s->header_color) != 7 ||
+        strspn(s->header_color + 1, "0123456789abcdefABCDEF") != 6)) ERR("header_color: auto|#rrggbb");
     const jnode_t *sc = jp_get(o, "scan");
     if (sc) {
         if (sc->t != JN_OBJ) ERR("scan: expected object");
@@ -272,7 +279,12 @@ int cfg_migrate(jnode_t *root) {
         svn->n = 1; svn->next = root->child; root->child = svn; root->count++;
         v = 1;
     }
-    /* future: if (v == 1) { ...; v = 2; } — and update schema_version */
+    if (v == 1) {   /* 1 -> 2: background.scale and header_color get defaults; kind "builtin" (removed photos) is
+                       mapped to the default pattern by cfg_settings_from_json (also covers PUT/import from old UIs) */
+        jnode_t *svn = (jnode_t *)jp_get(root, "schema_version");
+        if (svn) svn->n = 2;
+        v = 2;
+    }
     return from;
 }
 
@@ -329,9 +341,9 @@ void cfg_settings_json(jbuf_t *j, const cfg_settings_t *s) {
     jb_key(j, "background"); jb_obj_begin(j);
     jb_kv_str(j, "kind", s->bg_kind); jb_kv_str(j, "value", s->bg_value); jb_kv_str(j, "fit", s->bg_fit);
     jb_key(j, "dim"); jb_printf(j, "%.2f", s->bg_dim); j->need_comma = 1;
-    jb_kv_int(j, "blur", s->bg_blur);
+    jb_kv_int(j, "blur", s->bg_blur); jb_kv_int(j, "scale", s->bg_scale);
     jb_obj_end(j);
-    jb_kv_int(j, "tile_alpha", s->tile_alpha);
+    jb_kv_int(j, "tile_alpha", s->tile_alpha); jb_kv_str(j, "header_color", s->header_color);
     jb_kv_int(j, "health_interval_s", s->health_interval_s); jb_kv_int(j, "scan_interval_s", s->scan_interval_s);
     jb_kv_bool(j, "show_offline", s->show_offline); jb_kv_bool(j, "show_unknown", s->show_unknown);
     jb_key(j, "scan"); jb_obj_begin(j);
