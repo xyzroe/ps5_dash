@@ -143,7 +143,7 @@ static void t_config(void) {
     /* migration v0 -> v1: top-level settings, "title", plain-string names */
     n = P("{\"port\":10005,\"theme\":\"light\",\"tiles\":[{\"id\":\"man:u1\",\"title\":\"Old\",\"url\":\"http://{host}:81/\"}]}");
     CHECK(cfg_migrate(n) == 0);
-    CHECK(jp_num(n, "schema_version", 0) == 1 && jp_num(jp_get(n, "settings"), "port", 0) == 10005);
+    CHECK(jp_num(n, "schema_version", 0) == CFG_SCHEMA && jp_num(jp_get(n, "settings"), "port", 0) == 10005);
     CHECK(!cfg_from_json(c, n, err, sizeof err));
     CHECK(c->s.port == 10005 && !strcmp(c->s.theme, "light") && !strcmp(c->tiles[0].name, "{\"en\":\"Old\"}"));
     jp_free(n);

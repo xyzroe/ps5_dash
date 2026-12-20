@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Icons and backgrounds (docs/PLAN.md §5.4, API §4.3): built-in photos (CC0, CREDITS.md) and SVG patterns (own),
-   uploads with validation, static serving under /bg/ and /icon/.
-     /bg/b/<name>.jpg   built-in photo: <data>/bg/<name>.jpg if present, else embedded (first run writes the
-                        embedded photos to <data>/bg/ so an ELF built without photos still has them)
+/* Icons and backgrounds (docs/PLAN.md §5.4, API §4.3): built-in SVG patterns (own), uploads with validation,
+   pictures imported from the console's disks (fspick.c), static serving under /bg/ and /icon/.
+   (Built-in photos were removed after the M4 console test, docs/M4-NOTES.md.)
      /bg/p/<name>.svg   built-in pattern (always embedded)
      /bg/u/<name>       uploaded background <data>/backgrounds/b<N>.jpg|png (JPEG/PNG, <= 4 MB)
      /icon/<name>       uploaded icon <data>/icons/u<N>.png|svg (PNG/SVG, <= 256 KB; SVG without scripts)
@@ -21,16 +20,17 @@
 #define MEDIA_ICON_DIM   1024
 #define MEDIA_BG_DIM     8192
 
-typedef struct {
-    const char *kind, *name, *ctype;    /* "photo"|"pattern" */
-    const unsigned char *data; unsigned len;   /* NULL/0: photo not embedded (BG_EMBED=0) */
-    const char *etag, *title, *author;
+typedef struct {                        /* built-in SVG pattern (tools/embed_media.py) */
+    const char *name, *ctype;
+    const unsigned char *data; unsigned len;
+    const char *etag;
+    int w, h;                           /* intrinsic size in px (root <svg> width/height) */
 } media_builtin_t;
 extern const media_builtin_t g_media_builtin[];
 extern const unsigned g_media_nbuiltin;
 
 void media_init(const char *data_dir);
-/* state.media: built-in photos/patterns, uploads, limits */
+/* state.media: built-in patterns, uploads, limits */
 void media_state_json(jbuf_t *j);
 
 enum { MT_NONE = 0, MT_PNG, MT_JPEG, MT_SVG };
@@ -40,6 +40,12 @@ int media_sniff(const unsigned char *d, size_t n, int *w, int *h);
 int media_svg_safe(const char *s, size_t n);
 /* 1 if name is a valid stored name: <prefix><digits>.<ext> with prefix 'u' (icons) or 'b' (backgrounds) */
 int media_name_ok(const char *name, char prefix);
+
+/* validate and store a background picture (JPEG/PNG, limits as for uploads) as <data>/backgrounds/b<N>.jpg or .png.
+   0 ok (name filled), else an HTTP status with code/detail set (detail may be NULL) */
+int media_store_bg(const unsigned char *d, size_t n, char *name, size_t cap, const char **code, const char **detail);
+/* reply 201 for a stored background and publish the change */
+void media_bg_stored(http_conn_t *c, const char *name);
 
 void media_h_icon_upload(http_conn_t *c, const http_req_t *r);
 void media_h_icon_delete(http_conn_t *c, const http_req_t *r);

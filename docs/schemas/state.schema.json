@@ -107,7 +107,6 @@
       "kind": {
        "enum": [
         "color",
-        "builtin",
         "pattern",
         "upload"
        ]
@@ -115,7 +114,7 @@
       "value": {
        "type": "string",
        "maxLength": 127,
-       "description": "color: \"\" or #rrggbb; builtin/pattern: [a-z0-9-]{1,40}; upload: b<N>.jpg|png"
+       "description": "color: \"\" or #rrggbb; pattern: [a-z0-9-]{1,40} (schema 1 \"builtin\" is mapped to the pattern dots); upload: b<N>.jpg|png"
       },
       "fit": {
        "enum": [
@@ -134,6 +133,13 @@
        "minimum": 0,
        "maximum": 20,
        "description": "px, CSS filter on the background layer (M4)"
+      },
+      "scale": {
+       "type": "integer",
+       "minimum": 50,
+       "maximum": 300,
+       "default": 100,
+       "description": "pattern scale in % (schema 2)"
       }
      }
     },
@@ -181,6 +187,12 @@
      "minimum": 40,
      "maximum": 100,
      "description": "tile/card background opacity in % (M4)"
+    },
+    "header_color": {
+     "type": "string",
+     "pattern": "^(auto|#[0-9a-fA-F]{6})$",
+     "default": "auto",
+     "description": "header text colour (schema 2)"
     }
    }
   },
@@ -602,16 +614,6 @@
   "media": {
    "type": "object",
    "properties": {
-    "photos": {
-     "type": "array",
-     "items": {
-      "type": "object",
-      "required": [
-       "name",
-       "url"
-      ]
-     }
-    },
     "patterns": {
      "type": "array",
      "items": {

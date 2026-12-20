@@ -4,5 +4,6 @@ export { pickNext } from '../src/nav';
 export { applyPatch, visibleTiles, resolveUrl, countByState, linkHost, inactiveTiles } from '../src/store';
 export { t, setLang, pluralForm, resolveLang, pickName } from '../src/i18n';
 export { stepMove, sequence, renumber } from '../src/order';
-export { bgUrl, bgStyle } from '../src/theme';
+export { bgUrl, bgStyle, clampScale, parseHex, luminance, contrast, autoHeaderColor, effectiveBg } from '../src/theme';
+export { pickerRows, fmtSize } from '../src/picker';
 export { glyphFor } from '../src/icons';

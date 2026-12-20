@@ -157,46 +157,23 @@ static int list_dir(const char *sub, char prefix, char (*names)[24], int max, in
     return n;
 }
 
-static int disk_photo(const char *name) {
-    char p[256], f[64]; snprintf(f, sizeof f, "%s.jpg", name); sub_path(p, sizeof p, "bg", f);
-    struct stat st; return !stat(p, &st) && S_ISREG(st.st_mode) && st.st_size > 0;
-}
-
 void media_init(const char *data_dir) {
     snprintf(g_dir, sizeof g_dir, "%s", data_dir);
-    static const char *const subs[] = { "icons", "backgrounds", "bg" };
+    static const char *const subs[] = { "icons", "backgrounds" };
     char p[256];
-    for (int i = 0; i < 3; i++) { sub_path(p, sizeof p, subs[i], NULL); mkdir(p, 0755); }
-    /* first run: write embedded photos to <data>/bg/ (BG_EMBED=0 builds then still have them) */
-    int wrote = 0;
-    for (unsigned i = 0; i < g_media_nbuiltin; i++) {
-        const media_builtin_t *b = &g_media_builtin[i];
-        if (strcmp(b->kind, "photo") || !b->data || disk_photo(b->name)) continue;
-        char f[64]; snprintf(f, sizeof f, "%s.jpg", b->name); sub_path(p, sizeof p, "bg", f);
-        if (!write_atomic(p, b->data, b->len)) wrote++;
-    }
-    if (wrote) lg("media: wrote %d built-in backgrounds to %s/bg", wrote, g_dir);
+    for (int i = 0; i < 2; i++) { sub_path(p, sizeof p, subs[i], NULL); mkdir(p, 0755); }
+    /* <data>/bg/ (photos written by M4 builds) is left alone: the owner may delete it, nothing reads it now */
 }
 
 void media_state_json(jbuf_t *j) {
     char names[MEDIA_MAX_ICONS][24];
     jb_obj_begin(j);
-    jb_key(j, "photos"); jb_arr_begin(j);
-    for (unsigned i = 0; i < g_media_nbuiltin; i++) {
-        const media_builtin_t *b = &g_media_builtin[i];
-        if (strcmp(b->kind, "photo") || (!b->data && !disk_photo(b->name))) continue;
-        jb_val_comma(j); jb_obj_begin(j);
-        jb_kv_str(j, "name", b->name); jb_printf(j, ",\"url\":\"/bg/b/%s.jpg\"", b->name);
-        jb_kv_str(j, "title", b->title); jb_kv_str(j, "author", b->author);
-        jb_obj_end(j);
-    }
-    jb_arr_end(j);
     jb_key(j, "patterns"); jb_arr_begin(j);
     for (unsigned i = 0; i < g_media_nbuiltin; i++) {
         const media_builtin_t *b = &g_media_builtin[i];
-        if (strcmp(b->kind, "pattern")) continue;
         jb_val_comma(j); jb_obj_begin(j);
         jb_kv_str(j, "name", b->name); jb_printf(j, ",\"url\":\"/bg/p/%s.svg\"", b->name);
+        jb_kv_int(j, "w", b->w); jb_kv_int(j, "h", b->h);
         jb_obj_end(j);
     }
     jb_arr_end(j);
@@ -220,34 +197,54 @@ void media_state_json(jbuf_t *j) {
 /* ---- handlers ---- */
 static void media_changed(void) { registry_bump(); sse_publish("media", "{}"); }
 
-static void upload(http_conn_t *c, const http_req_t *r, int icon) {
-    const unsigned char *d = (const unsigned char *)r->body;
-    size_t n = r->body_len, lim = icon ? MEDIA_ICON_MAX : MEDIA_BG_MAX;
-    if (!n) { http_send_error_detail(c->fd, 400, "empty_body", "send the file as the request body"); return; }
-    if (n > lim) { http_send_error(c->fd, 413, "too_large"); return; }
+/* validation + atomic store; 0 ok, else HTTP status (code/detail filled) */
+static int store(const unsigned char *d, size_t n, int icon, char *name, size_t cap, const char **code, const char **detail) {
+    static char dimmsg[48];
+    size_t lim = icon ? MEDIA_ICON_MAX : MEDIA_BG_MAX;
+    *detail = NULL;
+    if (!n) { *code = "empty_body"; *detail = "send the file as the request body"; return 400; }
+    if (n > lim) { *code = "too_large"; return 413; }
     int w, h, t = media_sniff(d, n, &w, &h);
     int ok_type = icon ? (t == MT_PNG || t == MT_SVG) : (t == MT_PNG || t == MT_JPEG);
-    if (!ok_type) { http_send_error_detail(c->fd, 415, "unsupported_type", icon ? "PNG or SVG" : "JPEG or PNG"); return; }
+    if (!ok_type) { *code = "unsupported_type"; *detail = icon ? "PNG or SVG" : "JPEG or PNG"; return 415; }
     int dim = icon ? MEDIA_ICON_DIM : MEDIA_BG_DIM;
-    if (w > dim || h > dim) { char m[48]; snprintf(m, sizeof m, "max %dx%d", dim, dim); http_send_error_detail(c->fd, 422, "too_big_dimensions", m); return; }
-    if (t == MT_SVG && !media_svg_safe((const char *)d, n)) { http_send_error_detail(c->fd, 422, "unsafe_svg", "scripts, event handlers and external references are not allowed"); return; }
+    if (w > dim || h > dim) { snprintf(dimmsg, sizeof dimmsg, "max %dx%d", dim, dim); *code = "too_big_dimensions"; *detail = dimmsg; return 422; }
+    if (t == MT_SVG && !media_svg_safe((const char *)d, n)) { *code = "unsafe_svg"; *detail = "scripts, event handlers and external references are not allowed"; return 422; }
     const char *sub = icon ? "icons" : "backgrounds";
-    char names[MEDIA_MAX_ICONS][24], name[24], p[256];
+    char names[MEDIA_MAX_ICONS][24], p[256];
     pthread_mutex_lock(&g_mu);
     int maxnum = 0, cnt = list_dir(sub, icon ? 'u' : 'b', names, MEDIA_MAX_ICONS, &maxnum);
     if (cnt >= (icon ? MEDIA_MAX_ICONS : MEDIA_MAX_BGS)) {
         pthread_mutex_unlock(&g_mu);
-        http_send_error(c->fd, 409, icon ? "too_many_icons" : "too_many_backgrounds"); return;
+        *code = icon ? "too_many_icons" : "too_many_backgrounds"; return 409;
     }
-    snprintf(name, sizeof name, "%c%d.%s", icon ? 'u' : 'b', maxnum + 1, t == MT_PNG ? "png" : t == MT_SVG ? "svg" : "jpg");
+    snprintf(name, cap, "%c%d.%s", icon ? 'u' : 'b', maxnum + 1, t == MT_PNG ? "png" : t == MT_SVG ? "svg" : "jpg");
     sub_path(p, sizeof p, sub, name);
     int rc = write_atomic(p, d, n);
     pthread_mutex_unlock(&g_mu);
-    if (rc) { lg("media: write %s failed (errno %d)", p, errno); http_send_error(c->fd, 500, "save_failed"); return; }
+    if (rc) { lg("media: write %s failed (errno %d)", p, errno); *code = "save_failed"; return 500; }
     lg("media: stored %s (%zu bytes, %dx%d)", p, n, w, h);
+    return 0;
+}
+
+int media_store_bg(const unsigned char *d, size_t n, char *name, size_t cap, const char **code, const char **detail) {
+    return store(d, n, 0, name, cap, code, detail);
+}
+
+void media_bg_stored(http_conn_t *c, const char *name) {
     char out[200];
-    if (icon) snprintf(out, sizeof out, "{\"ok\":true,\"name\":\"%s\",\"url\":\"/icon/%s\",\"icon\":\"upload:%s\"}", name, name, name);
-    else snprintf(out, sizeof out, "{\"ok\":true,\"name\":\"%s\",\"url\":\"/bg/u/%s\",\"background\":{\"kind\":\"upload\",\"value\":\"%s\"}}", name, name, name);
+    snprintf(out, sizeof out, "{\"ok\":true,\"name\":\"%s\",\"url\":\"/bg/u/%s\",\"background\":{\"kind\":\"upload\",\"value\":\"%s\"}}", name, name, name);
+    http_send_json(c->fd, 201, out);
+    media_changed();
+}
+
+static void upload(http_conn_t *c, const http_req_t *r, int icon) {
+    char name[24]; const char *code, *detail;
+    int st = store((const unsigned char *)r->body, r->body_len, icon, name, sizeof name, &code, &detail);
+    if (st) { if (detail) http_send_error_detail(c->fd, st, code, detail); else http_send_error(c->fd, st, code); return; }
+    if (!icon) { media_bg_stored(c, name); return; }
+    char out[200];
+    snprintf(out, sizeof out, "{\"ok\":true,\"name\":\"%s\",\"url\":\"/icon/%s\",\"icon\":\"upload:%s\"}", name, name, name);
     http_send_json(c->fd, 201, out);
     media_changed();
 }
@@ -309,23 +306,19 @@ void media_h_get(http_conn_t *c, const http_req_t *r) {
     } else if (!strncmp(path, "/bg/u/", 6)) {
         snprintf(name, sizeof name, "%s", path + 6);
         if (media_name_ok(name, 'b')) { sub_path(p, sizeof p, "backgrounds", name); ok = send_file(c, r, p, name, 0); }
-    } else if (!strncmp(path, "/bg/b/", 6) || !strncmp(path, "/bg/p/", 6)) {
-        int photo = path[4] == 'b';
+    } else if (!strncmp(path, "/bg/p/", 6)) {
         snprintf(name, sizeof name, "%s", path + 6);
         char *dot = strrchr(name, '.');
-        if (dot && !strcmp(dot, photo ? ".jpg" : ".svg")) {
+        if (dot && !strcmp(dot, ".svg")) {
             *dot = 0;
-            if (builtin_name_ok(name)) {
-                if (photo) { char f[64]; snprintf(f, sizeof f, "%s.jpg", name); sub_path(p, sizeof p, "bg", f); ok = send_file(c, r, p, f, 0); }
-                for (unsigned i = 0; ok < 0 && i < g_media_nbuiltin; i++) {
-                    const media_builtin_t *b = &g_media_builtin[i];
-                    if (!b->data || strcmp(b->kind, photo ? "photo" : "pattern") || strcmp(b->name, name)) continue;
-                    char extra[240];
-                    snprintf(extra, sizeof extra, "ETag: %s\r\n%s", b->etag, photo ? "" : SVG_HDRS);
-                    if (r->inm[0] && !strcmp(r->inm, b->etag)) http_send(c->fd, 304, NULL, extra, NULL, 0);
-                    else http_send_cached(c->fd, 200, b->ctype, extra, b->data, b->len, 0);
-                    ok = 0;
-                }
+            for (unsigned i = 0; builtin_name_ok(name) && ok < 0 && i < g_media_nbuiltin; i++) {
+                const media_builtin_t *b = &g_media_builtin[i];
+                if (strcmp(b->name, name)) continue;
+                char extra[240];
+                snprintf(extra, sizeof extra, "ETag: %s\r\n%s", b->etag, SVG_HDRS);
+                if (r->inm[0] && !strcmp(r->inm, b->etag)) http_send(c->fd, 304, NULL, extra, NULL, 0);
+                else http_send_cached(c->fd, 200, b->ctype, extra, b->data, b->len, 0);
+                ok = 0;
             }
         }
     }

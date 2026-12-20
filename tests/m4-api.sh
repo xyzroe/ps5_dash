@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # End-to-end test of M4 on the host server: Payload Manager client against tests/mock_pm.py (listening on the
 # interface IP, not loopback) with every PM error code, slow update with SSE progress, API off, PM down; uploads
-# (limits, wrong types, unsafe SVG, path traversal), built-in backgrounds, export/import of the new settings.
+# (limits, wrong types, unsafe SVG, path traversal), built-in patterns, export/import of the new settings.
 #   tests/m4-api.sh build/host/ps5-dash
 set -euo pipefail
 BIN="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
@@ -145,13 +145,15 @@ for f in script onload ext; do [ "$(up icons image/svg+xml $f.svg)" = 422 ] || f
 [ "$(up icons image/png big.png)" = 413 ] || fail icon-413
 [ "$(up icons image/png huge.png)" = 422 ] || fail icon-dimensions
 [ "$(up icons image/png trunc.png)" = 415 ] || fail icon-truncated
-[ "$(up icons image/jpeg "$ROOT/assets/bg/bokeh.jpg")" = 415 ] || fail icon-jpeg-415
+# a small JPEG (SOF0 1920x1080 header + filler; the built-in photos it used to take are gone)
+python3 -c "import sys; open('photo.jpg','wb').write(bytes([0xff,0xd8,0xff,0xe0,0,4,0,0,0xff,0xc0,0,11,8,4,56,7,128,3,0,0,0,0,0,0,0])+bytes(2000)+bytes([0xff,0xd9]))"
+[ "$(up icons image/jpeg photo.jpg)" = 415 ] || fail icon-jpeg-415
 [ "$(up icons text/plain scen.json)" = 415 ] || fail icon-text-415
-[ "$(up background image/jpeg "$ROOT/assets/bg/bokeh.jpg")" = 201 ] || fail bg-jpeg
+[ "$(up background image/jpeg photo.jpg)" = 201 ] || fail bg-jpeg
 [ "$(up background image/png i.png)" = 201 ] || fail bg-png
 [ "$(up background image/svg+xml ok.svg)" = 415 ] || fail bg-svg-415
 [ "$(up background image/jpeg bigbg.bin)" = 413 ] || fail bg-413
-curl -fs "$U/bg/u/b1.jpg" | cmp -s - "$ROOT/assets/bg/bokeh.jpg" || fail bg-get
+curl -fs "$U/bg/u/b1.jpg" | cmp -s - photo.jpg || fail bg-get
 # path traversal
 [ "$(code -X DELETE -H "$H" "$U/api/v1/backgrounds/..%2Fconfig.json")" = 400 ] || fail trav-del
 [ "$(code --path-as-is -X DELETE -H "$H" "$U/api/v1/backgrounds/..")" = 400 ] || fail trav-del2
@@ -168,11 +170,13 @@ curl -fs -X PUT -H "$H" --data '{"background":{"kind":"upload","value":"b1.jpg",
 for i in $(seq 11); do up background image/png i.png >/dev/null; done
 [ "$(up background image/png i.png)" = 409 ] || fail bg-count-limit
 # built-ins
-[ "$(st 'len(d["media"]["photos"])')" = 7 ] || fail photos
+# built-ins: patterns only (photos removed after the M4 console test), with their intrinsic size
+[ "$(st '"photos" in d["media"]')" = False ] || fail photos-gone
 [ "$(st 'len(d["media"]["patterns"])')" -ge 6 ] || fail patterns
-curl -fsI "$U/bg/b/bokeh.jpg" | grep -qi 'image/jpeg' || fail builtin-photo
+[ "$(st 'all(p["w"]>0 and p["h"]>0 for p in d["media"]["patterns"])')" = True ] || fail pattern-size
+[ "$(code "$U/bg/b/bokeh.jpg")" = 404 ] || fail builtin-photo-gone
 curl -fsI "$U/bg/p/dots.svg" | grep -qi 'image/svg' || fail builtin-pattern
-ls run-data/bg/bokeh.jpg >/dev/null || fail photos-written-to-disk
+[ ! -e run-data/bg ] || fail no-photo-dir
 # export -> import keeps the M4 settings
 curl -fs -X PUT -H "$H" --data '{"background":{"kind":"pattern","value":"hex","blur":3},"tile_alpha":55,"theme":"light","accent":"#ff8800"}' "$U/api/v1/settings" >/dev/null
 curl -fs "$U/api/v1/export" > exp.json

@@ -90,7 +90,7 @@ static void test_settings(void) {
     CHECK(PUT("{\"tile_alpha\":39}") != 0);
     CHECK(PUT("{\"background\":{\"kind\":\"upload\",\"value\":\"../../etc/x.jpg\"}}") != 0);
     CHECK(PUT("{\"background\":{\"kind\":\"upload\",\"value\":\"b2.png\"}}") == 0);
-    CHECK(PUT("{\"background\":{\"kind\":\"builtin\",\"value\":\"Bokeh.JPG\"}}") != 0);
+    CHECK(PUT("{\"background\":{\"kind\":\"builtin\",\"value\":\"Bokeh.JPG\"}}") == 0 && !strcmp(c->s.bg_kind, "pattern") && !strcmp(c->s.bg_value, CFG_DEFAULT_PATTERN));
     CHECK(PUT("{\"background\":{\"kind\":\"color\",\"value\":\"#12ab9f\"}}") == 0);
     CHECK(PUT("{\"background\":{\"kind\":\"color\",\"value\":\"red\"}}") != 0);
     jbuf_t j; jb_init(&j); cfg_settings_json(&j, &c->s);
