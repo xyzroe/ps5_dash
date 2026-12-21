@@ -18,15 +18,21 @@ function xhr(method, url, cb) {
 }
 var STEPS = [['H1', 'sce: температуры, частота, модель'], ['H2', 'sysctl: полный дамп (до 90 с)'],
   ['H3', 'ЦП: загрузка по ядрам, процессы'], ['H4', 'Память (ОЗУ, direct/flexible)'], ['H5', 'Диски и точки монтирования'],
-  ['H6', 'Сетевые интерфейсы'], ['H7', 'Датчики/USB/BT из sysctl']];
-var EXP = [['X1', 'ЭКСП: sce вентилятор/мощность/частоты (сигнатуры сообщества)'], ['X2', 'ЭКСП: NVMe SMART (ioctl get log page)']];
+  ['H6', 'Сетевые интерфейсы'], ['H7', 'Датчики/USB/BT из sysctl'],
+  ['H8', 'Температуры: CPU + SoC-сенсоры 0..15'], ['H9', 'Вентилятор (duty → %)'], ['H10', 'Мощность по 8 рельсам (Вт/В/А)'],
+  ['H11', 'Частоты: GPU (домен 20), память, ядра CPU'], ['H12', 'Нагрузка ЦП по idle-потокам (16 линий)'],
+  ['H13', 'Система: версия ПО, ядро, аптайм'], ['H14', 'Память: direct/flexible, swap, wired'],
+  ['H15', 'ICC: питание USB/BD, наработка, циклы вкл.'], ['H16', 'Процессы, игра (title id), хранилище']];
+var EXP = [['X1', 'ЭКСП: sce вентилятор/мощность/частоты (сигнатуры сообщества)'], ['X2', 'ЭКСП: NVMe SMART (ioctl get log page)'],
+  ['X3', 'ЭКСП: FPS игры (/dev/dce, только при игре на переднем плане)'], ['X4', 'ЭКСП: page tables CPU/GPU'],
+  ['X5', 'ЭКСП: доп. геттеры (термо-алерт, причина включения, режимы, I/O)']];
 var DATA = {};
 function row(s, exp) {
   return '<div class="row"><span class="st WAIT" id="hst-' + s[0] + '">—</span><b>' + s[0] + '</b> ' + esc(s[1]) +
     ' <span class="small muted" id="hms-' + s[0] + '"></span> <button data-hw="' + s[0] + '"' + (exp ? ' data-exp="1"' : '') +
     '>Запустить</button><pre id="hout-' + s[0] + '" style="display:none"></pre></div>';
 }
-var h = '<div class="card"><h2>Железо и нагрузка (H1–H7)</h2>' +
+var h = '<div class="card"><h2>Железо и нагрузка (H1–H16)</h2>' +
   '<button class="primary" id="hw-all">Собрать всё железо</button> <a class="btn" href="/probe/hw/sysctl.txt">Скачать sysctl.txt</a> ' +
   '<a class="btn" href="/probe/hw/api/state?download=1">Скачать probe-hw.json</a> <button id="hw-unskip">Очистить список пропусков</button>' +
   '<div class="small muted" id="hw-info"></div><div id="hw-pic"></div>';
@@ -71,6 +77,18 @@ function picture() {
       var v = d.statvfs[i]; if (!v.total_mb) continue;
       o += bar(v.path, Math.round(100 * (v.total_mb - v.free_mb) / v.total_mb), 'своб. ' + (v.free_mb / 1024).toFixed(1) + ' из ' + (v.total_mb / 1024).toFixed(1) + ' ГиБ');
     }
+    if ((d = DATA.H8)) {
+      var tt = [];
+      if (d.cpu && d.cpu.celsius !== undefined) tt.push('CPU ' + d.cpu.celsius);
+      if (d.soc) for (i = 0; i < d.soc.length; i++) if (d.soc[i].celsius !== undefined) tt.push('s' + d.soc[i].sensor + ' ' + d.soc[i].celsius);
+      if (tt.length) o += '<div class="row small">Температуры °C: ' + esc(tt.join(', ')) + '</div>';
+    }
+    if ((d = DATA.H9) && d.percent !== undefined) o += bar('Вентилятор', d.percent, d.percent + '% (duty ' + d.duty_raw + '/1024)');
+    if ((d = DATA.H10) && d.rails) o += '<div class="row small">Мощность ' + d.total_w + ' Вт: ' + esc(d.rails.map(function (r) { return r.name + ' ' + r.w + ' Вт'; }).join(', ')) + '</div>';
+    if ((d = DATA.H11) && d.soc && d.soc.gpu_mhz) o += '<div class="row small">GPU ' + d.soc.gpu_mhz + ' МГц</div>';
+    if ((d = DATA.H12) && d.lanes_pct) for (i = 0; i < d.lanes_pct.length; i++) if (d.lanes_pct[i] !== null) o += bar('Линия ' + i, d.lanes_pct[i]);
+    if ((d = DATA.H16) && d.foreground_title) o += '<div class="row small">Игра: ' + esc(d.foreground_title) + '</div>';
+    if ((d = DATA.X3) && d.fps !== undefined) o += '<div class="row small">FPS ' + d.fps + '</div>';
   } catch (e) { o += '<div class="small">ошибка сводки: ' + esc(e.message) + '</div>'; }
   $('hw-pic').innerHTML = o ? '<h2 style="margin-top:12px">Сводка</h2>' + o : '';
 }
@@ -105,7 +123,7 @@ root.addEventListener('click', function (e) {
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape' || e.keyCode === 27) disarm(); });
 $('hw-all').onclick = function () {
   var i = 0;
-  (function next() { if (i < STEPS.length) run(STEPS[i++][0], 0, next); else $('hw-info').textContent = 'Готово: безопасные шаги H1–H7 выполнены'; })();
+  (function next() { if (i < STEPS.length) run(STEPS[i++][0], 0, next); else $('hw-info').textContent = 'Готово: безопасные шаги H1–H16 выполнены'; })();
 };
 $('hw-unskip').onclick = function () { xhr('POST', '/probe/hw/api/unskip', function () { load(); }); };
 function load() {
@@ -119,4 +137,81 @@ function load() {
   });
 }
 load();
+
+/* ---- live values: polling /probe/hw/api/live every 2 s while the card is on (old WebKit: XHR + canvas 2D only) ---- */
+var live = document.createElement('div');
+live.className = 'card';
+live.innerHTML = '<h2>Живые значения</h2>' +
+  '<button class="primary" id="lv-on">Включить (10 мин)</button> <button id="lv-off">Выключить</button> ' +
+  '<label class="small"><input type="checkbox" id="lv-fps"> FPS (эксп., /dev/dce)</label> ' +
+  'Записывать <select id="lv-min"><option>5</option><option selected>15</option><option>30</option><option>60</option><option>120</option></select> мин ' +
+  '<button id="lv-rec">Записать</button> <a class="btn" href="/probe/hw/series.csv">CSV (окно)</a> ' +
+  '<a class="btn" href="/probe/hw/series.csv?file=1">CSV (запись)</a>' +
+  '<div class="small muted" id="lv-st">выключено</div><div id="lv-now" class="row"></div><div id="lv-sp"></div>';
+root.appendChild(live);
+var SER = [], SEQ = 0, TIMER = null, MAXN = 300;
+var SP = [['cpu_c', 'CPU °C', 0, 100], ['soc0', 'SoC0 °C', 0, 100], ['fan', 'Вентилятор %', 0, 100],
+  ['load', 'Нагрузка ЦП %', 0, 100], ['power_w', 'Мощность Вт', 0, 250], ['gpu_mhz', 'GPU МГц', 0, 2500], ['fps', 'FPS', 0, 120]];
+function val(s, k) {
+  if (k === 'soc0') return s.soc_c && s.soc_c[0] !== null ? s.soc_c[0] : null;
+  if (k === 'fan' || k === 'load') return s[k] !== undefined ? Math.round(s[k] * 1000) / 10 : null;
+  return s[k] !== undefined ? s[k] : null;
+}
+function spark() {
+  var o = '';
+  for (var i = 0; i < SP.length; i++) o += '<div class="row small"><span style="display:inline-block;width:130px">' + SP[i][1] +
+    '</span><canvas id="sp-' + SP[i][0] + '" width="360" height="40" style="background:#0c0f15;border-radius:6px;vertical-align:middle"></canvas> <span id="spv-' + SP[i][0] + '"></span></div>';
+  $('lv-sp').innerHTML = o;
+}
+spark();
+function draw() {
+  for (var i = 0; i < SP.length; i++) {
+    var c = $('sp-' + SP[i][0]); if (!c || !c.getContext) continue;
+    var g = c.getContext('2d'), w = c.width, hh = c.height, lo = SP[i][2], hi = SP[i][3], last = null, k;
+    for (k = 0; k < SER.length; k++) { var v0 = val(SER[k], SP[i][0]); if (v0 !== null && v0 > hi) hi = v0; }
+    g.clearRect(0, 0, w, hh); g.strokeStyle = '#4aa3ff'; g.lineWidth = 1.5; g.beginPath();
+    var pen = false;
+    for (k = 0; k < SER.length; k++) {
+      var v = val(SER[k], SP[i][0]);
+      if (v === null) { pen = false; continue; }
+      var x = SER.length > 1 ? k * (w - 2) / (MAXN - 1) + 1 : 1, y = hh - 2 - (v - lo) * (hh - 4) / (hi - lo || 1);
+      if (pen) g.lineTo(x, y); else g.moveTo(x, y);
+      pen = true; last = v;
+    }
+    g.stroke();
+    $('spv-' + SP[i][0]).textContent = last === null ? '—' : String(last);
+  }
+}
+function now(s) {
+  var t = [];
+  if (s.cpu_c !== undefined) t.push('CPU ' + s.cpu_c + ' °C');
+  if (s.soc_c) { var a = []; for (var i = 0; i < s.soc_c.length; i++) if (s.soc_c[i] !== null) a.push(s.soc_c[i]); if (a.length) t.push('SoC ' + a.join('/') + ' °C'); }
+  if (s.fan !== undefined) t.push('вент. ' + (s.fan * 100).toFixed(0) + '%');
+  if (s.power_w !== undefined) t.push(s.power_w.toFixed(1) + ' Вт');
+  if (s.gpu_mhz) t.push('GPU ' + s.gpu_mhz + ' МГц');
+  if (s.load !== undefined) t.push('ЦП ' + (s.load * 100).toFixed(0) + '%');
+  if (s.fps !== undefined) t.push(s.fps + ' FPS');
+  $('lv-now').innerHTML = '<b>' + esc(t.join(' · ') || 'нет данных') + '</b>';
+}
+function poll() {
+  xhr('GET', '/probe/hw/api/live?since=' + SEQ, function (code, d) {
+    if (d && d.samples) {
+      for (var i = 0; i < d.samples.length; i++) SER.push(d.samples[i]);
+      if (SER.length > MAXN) SER = SER.slice(SER.length - MAXN);
+      SEQ = d.seq;
+      if (d.samples.length) { now(d.samples[d.samples.length - 1]); draw(); }
+      var st = d.status, m = [];
+      if (st.live_left_s) m.push('живые: ещё ' + Math.ceil(st.live_left_s / 60) + ' мин');
+      if (st.record_left_s) m.push('запись в series.csv: ещё ' + Math.ceil(st.record_left_s / 60) + ' мин');
+      if (st.note) m.push(st.note);
+      $('lv-st').textContent = m.join(' · ') || 'выключено';
+      if (!st.live_left_s && !st.record_left_s && TIMER) { clearInterval(TIMER); TIMER = null; }
+    }
+  });
+}
+function ctl(q) { xhr('POST', '/probe/hw/api/live?' + q, function () { if (!TIMER) TIMER = setInterval(poll, 2000); poll(); }); }
+$('lv-on').onclick = function () { ctl('on=1&min=10&fps=' + ($('lv-fps').checked ? 1 : 0)); };
+$('lv-off').onclick = function () { ctl('on=0'); };
+$('lv-rec').onclick = function () { ctl('record=' + $('lv-min').value + '&fps=' + ($('lv-fps').checked ? 1 : 0)); };
+poll(); TIMER = setInterval(poll, 2000);
 })();

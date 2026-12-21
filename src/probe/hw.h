@@ -51,6 +51,8 @@ int hw_skipped(const char *call);
 /* crash marker around one risky call: begin returns 0 = go, 1 = skip (in skip list) */
 int hw_call_begin(const char *call);
 void hw_call_end(void);
+void hw_call_current(char *out, size_t cap);   /* call in flight ("" none) */
+void hw_skip_add(const char *call);
 const char *hw_dir(void);                 /* <data>/probe-hw */
 
 /* ---- collectors (hw_sys.c, hw_sce.c, hw_nvme.c): one JSON value into j, return HW_* ---- */
@@ -63,6 +65,18 @@ int hw_step_net(jbuf_t *j);               /* H6 */
 int hw_step_sysctl_sensors(jbuf_t *j);    /* H7 */
 int hw_step_sce_ext(jbuf_t *j);           /* X1 experimental */
 int hw_step_nvme(jbuf_t *j);              /* X2 experimental */
+int hw_step_temps(jbuf_t *j);             /* H8 .. H16, X3 .. X5: hw_sce2.c */
+int hw_step_fan(jbuf_t *j);
+int hw_step_power(jbuf_t *j);
+int hw_step_clocks(jbuf_t *j);
+int hw_step_cpuload(jbuf_t *j);
+int hw_step_sysinfo(jbuf_t *j);
+int hw_step_mem2(jbuf_t *j);
+int hw_step_icc(jbuf_t *j);
+int hw_step_procs2(jbuf_t *j);
+int hw_step_fps(jbuf_t *j);
+int hw_step_pagetables(jbuf_t *j);
+int hw_step_extra(jbuf_t *j);
 void hw_sce_mem(jbuf_t *j);               /* direct/flexible memory object (used by H4) */
 /* sysctl by name via {0,3}; 0 ok */
 int hw_sysctlbyname(const char *name, void *old, size_t *oldlen);

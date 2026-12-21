@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "probe.h"
 #include "hw.h"
+#include "hw_live.h"
 #include "../core/json.h"
 #include "../core/log.h"
 #include "../core/netclient.h"
@@ -224,6 +225,9 @@ const http_route_t probe_routes[] = {
     { "GET",  "/probe/hw/api/state",   hw_h_state },
     { "POST", "/probe/hw/api/unskip",  hw_h_unskip },
     { "GET",  "/probe/hw/sysctl.txt",  hw_h_sysctl_txt },
+    { "GET",  "/probe/hw/api/live",    hw_h_live },
+    { "POST", "/probe/hw/api/live",    hw_h_live_ctl },
+    { "GET",  "/probe/hw/series.csv",  hw_h_series_csv },
 };
 const size_t probe_nroutes = sizeof probe_routes / sizeof *probe_routes;
 
