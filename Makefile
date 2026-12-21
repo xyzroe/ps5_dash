@@ -14,7 +14,7 @@ CORE  := src/core/json.c src/core/http.c src/core/log.c src/core/task.c src/core
          src/core/registry.c src/core/sse.c src/core/static.c src/core/api.c \
          src/core/netif.c src/core/minire.c src/core/scan.c src/core/svcprobe.c src/core/discovery.c src/core/shortcut.c \
          src/core/pldmgr.c src/core/media.c src/core/fspick.c src/core/pstop.c
-PROBE := src/probe/probe.c src/probe/hw_core.c src/probe/hw_sysctl.c src/probe/hw_sys.c src/probe/hw_sce.c src/probe/hw_nvme.c $(GEN)/hw_js.c
+PROBE := src/probe/probe.c src/probe/hw_core.c src/probe/hw_sysctl.c src/probe/hw_sys.c src/probe/hw_sce.c src/probe/hw_nvme.c src/probe/hw_live.c src/probe/hw_live_ctl.c src/probe/hw_sce2.c $(GEN)/hw_js.c
 ASSETS_C := $(GEN)/hello_html.c $(GEN)/probe_html.c $(GEN)/icon0_png.c $(GEN)/signatures_json.c $(GEN)/web_assets.c $(GEN)/media_builtin.c
 ESBUILD ?= $(shell command -v esbuild 2>/dev/null || echo web/node_modules/.bin/esbuild)
 WEB_SRC := $(wildcard web/src/*.ts web/src/*.css web/locales/*.json) web/index.html
@@ -55,6 +55,9 @@ $(GEN)/web_assets.c: web/dist/index.html tools/embed_web.py
 build/host/test_core: tests/test_core.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C) src/core/*.h src/core/*.inc src/probe/*.h
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_CFLAGS) -o $@ tests/test_core.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C)
+build/host/test_hw2: tests/test_hw2.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C) src/core/*.h src/probe/*.h
+	@mkdir -p build/host
+	$(HOSTCC) $(HOST_CFLAGS) -o $@ tests/test_hw2.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C)
 build/host/test_hw: tests/test_hw.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C) src/core/*.h src/probe/*.h
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_CFLAGS) -o $@ tests/test_hw.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C)
@@ -76,9 +79,10 @@ build/host/ps5-dash: src/main.c $(CORE) src/core/platform_host.c $(ASSETS_C) src
 build/host/ps5-dash-probe: src/main.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C) src/core/*.h src/core/*.inc
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_CFLAGS) -DPS5DASH_PROBE -DPS5DASH_VERSION='"$(VERSION_STR)"' -o $@ src/main.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C)
-test-c: build/host/test_core build/host/test_hw build/host/test_m1 build/host/test_m2 build/host/test_m4 build/host/test_ui2 build/host/ps5-dash-probe build/host/ps5-dash
+test-c: build/host/test_core build/host/test_hw build/host/test_hw2 build/host/test_m1 build/host/test_m2 build/host/test_m4 build/host/test_ui2 build/host/ps5-dash-probe build/host/ps5-dash
 	./build/host/test_core
 	./build/host/test_hw
+	./build/host/test_hw2
 	./build/host/test_m1
 	./build/host/test_m2
 	./build/host/test_m4

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Step table, result store (saved to disk after every step), crash markers + skip list, HTTP handlers. */
 #include "hw.h"
+#include "hw_live.h"
 #include "../core/log.h"
 #include "../core/report.h"
 #include "../core/task.h"
@@ -34,6 +35,19 @@ static hw_step_t g_steps[] = {
     { "H7", "Датчики/USB/BT из sysctl", hw_step_sysctl_sensors, 60000, 0, 0, -1, 0, NULL },
     { "X1", "ЭКСП: sce вентилятор/мощность/частоты", hw_step_sce_ext, 10000, 1, 0, -1, 0, NULL },
     { "X2", "ЭКСП: NVMe SMART (get log page 0x02)", hw_step_nvme, 10000, 1, 0, -1, 0, NULL },
+    /* round 2: everything ps-export-bridge reads, by its methods, plus extras (docs/HW-SOURCES.md) */
+    { "H8", "Температуры: CPU + все SoC-сенсоры 0..15", hw_step_temps, 8000, 0, 0, -1, 0, NULL },
+    { "H9", "Вентилятор (duty 0..1024 -> %)", hw_step_fan, 5000, 0, 0, -1, 0, NULL },
+    { "H10", "Мощность: 8 рельс мВт/мВ/мА", hw_step_power, 5000, 0, 0, -1, 0, NULL },
+    { "H11", "Частоты: домены SoC (GPU=20), ядра CPU", hw_step_clocks, 5000, 0, 0, -1, 0, NULL },
+    { "H12", "Нагрузка ЦП по idle-потокам (16 линий)", hw_step_cpuload, 10000, 0, 0, -1, 0, NULL },
+    { "H13", "Система: версия ПО, ядро, форма, аптайм", hw_step_sysinfo, 5000, 0, 0, -1, 0, NULL },
+    { "H14", "Память: direct, swap, wired vm0/vm10", hw_step_mem2, 5000, 0, 0, -1, 0, NULL },
+    { "H15", "ICC: питание USB/BD, наработка, циклы", hw_step_icc, 5000, 0, 0, -1, 0, NULL },
+    { "H16", "Процессы по имени, игра (title id), хранилище", hw_step_procs2, 15000, 0, 0, -1, 0, NULL },
+    { "X3", "ЭКСП: FPS игры (/dev/dce flip counter)", hw_step_fps, 8000, 1, 0, -1, 0, NULL },
+    { "X4", "ЭКСП: page tables CPU/GPU (get_page_table_stats)", hw_step_pagetables, 5000, 1, 0, -1, 0, NULL },
+    { "X5", "ЭКСП: доп. ICC/kernel геттеры (термо-алерт, причина включения, I/O)", hw_step_extra, 15000, 1, 0, -1, 0, NULL },
 };
 #define NSTEPS (int)(sizeof g_steps / sizeof *g_steps)
 
@@ -104,13 +118,28 @@ static void write_marker(const char *call) {
     if (write(fd, call, strlen(call)) < 0) { /* best effort */ }
     fsync(fd); close(fd);
 }
+static char g_cur[160];
 int hw_call_begin(const char *call) {
     if (hw_skipped(call)) { lg("probe-hw: skip %s (crashed before)", call); return 1; }
-    lg("probe-hw: call %s", call);
+    if (strncmp(call, "live:", 5)) lg("probe-hw: call %s", call);   /* live calls: every 2 s, not logged */
+    pthread_mutex_lock(&g_mu); snprintf(g_cur, sizeof g_cur, "%s", call); pthread_mutex_unlock(&g_mu);
     write_marker(call);
     return 0;
 }
-void hw_call_end(void) { write_marker(NULL); }
+void hw_call_end(void) {
+    pthread_mutex_lock(&g_mu); g_cur[0] = 0; pthread_mutex_unlock(&g_mu);
+    write_marker(NULL);
+}
+void hw_call_current(char *out, size_t cap) {
+    pthread_mutex_lock(&g_mu); snprintf(out, cap, "%s", g_cur); pthread_mutex_unlock(&g_mu);
+}
+void hw_skip_add(const char *call) {
+    if (hw_skipped(call)) return;
+    pthread_mutex_lock(&g_mu);
+    if (g_nskip < MAXSKIP) snprintf(g_skip[g_nskip++], sizeof g_skip[0], "%s", call);
+    pthread_mutex_unlock(&g_mu);
+    save_skip();
+}
 
 int hw_step_index(const char *id) {
     for (int i = 0; i < NSTEPS; i++) if (!strcmp(g_steps[i].id, id)) return i;
@@ -128,6 +157,9 @@ static const char *g_sources[] = {
     "sceKernelIccGetPowerNumberOfBootShutdown(uint64_t*): community payloads (Marice/ps5-exporter, X1NONs/PrefBar, "
     "strongt1me/ps5-cooling-system-center-pro, aloksaurabh/elf-arsenal) - signatures not official, step X1",
     "sysctl {0,1}/{0,2}/{0,3}/{0,4}: FreeBSD kern_sysctl.c; kern.cp_times, kern.proc (kinfo_proc), vm.stats.vm.*",
+    "round 2 (H8-H16, X3-X5): methods studied from corgan2222/ps-export-bridge (GPL-3.0-or-later) and the projects it "
+    "cites (drakmor/ps5-hwinfo, drakmor/fan_target, erickdavestech/ps5-hud-dualsense-overlay, porhe911 Common FPS); "
+    "own implementation, see docs/HW-SOURCES.md",
     "NVMe NVME_PASSTHROUGH_CMD + GET LOG PAGE 0x02: FreeBSD dev/nvme/nvme.h (SDK include), step X2",
     NULL };
 
@@ -144,7 +176,8 @@ static void step_json(jbuf_t *j, const hw_step_t *s) {
 void hw_report_json(jbuf_t *j) {
     pthread_mutex_lock(&g_mu);
     jb_obj_begin(j);
-    jb_kv_int(j, "schema", 1);
+    jb_kv_int(j, "schema", 2);
+    jb_key(j, "live"); hw_live_status_json(j);
     jb_key(j, "steps"); jb_obj_begin(j);
     for (int i = 0; i < NSTEPS; i++) step_json(j, &g_steps[i]);
     jb_obj_end(j);
