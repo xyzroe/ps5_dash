@@ -83,7 +83,7 @@ button, input, a.btn { font: inherit; color: inherit; }
 /* status not only by colour: filled circle / grey outline / yellow diamond */
 .dot { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 50%; border: 2px solid var(--muted); background: transparent; flex: none; }
 .tile[data-state="online"] .dot { background: var(--ok); border-color: var(--ok); }
-.tile[data-state="checking"] .dot { background: var(--warn); border-color: var(--warn); border-radius: 2px; -webkit-transform: rotate(45deg); transform: rotate(45deg); }
+.tile[data-state="checking"] .dot, .tile[data-state="starting"] .dot, .tile[data-state="stopping"] .dot { background: var(--warn); border-color: var(--warn); border-radius: 2px; -webkit-transform: rotate(45deg); transform: rotate(45deg); }
 .tile[data-state="online"] .tile-state { color: var(--ok); }
 
 .empty, .loading { text-align: center; color: var(--muted); padding: 3rem 1rem; }
