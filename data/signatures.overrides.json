@@ -775,7 +775,13 @@
    "kind": "http",
    "path": "/",
    "confidence": "medium",
-   "note": "reviewed (stage C, Opus) from evidence"
+   "note": "src/liveshell.hpp:10 kWebPort 9050, liveshell_page.html:4 title. Port 9049 is the STOP port (liveshell.hpp:11, liveshell_daemon.cpp stop_thread): a bare connection stops LiveShell, ps5-dash never connects to it",
+   "match": {
+    "titles": [
+     "^LiveShell"
+    ],
+    "title_strong": true
+   }
   },
   "shadowmountplus": {
    "ports": [
@@ -786,8 +792,15 @@
    ],
    "kind": "http",
    "path": "/",
-   "confidence": "medium",
-   "note": "reviewed (stage C, Opus) from evidence"
+   "confidence": "high",
+   "note": "drakmor/ShadowMountPlus include/sm_api_protocol.h:5 (0.0.0.0:10101), web/index.html:7 title, src/main.c:44 process; the port is configurable (config.ini [api] port), then found by title",
+   "match": {
+    "titles": [
+     "^ShadowMount\\+"
+    ],
+    "title_strong": true,
+    "process": "^shadowmount"
+   }
   },
   "ps5-app-dumper": {
    "ports": [
@@ -878,7 +891,13 @@
    "kind": "http",
    "path": "/",
    "confidence": "medium",
-   "note": "reviewed (stage C, Opus) from evidence"
+   "note": "reviewed (RECOG4) from evidence",
+   "match": {
+    "titles": [
+     "^WebKit Autoloader"
+    ],
+    "title_strong": true
+   }
   },
   "neoenabler": {
    "ports": [
@@ -912,9 +931,18 @@
     }
    ],
    "kind": "http",
-   "path": "/metrics",
-   "confidence": "medium",
-   "note": "reviewed (stage C, Opus) from evidence"
+   "path": "/",
+   "confidence": "high",
+   "note": "src/main.c:4 port 9100, src/main.c:111 GET / = \"ps5-exporter <version>\"",
+   "url": "http://{host}:9100/metrics",
+   "match": {
+    "process": "^ps5-exporter",
+    "http": {
+     "path": "/",
+     "body": "^ps5-exporter",
+     "strong": true
+    }
+   }
   },
   "cheatrunner": {
    "ports": [
@@ -962,7 +990,15 @@
    "kind": "http",
    "path": "/",
    "confidence": "high",
-   "note": "reviewed (stage C, Opus) from evidence"
+   "note": "src/main.c:23 process, :24 port 8888 (next free if busy), assets/index.html:6 title",
+   "verified": true,
+   "match": {
+    "titles": [
+     "^PS5 Web File Manager"
+    ],
+    "title_strong": true,
+    "process": "^web-file-mgr"
+   }
   },
   "ftpsrv": {
    "ports": [
@@ -973,7 +1009,12 @@
    ],
    "kind": "ftp",
    "confidence": "high",
-   "note": "reviewed (stage C, Opus) from evidence"
+   "note": "src/srv.c:196 banner \"220-Welcome to ftpsrv.elf\", src/main-prospero.c:86 process",
+   "match": {
+    "banner": "^220.*ftpsrv",
+    "banner_strong": true,
+    "process": "^ftpsrv"
+   }
   },
   "ftpsrv-drakmor": {
    "ports": [
@@ -1003,6 +1044,15 @@
     {
      "port": 9091,
      "proto": "tcp"
+    },
+    {
+     "port": 9092,
+     "proto": "tcp",
+     "path": "/",
+     "name": {
+      "en": "Settings (service page)",
+      "ru": "Настройки (служебная страница)"
+     }
     }
    ],
    "kind": "http",
@@ -1016,9 +1066,15 @@
       "X-Transmission-Session-Id": ".+"
      },
      "strong": true
-    }
+    },
+    "titles": [
+     "^Transmission for PS5"
+    ],
+    "title_strong": true,
+    "process": "^transmission"
    },
-   "note": "reviewed (stage C, Opus) from evidence"
+   "note": "9091 = web UI (RPC answers 409 + X-Transmission-Session-Id), 9092 = settings page of the manager: src/ps5tm_cfg.h:39, README.md:33, title src/manager/page/index.html:4; both seen open on 12.60 (docs/console-logs). If 9092 is busy the next free port is used (README.md:130): found by title",
+   "verified": true
   },
   "FAKE99261": {
    "ports": [
@@ -1149,7 +1205,14 @@
    "path": "/",
    "confidence": "high",
    "pm_id": "homescreenmanager",
-   "note": "reviewed (stage C, Opus) from evidence"
+   "note": "reviewed (stage C, Opus) from evidence",
+   "verified": true,
+   "match": {
+    "titles": [
+     "^Home Screen Manager"
+    ],
+    "title_strong": true
+   }
   },
   "PPSA99004": {
    "ports": [
@@ -1443,10 +1506,17 @@
     "http": {
      "path": "/api/v1/info",
      "status": 200,
+     "body": "\"api\":\\d",
      "strong": true
-    }
+    },
+    "titles": [
+     "^Payload Manager v"
+    ],
+    "title_strong": true,
+    "process": "^pldmgr"
    },
-   "note": "reviewed (stage C, Opus) from evidence"
+   "note": "title: Makefile:96 \"Payload Manager v<ver> by PLK\"; /api/v1/info: src/payload_api.c:28",
+   "verified": true
   },
   "xyzroe/leonida-enhanced-edition": {
    "ports": [
@@ -1463,7 +1533,15 @@
    "kind": "http",
    "confidence": "high",
    "id": "leonida-ee",
-   "note": "reviewed (stage C, Opus) from evidence"
+   "note": "reviewed (stage C, Opus) from evidence",
+   "verified": true,
+   "match": {
+    "titles": [
+     "^Leonida Enhanced"
+    ],
+    "title_strong": true,
+    "process": "^leonida"
+   }
   },
   "etahen": {
    "ports": [
@@ -1488,7 +1566,7 @@
    ],
    "kind": "http",
    "confidence": "high",
-   "note": "reviewed (stage C, Opus) from evidence"
+   "note": "reviewed (RECOG4) from evidence"
   },
   "onionhen": {
    "ports": [
@@ -1514,7 +1592,1091 @@
    "kind": "http",
    "confidence": "medium",
    "note": "etaHEN fork, ports inherited"
+  },
+  "quer3q/kraken-mount": {
+   "kind": "http",
+   "path": "/",
+   "ports": [
+    {
+     "port": 8097,
+     "proto": "tcp"
+    }
+   ],
+   "id": "kraken-mount",
+   "name": {
+    "en": "Kraken Mount"
+   },
+   "confidence": "high",
+   "verified": true,
+   "note": "quer3q/kraken-mount src/web.rs:15 PORT=8097, src/ui.html:6 title, ps5/entry.c:7 process name; port 8097 (HTTP 200) seen on 12.60. The ShadowMount+ API copy is bound to 127.0.0.1:10101 only (src/web.rs:413,471) and cannot be seen on the console address",
+   "match": {
+    "titles": [
+     "^Kraken Mount"
+    ],
+    "title_strong": true,
+    "process": "^kraken-mount"
+   }
+  },
+  "zftpd": {
+   "kind": "http",
+   "path": "/",
+   "ports": [
+    {
+     "port": 8888,
+     "proto": "tcp"
+    },
+    {
+     "port": 2120,
+     "proto": "tcp"
+    }
+   ],
+   "confidence": "high",
+   "note": "README.md:221,433: web 8888, FTP 2120 on the console; web/index.html:7 title; 28888 is a loopback control port",
+   "match": {
+    "titles": [
+     "^zftpd"
+    ],
+    "title_strong": true
+   }
+  },
+  "ps-patch-system": {
+   "kind": "http",
+   "path": "/",
+   "ports": [
+    {
+     "port": 23900,
+     "proto": "tcp"
+    }
+   ],
+   "confidence": "high",
+   "note": "shared/server_data.h:5 WEB_PORT 23900, README.md:34",
+   "match": {
+    "process": null
+   }
+  },
+  "snk-b/bc250-cockpit-pro": {
+   "drop": true,
+   "note": "runs on a PC/other device, or a repo without a console service"
+  },
+  "thoraldm/chiaki-ng-ps3": {
+   "drop": true,
+   "note": "runs on a PC/other device, or a repo without a console service"
+  },
+  "sbr-labs/ps5-control-uc": {
+   "drop": true,
+   "note": "runs on a PC/other device, or a repo without a console service"
+  },
+  "souriscloud/ps5rmtctl": {
+   "drop": true,
+   "note": "runs on a PC/other device, or a repo without a console service"
+  },
+  "psbrew/remotepfs": {
+   "drop": true,
+   "note": "runs on a PC/other device, or a repo without a console service"
+  },
+  "jstrdev/ps5directo": {
+   "drop": true,
+   "note": "runs on a PC/other device, or a repo without a console service"
+  },
+  "mccaulay/mast1c0re": {
+   "drop": true,
+   "note": "runs on a PC/other device, or a repo without a console service"
+  },
+  "dang3rzone/crate": {
+   "drop": true,
+   "note": "runs on a PC/other device, or a repo without a console service"
+  },
+  "darkxex/ps5-homebrew-catalog": {
+   "drop": true,
+   "note": "runs on a PC/other device, or a repo without a console service"
+  },
+  "mpereiraesaa/ps5-vulkan": {
+   "drop": true,
+   "note": "runs on a PC/other device, or a repo without a console service"
+  },
+  "stonedmodder/porkfolio": {
+   "drop": true,
+   "note": "runs on a PC/other device, or a repo without a console service"
+  },
+  "xiangpenpendexiaoye/nx2-ps5-save-sync": {
+   "drop": true,
+   "note": "runs on a PC/other device, or a repo without a console service"
+  },
+  "maksio2019/gta6-sky-fix-pssr": {
+   "drop": true,
+   "note": "port is only a single-instance lock"
+  },
+  "diner0l/gta6-water-sun-fix": {
+   "drop": true,
+   "note": "port is only a single-instance lock"
+  },
+  "lvndry/ps5-firmware-pin": {
+   "drop": true,
+   "note": "client of shsrv / template / test tool"
+  },
+  "miladrtx/ps5-homebrew-starter": {
+   "drop": true,
+   "note": "client of shsrv / template / test tool"
+  },
+  "mateo-cogeanu/ps5-java25-homebrew": {
+   "drop": true,
+   "note": "client of shsrv / template / test tool"
+  },
+  "dang3rzone/haul": {
+   "ports": [
+    {
+     "port": 8910,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "reviewed (RECOG4) from evidence"
+  },
+  "louro2023/hldrive": {
+   "ports": [
+    {
+     "port": 8081,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "reviewed (RECOG4) from evidence"
+  },
+  "b4ckd0orl/davinci-core": {
+   "ports": [
+    {
+     "port": 8097,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "README.md:28 port 8097, the same as Kraken Mount",
+   "confidence": "medium",
+   "match": {
+    "process": "^davinci"
+   }
+  },
+  "leedsy90/game-library-manager-ps5": {
+   "ports": [
+    {
+     "port": 8095,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "reviewed (RECOG4) from evidence"
+  },
+  "firmanjml/gta6-web-menu": {
+   "ports": [
+    {
+     "port": 8744,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "reviewed (RECOG4) from evidence"
+  },
+  "stupiditytries/kabuki-ps5": {
+   "ports": [
+    {
+     "port": 38590,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "note": "docs/ARCHITECTURE.md:70 loopback protocol, not visible on the console address",
+   "confidence": "low"
+  },
+  "bps2414/lineup": {
+   "ports": [
+    {
+     "port": 9077,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "app/api.js:10, probably loopback only",
+   "confidence": "low"
+  },
+  "lilpez/lpz-framegen": {
+   "ports": [
+    {
+     "port": 7979,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "reviewed (RECOG4) from evidence"
+  },
+  "delfus77/maxpack-ps5": {
+   "ports": [
+    {
+     "port": 8095,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "reviewed (RECOG4) from evidence"
+  },
+  "tepaseointenso/miami-ytradio": {
+   "ports": [
+    {
+     "port": 9201,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "reviewed (RECOG4) from evidence"
+  },
+  "PPSA99021": {
+   "ports": [
+    {
+     "port": 6546,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "note": "reviewed (RECOG4) from evidence",
+   "confidence": "low"
+  },
+  "niakw/niakps5": {
+   "ports": [
+    {
+     "port": 19187,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "note": "launch bridge; 10101 in the sources is the ShadowMount+ client",
+   "confidence": "low"
+  },
+  "manchildtechnologies-ui/playpod": {
+   "ports": [
+    {
+     "port": 9133,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "reviewed (RECOG4) from evidence"
+  },
+  "griches/ps5_devloop": {
+   "ports": [
+    {
+     "port": 9112,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "note": "payload/main.c:90; 3232 is klogsrv",
+   "confidence": "medium"
+  },
+  "griches/ps5_devtools": {
+   "ports": [
+    {
+     "port": 9113,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "reviewed (RECOG4) from evidence"
+  },
+  "saawant12/ps5-ai-cli": {
+   "ports": [
+    {
+     "port": 8035,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "reviewed (RECOG4) from evidence"
+  },
+  "bc160201983/ps5-cloud-save": {
+   "ports": [
+    {
+     "port": 8082,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "reviewed (RECOG4) from evidence"
+  },
+  "junmoxiaoqiu/ps5-heatline": {
+   "ports": [
+    {
+     "port": 8776,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "reviewed (RECOG4) from evidence"
+  },
+  "brgz3/ps5-localsend": {
+   "ports": [
+    {
+     "port": 53317,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "reviewed (RECOG4) from evidence"
+  },
+  "heydemoura/ps5-memcard": {
+   "ports": [
+    {
+     "port": 8083,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "reviewed (RECOG4) from evidence"
+  },
+  "edigax/ps5-litejb": {
+   "ports": [
+    {
+     "port": 18182,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "reviewed (RECOG4) from evidence",
+   "match": {
+    "titles": [
+     "^PS5 LiteJB"
+    ],
+    "title_strong": true
+   }
+  },
+  "manos555555/ps5-ftp-server": {
+   "ports": [
+    {
+     "port": 2121,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "ftp",
+   "note": "reviewed (RECOG4) from evidence",
+   "confidence": "medium"
+  },
+  "doctorxgr/switch-store": {
+   "ports": [
+    {
+     "port": 34279,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "native/service/svc.h:8, used through 127.0.0.1",
+   "confidence": "low",
+   "match": {
+    "titles": null,
+    "title_strong": null
+   }
+  },
+  "stonedmodder/chronicinjector": {
+   "ports": [
+    {
+     "port": 9189,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "note": "README.md:134 LAN port only with dev-remote; 9188 is loopback",
+   "confidence": "low"
+  },
+  "fstat13/pscapture": {
+   "ports": [
+    {
+     "port": 5599,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "note": "payload/main.c:30 video stream",
+   "confidence": "medium"
+  },
+  "windystrife/onionhen-mod": {
+   "ports": [
+    {
+     "port": 9048,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "note": "include/msg.hpp:125 control port",
+   "confidence": "low"
+  },
+  "kerrdec97/gta6-save-transfer": {
+   "ports": [
+    {
+     "port": 9089,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "note": "src/log.c:18 log stream",
+   "confidence": "low"
+  },
+  "francoataffarel/actremotelink": {
+   "ports": [
+    {
+     "port": 31337,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "note": "reviewed (RECOG4) from evidence",
+   "confidence": "medium"
+  },
+  "itsjokerzz/betterlan-client": {
+   "ports": [
+    {
+     "port": 9031,
+     "proto": "tcp"
+    },
+    {
+     "port": 9032,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "note": "README.md:80,86 control and log ports",
+   "confidence": "high"
+  },
+  "marice/ps5-signal": {
+   "ports": [
+    {
+     "port": 9150,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "127.0.0.1:9150 only (README.md:84): not visible on the console address",
+   "confidence": "low"
+  },
+  "mastershivnath007/ytps5-sponsorblock": {
+   "ports": [
+    {
+     "port": 4040,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "note": "reviewed (RECOG4) from evidence",
+   "confidence": "medium"
+  },
+  "kamb205/kb-rpcs3": {
+   "ports": [
+    {
+     "port": 9078,
+     "proto": "tcp"
+    },
+    {
+     "port": 9079,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "note": "tools/iohelper/main.c:41 helper of a game port",
+   "confidence": "low"
+  },
+  "rodri0x/ps5-airplay": {
+   "ports": [
+    {
+     "port": 7000,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "confidence": "medium",
+   "note": "RECOG4 stage C: AirPlay receiver (RTSP); 18186 is the loopback app page",
+   "match": {
+    "titles": null,
+    "title_strong": null
+   }
+  },
+  "euphoric-dev/homehider": {
+   "ports": [
+    {
+     "port": 8090,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "high",
+   "note": "RECOG4 stage C: README: port 8090"
+  },
+  "robin2kk/goldengames-ps5-autoloader": {
+   "drop": true,
+   "note": "RECOG4 stage C: fork/part of a listed service"
+  },
+  "xavyprod-git/pkg-mutant-shop": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "strongt1me/ps5-cooling-system-center-pro": {
+   "ports": [
+    {
+     "port": 8086,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "high",
+   "note": "RECOG4 stage C: docs/API.md, vapp http_source.cpp 127.0.0.1:8086"
+  },
+  "x-f1reball-x/elf-launcher": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "master-s/ps4-ps5-mast1c0re-payloader": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "stupiditytries/librespot-ps5": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "bartektendev/ps5controller": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "marcelorsdd/openpsapp": {
+   "ports": [
+    {
+     "port": 7777,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "high",
+   "note": "RECOG4 stage C: ARCHITECTURE.md:11"
+  },
+  "srbraboo/ghostcontrol-ps5-usb-controller-patcher": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "ps-payload-dev/sdk-nxg": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "randomluckyg/ps5-mod-env": {
+   "ports": [
+    {
+     "port": 9500,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "medium",
+   "note": "RECOG4 stage C: README: HTTP 9500, TCP stream 9501"
+  },
+  "bemfavivaec807e52/gtavi-ps5-qol-payloads": {
+   "ports": [
+    {
+     "port": 47999,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "medium",
+   "note": "RECOG4 stage C: README.md:41"
+  },
+  "itsjokerzz/nexhen": {
+   "ports": [
+    {
+     "port": 8000,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "confidence": "medium",
+   "note": "RECOG4 stage C: globals.h:64 RPC_SERVER_PORT"
+  },
+  "jvk3r/jobeeslair": {
+   "ports": [
+    {
+     "port": 34177,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "high",
+   "note": "RECOG4 stage C: INSTALLATION-GUIDE.md:76"
+  },
+  "gameboy829/ps5-lz4-game-compressor": {
+   "ports": [
+    {
+     "port": 5911,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "high",
+   "note": "RECOG4 stage C: README.md:38"
+  },
+  "gronedwaffel/etahen-11.00-13.60": {
+   "drop": true,
+   "note": "RECOG4 stage C: fork/part of a listed service"
+  },
+  "cragson/ps5-hen": {
+   "ports": [
+    {
+     "port": 9002,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "tcp",
+   "confidence": "low",
+   "note": "RECOG4 stage C: hen/include/config.h:22 RPC"
+  },
+  "j7mbo/nasbridge-ps5": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "mihawk-99/ps5_mihawkgen": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "noentiendosw2/galaxydog-ps5": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "neokuze/ps5-rust": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "junleb/ps5console": {
+   "ports": [
+    {
+     "port": 7777,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "medium",
+   "note": "RECOG4 stage C: README.md:32"
+  },
+  "bsk193/ps5-webkit-autoloader-x": {
+   "ports": [
+    {
+     "port": 18282,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "low",
+   "note": "RECOG4 stage C: FORK.md:59, loopback"
+  },
+  "edigax/ps5-nexus-manager": {
+   "ports": [
+    {
+     "port": 8085,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "high",
+   "note": "RECOG4 stage C: README: http://<ps5-ip>:8085"
+  },
+  "claimore22/ps5rs": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "axotk1k1/pssavecloud": {
+   "ports": [
+    {
+     "port": 8082,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "high",
+   "note": "RECOG4 stage C: CHANGELOG.md:109"
+  },
+  "ngophiphuong/psviethoa-overlay": {
+   "ports": [
+    {
+     "port": 8386,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "medium",
+   "note": "RECOG4 stage C: README_EN.md:28"
+  },
+  "tiagoval97/cheatspecter": {
+   "ports": [
+    {
+     "port": 8744,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "high",
+   "note": "RECOG4 stage C: README.md:31"
+  },
+  "holdmysocks/ps5-tailscale": {
+   "ports": [
+    {
+     "port": 8090,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "high",
+   "note": "RECOG4 stage C: README.md:80"
+  },
+  "bacedgod/lualoadz": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA98645": {
+   "ports": [
+    {
+     "port": 8095,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "medium",
+   "note": "RECOG4 stage C: src/remote.h:10 REMOTE_PORT 8095 (phone remote)"
+  },
+  "PPSA98646": {
+   "ports": [
+    {
+     "port": 8095,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "medium",
+   "note": "RECOG4 stage C: src/remote.h:10 REMOTE_PORT 8095 (phone remote)"
+  },
+  "PPSA98647": {
+   "ports": [
+    {
+     "port": 8095,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "medium",
+   "note": "RECOG4 stage C: src/remote.h:10 REMOTE_PORT 8095 (phone remote)"
+  },
+  "PPSA98649": {
+   "ports": [
+    {
+     "port": 8095,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "medium",
+   "note": "RECOG4 stage C: src/remote.h:10 REMOTE_PORT 8095 (phone remote)"
+  },
+  "PPSA98766": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA99000": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA99001": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA99005": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA99015": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA99025": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA99027": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA99050": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA99051": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA99060": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA99137": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA99280": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA99322": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA99842": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA99930": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA99995": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PTDL00000": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "pswloader": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "ps5-web-browser-fullscreen": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "welcomehubactivator": {
+   "ports": [
+    {
+     "port": 7777,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "low",
+   "note": "RECOG4 stage C: dev/config.h:29"
+  },
+  "x-f1reball-x/hearbridge-ps5": {
+   "ports": [
+    {
+     "port": 6767,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "high",
+   "note": "RECOG4 stage C: src/http.c:1415 (next free of 6767-6772), title src/web/index.html:7, process src/takeover.h:7",
+   "name": {
+    "en": "HearBridge"
+   },
+   "id": "hearbridge",
+   "match": {
+    "process": "^hearbridge"
+   }
+  },
+  "sharksit/rungames-ng": {
+   "drop": true,
+   "note": "RECOG4 stage C: fork/part of a listed service"
+  },
+  "svengdk/ps-multi-tools": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "ps5-payload-dev/sdk": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "itsplk/ps5-payloads-mirror": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "ps5dev/ps5sdk": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "tsuramatsu1/apr-emu-updater": {
+   "ports": [
+    {
+     "port": 6971,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "high",
+   "note": "RECOG4 stage C: README.md:50"
+  },
+  "jpemendonca/ps5-download-manager": {
+   "ports": [
+    {
+     "port": 8130,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "high",
+   "note": "RECOG4 stage C: AGENTS.md:15"
+  },
+  "lowbit/leonida-enhanced-edition": {
+   "drop": true,
+   "note": "RECOG4 stage C: fork/part of a listed service"
+  },
+  "cryptogenic/ps5-self-decrypter": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "elripalda/psgfx": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "tcatarina/y2jb-updater": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "LAPY69432": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA39410": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA47770": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA51855": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA52005": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA58201": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA67670": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA75837": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA77711": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA93442": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA93475": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA97350": {
+   "ports": [
+    {
+     "port": 8090,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "high",
+   "note": "RECOG4 stage C: README.md:487 settings page"
+  },
+  "PPSA97510": {
+   "ports": [
+    {
+     "port": 8095,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "medium",
+   "note": "RECOG4 stage C: src/remote.h:10 REMOTE_PORT 8095 (phone remote)"
+  },
+  "PPSA98427": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA98510": {
+   "ports": [
+    {
+     "port": 8095,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "medium",
+   "note": "RECOG4 stage C: src/remote.h:10 REMOTE_PORT 8095 (phone remote)"
+  },
+  "PPSA98567": {
+   "drop": true,
+   "note": "RECOG4 stage C: no listening port on the console in the sources (client, helper on loopback, PC tool or SDK)"
+  },
+  "PPSA98642": {
+   "ports": [
+    {
+     "port": 8095,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "medium",
+   "note": "src/remote.h:10 REMOTE_PORT 8095; TurboStation, MegaStation, CycleStation, RedStation and OdinStation serve the same page with the title \"YmirStation settings\" (assets/remote.html:6), they cannot be told apart",
+   "name": {
+    "en": "YmirStation / MegaStation / TurboStation / CycleStation …"
+   }
+  },
+  "PPSA98643": {
+   "ports": [
+    {
+     "port": 8095,
+     "proto": "tcp"
+    }
+   ],
+   "kind": "http",
+   "confidence": "medium",
+   "note": "RECOG4 stage C: src/remote.h:10 REMOTE_PORT 8095 (phone remote)"
   }
  },
- "extra": []
+ "extra": [
+  {
+   "id": "ps5-remote-play",
+   "name": {
+    "en": "Remote Play (system)",
+    "ru": "Remote Play (системный)"
+   },
+   "icon": "ps5-remote-play",
+   "system": true,
+   "ports": [
+    {
+     "port": 9295,
+     "proto": "tcp"
+    }
+   ],
+   "url": null,
+   "kind": "http",
+   "quiet": false,
+   "match": {
+    "process": "^SceRemotePlay",
+    "http": {
+     "path": "/"
+    }
+   },
+   "confidence": "high",
+   "verified": true,
+   "source": "https://github.com/streetpea/chiaki-ng",
+   "note": "chiaki-ng lib/src/session.c:29 SESSION_PORT 9295; HTTP 403 on GET / seen on 12.60"
+  }
+ ]
 }

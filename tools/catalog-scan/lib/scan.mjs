@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { scanText, classifyPath, SERVER_API_RE } from './rules.mjs';
+import { extractTitles, extractProcs, extractNameDefs } from './fingerprint.mjs';
 
 const run = promisify(execFile);
 const MAX_FILES = 6000;
@@ -27,24 +28,30 @@ export function walk(dir, rel = '', out = []) {
   return out;
 }
 
-/** Scan a source tree. Returns { rows, hasServerApi, serverFiles, files }. */
+/** Scan a source tree. Returns { rows, hasServerApi, serverFiles, files, titles, procs }. */
 export function scanTree(dir) {
   const rows = [];
   const serverFiles = [];
+  const titles = []; const procs = []; const defs = {};
   const files = walk(dir);
   for (const f of files) {
     const kind = classifyPath(f);
-    if (!kind) continue;
+    const html = /\.html?$/i.test(f);
+    if (!kind && !html) continue;
     const full = path.join(dir, f);
     let st; try { st = fs.statSync(full); } catch { continue; }
     if (st.size > MAX_SIZE) continue;
     const text = fs.readFileSync(full, 'utf8');
     if (text.includes('\u0000')) continue;
+    titles.push(...extractTitles(text, f));
+    if (!kind) continue;
+    if (kind === 'code') { procs.push(...extractProcs(text, f)); extractNameDefs(text, defs); }
     const isServer = kind === 'code' && SERVER_API_RE.test(text);
     if (isServer) serverFiles.push(f);
     rows.push(...scanText(text, f, kind, { serverFile: isServer }));
   }
-  return { rows, hasServerApi: serverFiles.length > 0, serverFiles: serverFiles.slice(0, 20), files: files.length };
+  return { rows, hasServerApi: serverFiles.length > 0, serverFiles: serverFiles.slice(0, 20), files: files.length, titles: titles.slice(0, 40),
+    procs: procs.map((p) => (p.ref ? { name: defs[p.ref], file: p.file } : p)).filter((p) => p.name).slice(0, 10) };
 }
 
 export function tagCandidates(version) {

@@ -35,4 +35,4 @@ export class Cache {
   }
 }
 
-export const scanKey = (r) => `scan:v1:${r.titleid || r.repo}|${r.version || ''}|${r.sha256 || ''}`;
+export const scanKey = (r) => `scan:v3:${r.titleid || r.repo}|${r.version || ''}|${r.sha256 || ''}`;
