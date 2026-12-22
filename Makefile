@@ -5,8 +5,8 @@
 #   make web            web/dist (esbuild, target safari11): index.html + assets/app-<hash>.{js,css}
 #   make elf            build/ps5-dash.elf + build/ps5-dash-probe.elf (needs PS5_PAYLOAD_SDK; use build/build.sh)
 #   make check-imports  compare the ELFs' imports with scripts/allowed-imports.txt
-# TODO(publish): the repository does not exist yet; this is the ONLY place of the project URL (footer, GET state)
-REPO_URL ?= https://github.com/xyzroe/ps5-dash
+# The ONLY place of the project URL (footer, GET state)
+REPO_URL ?= https://github.com/xyzroe/ps5_dash
 VERSION_STR ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)
 GEN   := build/gen
 CORE  := src/core/json.c src/core/http.c src/core/log.c src/core/task.c src/core/netclient.c \
@@ -112,6 +112,7 @@ test-c: build/host/test_core build/host/test_hw build/host/test_hw2 build/host/t
 test-web:
 	cd web && npx tsc --noEmit -p . && node --test --test-force-exit --test-timeout=30000 test/
 	node tools/i18n-check.mjs web
+	node --test tests/*.test.mjs
 test: test-c test-web
 host: build/host/ps5-dash build/host/ps5-dash-probe
 
