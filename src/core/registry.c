@@ -2,6 +2,7 @@
 #include "registry.h"
 #include "jsonp.h"
 #include "log.h"
+#include "svcprobe.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -109,7 +110,7 @@ void registry_sync(const cfg_t *c) {
     for (int i = 0; i < c->ntiles + nx; i++) {
         cfg_tile_t t;
         registry_resolve(i < c->ntiles ? &c->tiles[i] : &extra[i - c->ntiles], &t);
-        if (t.check_type == CHECK_NONE || t.check_port <= 0) continue;
+        if (t.check_type == CHECK_NONE || t.check_port <= 0 || probe_port_is_never(t.check_port)) continue;
         entry_t *e = &next[nn++];
         memset(e, 0, sizeof *e);
         snprintf(e->id, sizeof e->id, "%s", t.id);

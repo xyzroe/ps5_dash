@@ -20,7 +20,7 @@
 
 typedef struct {
     int port, kind;
-    char sig[48], title[128];
+    char sig[48], title[128], guess[48];
     long long first_seen, last_seen;
     int present, fresh;
 } dentry_t;
@@ -59,6 +59,7 @@ static void save_state(void) {
         jb_kv_str(&j, "sig", g_d[i].sig[0] ? g_d[i].sig : NULL);
         jb_kv_int(&j, "kind", g_d[i].kind);
         jb_kv_str(&j, "title", g_d[i].title[0] ? g_d[i].title : NULL);
+        if (g_d[i].guess[0]) jb_kv_str(&j, "guess", g_d[i].guess);
         jb_kv_int(&j, "since", g_d[i].first_seen); jb_kv_int(&j, "lastSeen", g_d[i].last_seen);
         jb_obj_end(&j);
     }
@@ -93,13 +94,14 @@ static void load_state(void) {
     for (const jnode_t *e = ps && ps->t == JN_OBJ ? ps->child : NULL; e && g_nd < DISC_MAX; e = e->next) {
         int port = atoi(e->key);
         long long last = (long long)jp_num(e, "lastSeen", 0);
-        if (port <= 0 || port > 65535 || now - last > DISC_FORGET_S) continue;
+        if (port <= 0 || port > 65535 || now - last > DISC_FORGET_S || probe_port_is_never(port)) continue;
         if (disc_ignored_port(port, PR_TCP, jp_str(e, "sig", ""))) continue;   /* stale unk:1000x from older versions */
         dentry_t *d = &g_d[g_nd++];
         memset(d, 0, sizeof *d);
         d->port = port; d->kind = (int)jp_num(e, "kind", PR_TCP);
         snprintf(d->sig, sizeof d->sig, "%s", jp_str(e, "sig", ""));
         snprintf(d->title, sizeof d->title, "%s", jp_str(e, "title", ""));
+        snprintf(d->guess, sizeof d->guess, "%s", jp_str(e, "guess", ""));
         d->first_seen = (long long)jp_num(e, "since", (double)now); d->last_seen = last;
     }
     int nd = g_nd;
@@ -146,7 +148,7 @@ static void on_progress(int done, int total, int found, void *arg) {
 }
 
 static int excluded(int port) {
-    if (port == g_self) return 1;
+    if (port == g_self || probe_port_is_never(port)) return 1;
     for (int i = 0; i < g_nexcl; i++) if (g_excl[i] == port) return 1;
     return 0;
 }
@@ -158,36 +160,83 @@ static int add_port(int *v, int n, int cap, int port) {
     return n;
 }
 
-typedef struct { int port, kind, skip; char sig[48], title[128]; } ident_t;
+typedef struct { int port, kind, skip; char sig[48], title[128], guess[48]; } ident_t;
+
+/* A page without a usable title: ask a few common endpoints once (not on every scan) and remember the name. */
+#define DEEP_MAX 64
+static struct { int port, status; char server[48], name[96], sig[48]; } g_deep[DEEP_MAX];
+static int g_ndeep, g_deep_next;
+static pthread_mutex_t deep_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static void identify_deep(const probe_res_t *root, const char *const *procs, int nprocs, ident_t *out) {
+    static const char *const paths[] = { "/api", "/metrics", "/status", "/health" };
+    char name[96] = "", sig[48] = "", srv[48];
+    snprintf(srv, sizeof srv, "%.47s", root->server);
+    pthread_mutex_lock(&deep_mu);
+    int k, hit = 0;
+    for (k = 0; k < g_ndeep; k++) if (g_deep[k].port == root->port) break;
+    if (k < g_ndeep && g_deep[k].status == root->status && !strcmp(g_deep[k].server, srv)) {
+        hit = 1;
+        snprintf(name, sizeof name, "%s", g_deep[k].name); snprintf(sig, sizeof sig, "%s", g_deep[k].sig);
+    }
+    pthread_mutex_unlock(&deep_mu);
+    if (!hit) {
+        for (size_t i = 0; i < sizeof paths / sizeof *paths && !name[0] && !sig[0]; i++) {
+            probe_res_t r;
+            if (probe_http(root->port, paths[i], PROBE_TIMEOUT_MS, &r) != PR_HTTP) { probe_free(&r); break; }
+            const jnode_t *s = probe_match(g_sigs, &r, procs, nprocs, NULL);
+            if (s) snprintf(sig, sizeof sig, "%s", jp_str(s, "id", ""));
+            else if (r.status == 200) { r.server[0] = 0; probe_autoname(&r, name, sizeof name); }
+            probe_free(&r);
+        }
+        pthread_mutex_lock(&deep_mu);
+        for (k = 0; k < g_ndeep; k++) if (g_deep[k].port == root->port) break;
+        if (k == g_ndeep) { if (g_ndeep < DEEP_MAX) g_ndeep++; else k = g_deep_next++ % DEEP_MAX; }
+        g_deep[k].port = root->port; g_deep[k].status = root->status;
+        snprintf(g_deep[k].server, sizeof g_deep[k].server, "%s", srv);
+        snprintf(g_deep[k].name, sizeof g_deep[k].name, "%s", name); snprintf(g_deep[k].sig, sizeof g_deep[k].sig, "%s", sig);
+        pthread_mutex_unlock(&deep_mu);
+    }
+    if (sig[0]) snprintf(out->sig, sizeof out->sig, "%s", sig);
+    else if (name[0]) snprintf(out->title, sizeof out->title, "%s", name);
+}
 
 /* level C for one open port; procs is a snapshot of process names */
 static void identify(int port, const char *const *procs, int nprocs, ident_t *out) {
     memset(out, 0, sizeof *out);
     out->port = port; out->kind = PR_TCP;
     int quiet = probe_port_is_quiet(port) || probe_sig_quiet_port(g_sigs, port);
-    const char *paths[4];
-    int np = quiet ? 1 : probe_paths_for_port(g_sigs, port, paths, 4);
+    const char *paths[6];
+    int np = quiet ? 1 : probe_paths_for_port(g_sigs, port, paths, 6);
     if (quiet) paths[0] = "/";
-    int best_score = -1;
+    int best = -1, bg = -1;
+    probe_res_t root; memset(&root, 0, sizeof root);
     for (int i = 0; i < np; i++) {
         probe_res_t r;
-        probe_port(port, quiet, paths[i], PROBE_TIMEOUT_MS, &r);
+        if (i == 0) probe_port(port, quiet, paths[i], PROBE_TIMEOUT_MS, &r);
+        else probe_http(port, paths[i], PROBE_TIMEOUT_MS, &r);
         if (r.kind == PR_CLOSED) { probe_free(&r); break; }
         int sc = 0;
         const jnode_t *s = probe_match(g_sigs, &r, procs, nprocs, &sc);
+        if (s && sc > best) { best = sc; snprintf(out->sig, sizeof out->sig, "%s", jp_str(s, "id", "")); }
+        const jnode_t *g = s ? NULL : probe_match_level(g_sigs, &r, procs, nprocs, PM_MAYBE, &sc);
+        if (g && sc > bg) { bg = sc; snprintf(out->guess, sizeof out->guess, "%s", jp_str(g, "id", "")); }
+        int again = r.kind == PR_HTTP && !quiet;
         if (i == 0) {
             out->kind = r.kind;
-            snprintf(out->title, sizeof out->title, "%s", r.kind == PR_BANNER ? r.banner : r.title);
             /* our own copies answer with X-PS5Dash (http.c): never an "unknown service" */
-            if (r.kind == PR_HTTP && probe_header(&r, "X-PS5Dash", NULL, 0)) {
-                snprintf(out->sig, sizeof out->sig, "%s", DISC_SELF_SIG); probe_free(&r); break;
-            }
-        }
-        if (s && sc > best_score) { best_score = sc; snprintf(out->sig, sizeof out->sig, "%s", jp_str(s, "id", "")); }
-        int again = r.kind == PR_HTTP;
-        probe_free(&r);
-        if (!again || quiet) break;
+            if (r.kind == PR_HTTP && probe_header(&r, "X-PS5Dash", NULL, 0)) { snprintf(out->sig, sizeof out->sig, "%s", DISC_SELF_SIG); again = 0; }
+            if (!probe_autoname(&r, out->title, sizeof out->title)) snprintf(out->title, sizeof out->title, "%s", r.kind == PR_BANNER ? r.banner : r.title);
+            root = r;                    /* takes over the body */
+        } else probe_free(&r);
+        if (!again || out->sig[0]) break;
     }
+    /* nothing but a Server header or an error page: one round of common endpoints (not on a page that wants a login) */
+    if (!out->sig[0] && out->kind == PR_HTTP && root.status != 401 && root.status != 403 &&
+        (!root.title[0] || strcmp(root.title, out->title)) && (!out->title[0] || !strcmp(out->title, root.server) || !strcmp(out->title, root.title)))
+        identify_deep(&root, procs, nprocs, out);
+    if (out->sig[0]) out->guess[0] = 0;
+    probe_free(&root);
 }
 
 /* ports that are never shown as unknown: silent sockets in our own range (stale listeners of old copies), the
@@ -245,7 +294,8 @@ static int run_scan(int full) {
         const jnode_t *s;
         for (s = g_sigs ? g_sigs->child : NULL; s; s = s->next) {
             const jnode_t *ps = jp_get(s, "ports");
-            for (const jnode_t *p = ps ? ps->child : NULL; p; p = p->next) n = add_port(ports, n, 65536, (int)jp_num(p, "port", 0));
+            for (const jnode_t *p = ps ? ps->child : NULL; p; p = p->next)
+                if (strcmp(jp_str(p, "proto", "tcp"), "udp")) n = add_port(ports, n, 65536, (int)jp_num(p, "port", 0));
         }
         for (int i = 0; i < g_nuser; i++) n = add_port(ports, n, 65536, g_user_ports[i]);
         for (int i = 0; i < g_nd; i++) n = add_port(ports, n, 65536, g_d[i].port);
@@ -288,7 +338,9 @@ static int run_scan(int full) {
         if (strcmp(d->sig, id[i].sig) || d->kind != id[i].kind || !d->present) changed = 1;
         if (!created && strcmp(d->sig, id[i].sig) && id[i].sig[0]) { d->fresh = 1; nnew++; }
         snprintf(d->sig, sizeof d->sig, "%s", id[i].sig);
+        if (strcmp(d->guess, id[i].guess) || (!id[i].sig[0] && strcmp(d->title, id[i].title))) changed = 1;
         snprintf(d->title, sizeof d->title, "%s", id[i].title);
+        snprintf(d->guess, sizeof d->guess, "%s", id[i].guess);
         d->kind = id[i].kind; d->present = 1; d->last_seen = now;
     }
     /* forget old ones */
@@ -330,10 +382,17 @@ static const jnode_t *sig_by_id(const char *id) {
     return NULL;
 }
 
-static int sig_lists(const jnode_t *s, int port) {
-    const jnode_t *ps = jp_get(s, "ports");
-    for (const jnode_t *p = ps ? ps->child : NULL; p; p = p->next) if ((int)jp_num(p, "port", 0) == port) return 1;
-    return 0;
+/* first present child port entry etc.: position of the port in the signature, 99 = not listed (found by title) */
+static int sig_index(const jnode_t *s, int port) { int i = 99; return probe_sig_port(s, port, &i) ? i : 99; }
+
+static const char *scheme_of(const dentry_t *d) {
+    return d->kind == PR_HTTP ? "http" : d->kind == PR_BANNER && !strncmp(d->title, "FTP", 3) ? "ftp" : NULL;
+}
+
+static void child_url(const jnode_t *pe, const dentry_t *d, char *out, size_t cap) {
+    const char *sc = scheme_of(d);
+    out[0] = 0;
+    if (sc) snprintf(out, cap, "%s://{host}:%d%s", sc, d->port, jp_str(pe, "path", "/"));
 }
 
 static int covered(const cfg_t *c, const dentry_t *d) {
@@ -353,6 +412,7 @@ static void build(const cfg_t *c, const dentry_t *d, cfg_tile_t *t, disc_meta_t 
     m->first_seen = d->first_seen; m->last_seen = d->last_seen;
     m->inactive = !d->present && now - d->last_seen > DISC_INACTIVE_S;
     snprintf(m->title, sizeof m->title, "%s", d->title);
+    snprintf(m->guess, sizeof m->guess, "%s", d->guess);
     int self = !strcmp(d->sig, DISC_SELF_SIG);
     const jnode_t *s = d->sig[0] && !self ? sig_by_id(d->sig) : NULL;
     t->order = 1000 + d->port;
@@ -365,23 +425,40 @@ static void build(const cfg_t *c, const dentry_t *d, cfg_tile_t *t, disc_meta_t 
         t->check_type = CHECK_HTTP; snprintf(t->check_path, sizeof t->check_path, "/api/v1/info");
         snprintf(t->icon, sizeof t->icon, "glyph:grid");
         t->hidden = !c->s.show_unknown;
-    } else if (s) {
+    } else if (s && !jp_bool(s, "system", 0)) {
         snprintf(t->id, sizeof t->id, "sig:%.35s", d->sig);
         snprintf(t->sig, sizeof t->sig, "%s", d->sig);
         const jnode_t *http = jp_get(jp_get(s, "match"), "http");
         int is_http = d->kind == PR_HTTP;
         t->check_type = CHECK_HTTP;
         snprintf(t->check_path, sizeof t->check_path, "%s", is_http ? jp_str(http, "path", "/") : "/");
-        if (!sig_lists(s, d->port))   /* found on a port the signature does not list (full scan) */
-            snprintf(t->url, sizeof t->url, "%s://{host}:%d/", d->kind == PR_BANNER && !strncmp(d->title, "220", 3) ? "ftp" : "http", d->port);
+        int idx = sig_index(s, d->port);
+        if (idx == 99 || idx > 0) {   /* another port than the signature's (full scan), or only a child port is open */
+            const jnode_t *pe = probe_sig_port(s, d->port, NULL);
+            if (idx == 99 && scheme_of(d)) snprintf(t->url, sizeof t->url, "%s://{host}:%d/", scheme_of(d), d->port);
+            else child_url(pe, d, t->url, sizeof t->url);
+            if (idx != 99) snprintf(t->check_path, sizeof t->check_path, "%s", jp_str(pe, "path", "/"));
+        }
         /* name/url/icon/pm_id come from the signature through registry_resolve */
     } else {
         m->unknown = 1;
         snprintf(t->id, sizeof t->id, "unk:%d", d->port);
         t->check_type = CHECK_HTTP;
         snprintf(t->check_path, sizeof t->check_path, "/");
-        if (d->kind == PR_HTTP) snprintf(t->url, sizeof t->url, "http://{host}:%d/", d->port);
-        else if (d->kind == PR_BANNER && !strncmp(d->title, "220", 3)) snprintf(t->url, sizeof t->url, "ftp://{host}:%d/", d->port);
+        if (scheme_of(d)) snprintf(t->url, sizeof t->url, "%s://{host}:%d/", scheme_of(d), d->port);
+        jbuf_t j; jb_init(&j);
+        const jnode_t *g = d->guess[0] ? sig_by_id(d->guess) : NULL;
+        char gn[64] = "";
+        if (g) snprintf(gn, sizeof gn, "%s", jp_str(jp_get(g, "name"), "en", d->guess));
+        if (s) { m->system = 1; jp_write(&j, jp_get(s, "name")); }
+        else if (d->title[0]) { jb_obj_begin(&j); jb_kv_str(&j, "en", d->title); jb_obj_end(&j); }
+        else if (gn[0]) {
+            char en[96], ru[128];
+            snprintf(en, sizeof en, "Maybe %s (:%d)", gn, d->port); snprintf(ru, sizeof ru, "Возможно, %s (:%d)", gn, d->port);
+            jb_obj_begin(&j); jb_kv_str(&j, "en", en); jb_kv_str(&j, "ru", ru); jb_obj_end(&j);
+        }
+        if (!j.oom && j.len && j.len < sizeof t->name) memcpy(t->name, j.buf, j.len + 1);
+        jb_free(&j);
         t->hidden = !c->s.show_unknown;
     }
 }
@@ -392,14 +469,46 @@ int disc_tiles(const cfg_t *c, cfg_tile_t *out, disc_meta_t *meta, int max) {
     pthread_mutex_lock(&mu);
     for (int i = 0; i < g_nd && n < max; i++) {
         if (covered(c, &g_d[i])) continue;
-        int dup = 0;   /* same signature on two ports: one tile */
-        for (int k = 0; k < i; k++) if (g_d[i].sig[0] && !strcmp(g_d[k].sig, g_d[i].sig) && !covered(c, &g_d[k])) dup = 1;
+        /* one tile per service: the present port that comes first in the signature; the rest are its links */
+        const jnode_t *si = g_d[i].sig[0] ? sig_by_id(g_d[i].sig) : NULL;
+        int dup = 0, mine = si ? sig_index(si, g_d[i].port) : 0;
+        for (int k = 0; si && k < g_nd && !dup; k++) {
+            if (k == i || strcmp(g_d[k].sig, g_d[i].sig)) continue;
+            int other = sig_index(si, g_d[k].port);
+            if (g_d[k].present != g_d[i].present) dup = g_d[k].present;
+            else dup = other < mine || (other == mine && k < i);
+        }
         if (dup) continue;
         build(c, &g_d[i], &out[n], &meta[n], now);
         n++;
     }
     pthread_mutex_unlock(&mu);
     return n;
+}
+
+void disc_links_json(jbuf_t *j, const char *sig, int main_port) {
+    jb_arr_begin(j);
+    pthread_mutex_lock(&mu);
+    const jnode_t *s = sig[0] ? sig_by_id(sig) : NULL;
+    const jnode_t *ps = jp_get(s, "ports");
+    for (const jnode_t *p = ps ? ps->child : NULL; p; p = p->next) {
+        int port = (int)jp_num(p, "port", 0);
+        for (int k = 0; port != main_port && k < g_nd; k++) {
+            char url[160];
+            if (g_d[k].port != port || !g_d[k].present || strcmp(g_d[k].sig, sig)) continue;
+            child_url(p, &g_d[k], url, sizeof url);
+            if (!url[0]) continue;                 /* nothing a browser can open */
+            jbuf_t n; jb_init(&n);
+            const jnode_t *nm = jp_get(p, "name");
+            if (nm) jp_write(&n, nm);
+            jb_val_comma(j); jb_obj_begin(j);
+            jb_kv_int(j, "port", port); jb_kv_str(j, "url", url); jb_kv_raw(j, "name", nm && !n.oom ? n.buf : NULL);
+            jb_obj_end(j);
+            jb_free(&n);
+        }
+    }
+    pthread_mutex_unlock(&mu);
+    jb_arr_end(j);
 }
 
 int disc_get(const cfg_t *c, const char *id, cfg_tile_t *out, disc_meta_t *meta) {

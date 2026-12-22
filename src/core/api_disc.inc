@@ -10,6 +10,8 @@ static void disc_meta_json(jbuf_t *j, const disc_meta_t *m) {
     if (m->self) jb_kv_bool(j, "self", 1);
     jb_kv_bool(j, "inactive", m->inactive); jb_kv_bool(j, "present", m->present);
     jb_kv_str(j, "title", m->title[0] ? m->title : NULL);
+    jb_kv_str(j, "guess", m->guess[0] ? m->guess : NULL);
+    if (m->system) jb_kv_bool(j, "system", 1);
     jb_kv_int(j, "firstSeen", m->first_seen); jb_kv_int(j, "lastSeen", m->last_seen);
     jb_obj_end(j);
 }
