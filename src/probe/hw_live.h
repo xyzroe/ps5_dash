@@ -17,7 +17,14 @@ double hw_fan_ratio(unsigned duty);                     /* 0..1, -1 = invalid (>
 #define HW_RAILS 8
 #define HW_POWER_BYTES 0x70                             /* the kernel always writes 112 bytes */
 extern const char *const hw_rail_names[HW_RAILS];
-typedef struct { int valid[HW_RAILS]; uint32_t mw[HW_RAILS], mv[HW_RAILS], ma[HW_RAILS]; int rails; double total_w; } hw_power_t;
+/* rails 0/1 are live; rails 2/3 are the highest values of rails 0/1 seen since boot (12.60 console: they stay put while
+   the clocks and rail 0 fall, word 26 = rail 2 + rail 3), so they must never be added to the total: docs/HW-FINDINGS.md */
+typedef struct {
+    int valid[HW_RAILS]; uint32_t mw[HW_RAILS], mv[HW_RAILS], ma[HW_RAILS]; int rails;
+    double total_w;                                     /* rail 0 + rail 1 */
+    double peak_w;                                      /* rail 2 + rail 3, -1 = none */
+    double die_c, peak_c;                               /* words 25 (m degC) / 27 (degC), -1000 = none */
+} hw_power_t;
 int hw_power_decode(const uint32_t *w, size_t nwords, hw_power_t *p);   /* rails valid (0 = nothing usable) */
 
 #define HW_SOC_DOMAINS 26
@@ -26,6 +33,25 @@ int hw_power_decode(const uint32_t *w, size_t nwords, hw_power_t *p);   /* rails
 #define HW_SOC_FABRIC 24
 const char *hw_soc_domain_name(int d);                  /* "gpu"/"memory"/"fabric"/"" */
 int hw_mhz_ok(long mhz);                                /* 1..10000 */
+
+/* ---- ICC counters (u32 words of the reply). 0 ok, -1 = implausible ---- */
+/* sceKernelIccGetPowerOperatingTime: {u32 0, u32 pad, u64 seconds} */
+int hw_icc_optime(const uint32_t *w, size_t nwords, uint64_t *seconds);
+/* sceKernelIccGetPowerNumberOfBootShutdown: {u32 0, u32 boots, u32 shutdowns} */
+int hw_icc_boots(const uint32_t *w, size_t nwords, uint32_t *boots, uint32_t *shutdowns);
+/* sceKernelIccGetCountTime: {boots, n1, 0, shutdowns, n2, 0, u64 on_s, u64 other_s}; n1/n2/other_s: probably rest mode */
+typedef struct { uint32_t boots, shutdowns, rest_in, rest_out; uint64_t on_s, rest_s; } hw_icc_count_t;
+int hw_icc_count(const uint32_t *w, size_t nwords, hw_icc_count_t *o);
+
+/* ---- network: if_data as the PS5 kernel fills it: the counters sit 24 bytes after the SDK header's offsets
+   (seen on 12.60: lo0 then has rx packets == tx packets). Unconfirmed for rx_bytes. ---- */
+typedef struct { uint64_t rx_packets, rx_errors, tx_packets, tx_errors, collisions, rx_bytes, tx_bytes; } hw_ifcnt_t;
+int hw_ifdata_decode(const void *raw, size_t n, hw_ifcnt_t *o);   /* 0 ok, needs 104 bytes */
+
+/* share of the whole CPU (all lanes) in %, from run time used within a wall-clock window */
+double hw_cpu_share(double run_s, double wall_s, int ncpu);        /* -1 = no figure */
+int hw_proc_is_idle(const char *name);                             /* "idle", "SceIdleCpuRv" */
+int hw_mount_useful(const char *on, const char *fs);               /* 0: nullfs/devfs/tmpfs/procfs, sandboxes */
 
 /* sw version block (0x28 bytes: u32 size, then the version string at +8) */
 void hw_swver_decode(const unsigned char *blk, size_t n, char *out, size_t cap);

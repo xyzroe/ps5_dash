@@ -8,21 +8,70 @@
 double hw_fan_ratio(unsigned duty) { return duty > HW_FAN_SCALE ? -1.0 : duty / (double)HW_FAN_SCALE; }
 
 const char *const hw_rail_names[HW_RAILS] = {
-    "gpu_core", "gpu_io", "cpu_soc", "cpu_io", "memory_ch01", "memory_ch23", "memory_ch45", "memory_ch67" };
+    "gpu_core", "gpu_io", "gpu_core_peak", "gpu_io_peak", "memory_ch01", "memory_ch23", "memory_ch45", "memory_ch67" };
 
 /* 8 rails of {mW, mV, mA}; a rail counts when non-zero and plausible (<= 400 W, 3 V, 400 A) */
 int hw_power_decode(const uint32_t *w, size_t nwords, hw_power_t *p) {
     memset(p, 0, sizeof *p);
+    p->peak_w = -1; p->die_c = p->peak_c = -1000;
     if (nwords < HW_RAILS * 3) return 0;
-    unsigned long long tot = 0;
     for (int r = 0; r < HW_RAILS; r++) {
         uint32_t mw = w[r * 3], mv = w[r * 3 + 1], ma = w[r * 3 + 2];
         p->mw[r] = mw; p->mv[r] = mv; p->ma[r] = ma;
         p->valid[r] = mw <= 400000 && mv <= 3000 && ma <= 400000 && (mw || mv || ma);
-        if (p->valid[r]) { p->rails++; tot += mw; }
+        if (p->valid[r]) p->rails++;
     }
-    p->total_w = tot / 1000.0;
+    for (int r = 0; r < 2; r++) if (p->valid[r]) p->total_w += p->mw[r] / 1000.0;
+    if (p->valid[2] || p->valid[3]) p->peak_w = ((p->valid[2] ? p->mw[2] : 0) + (p->valid[3] ? p->mw[3] : 0)) / 1000.0;
+    if (nwords >= 28) {
+        if (w[25] >= 1000 && w[25] < 150000) p->die_c = w[25] / 1000.0;
+        if (w[27] > 0 && w[27] < 150) p->peak_c = w[27];
+    }
     return p->rails;
+}
+
+/* ---- ICC counters ---- */
+#define ICC_MAX_S (50ULL * 365 * 24 * 3600)
+#define ICC_MAX_N 1000000u
+static uint64_t u64_at(const uint32_t *w) { return (uint64_t)w[0] | (uint64_t)w[1] << 32; }
+int hw_icc_optime(const uint32_t *w, size_t n, uint64_t *s) {
+    if (n < 4 || w[0]) return -1;
+    uint64_t v = u64_at(w + 2);
+    if (!v || v > ICC_MAX_S) return -1;
+    *s = v; return 0;
+}
+static int boots_ok(uint32_t b, uint32_t s) { return b > 0 && b <= ICC_MAX_N && s <= b; }
+int hw_icc_boots(const uint32_t *w, size_t n, uint32_t *b, uint32_t *s) {
+    if (n < 3 || w[0] || !boots_ok(w[1], w[2])) return -1;
+    *b = w[1]; *s = w[2]; return 0;
+}
+int hw_icc_count(const uint32_t *w, size_t n, hw_icc_count_t *o) {
+    if (n < 10 || !boots_ok(w[0], w[3]) || w[1] > ICC_MAX_N || w[4] > ICC_MAX_N) return -1;
+    uint64_t on = u64_at(w + 6), rest = u64_at(w + 8);
+    if (!on || on > ICC_MAX_S || rest > ICC_MAX_S) return -1;
+    o->boots = w[0]; o->rest_in = w[1]; o->shutdowns = w[3]; o->rest_out = w[4]; o->on_s = on; o->rest_s = rest;
+    return 0;
+}
+
+/* ---- network / processes / mounts ---- */
+int hw_ifdata_decode(const void *raw, size_t n, hw_ifcnt_t *o) {
+    if (n < 104) return -1;
+    uint64_t v[7];
+    memcpy(v, (const unsigned char *)raw + 48, sizeof v);
+    o->rx_packets = v[0]; o->rx_errors = v[1]; o->tx_packets = v[2]; o->tx_errors = v[3]; o->collisions = v[4];
+    o->rx_bytes = v[5]; o->tx_bytes = v[6];
+    return 0;
+}
+double hw_cpu_share(double run_s, double wall_s, int ncpu) {
+    if (run_s < 0 || wall_s < 0.2 || ncpu <= 0) return -1.0;
+    double v = 100.0 * run_s / (wall_s * ncpu);
+    return v > 100 ? 100 : v;
+}
+int hw_proc_is_idle(const char *nm) { return !strcmp(nm, "idle") || !strcmp(nm, "SceIdleCpuRv"); }
+int hw_mount_useful(const char *on, const char *fs) {
+    static const char *bad[] = { "nullfs", "devfs", "tmpfs", "procfs", "fdescfs", NULL };
+    for (int i = 0; bad[i]; i++) if (!strcmp(fs, bad[i])) return 0;
+    return strncmp(on, "/mnt/sandbox/", 13) != 0;
 }
 
 const char *hw_soc_domain_name(int d) {

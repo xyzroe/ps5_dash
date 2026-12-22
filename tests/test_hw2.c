@@ -34,8 +34,42 @@ int main(void) {
     hw_power_t p;
     CHECK(hw_power_decode(w, 32, &p) == 2);
     CHECK(p.valid[0] && !p.valid[1] && !p.valid[2] && p.valid[3]);
-    CHECK(p.total_w > 97.39 && p.total_w < 97.41);
+    CHECK(p.total_w > 95.99 && p.total_w < 96.01);                      /* rail 3 is a peak, not part of the total */
     CHECK(hw_power_decode(w, 10, &p) == 0);
+    /* shapes seen on a 12.60 console: game, then menu. Rails 2/3 keep the highest values, word 26 is their sum */
+    uint32_t game[32] = { 24000, 888, 27027, 5600, 1048, 5344, 40000, 887, 45096, 11400, 1041, 10951,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x2d2e, 43000, 51400, 46 };
+    uint32_t menu[32] = { 6000, 780, 7692, 850, 945, 899, 40000, 887, 45096, 11400, 1041, 10951,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x2d2e, 40500, 51400, 46 };
+    CHECK(hw_power_decode(game, 32, &p) == 4 && p.total_w > 29.59 && p.total_w < 29.61);
+    CHECK(p.peak_w > 51.39 && p.peak_w < 51.41 && p.die_c == 43.0 && p.peak_c == 46.0);
+    CHECK(hw_power_decode(menu, 32, &p) == 4 && p.total_w > 6.84 && p.total_w < 6.86 && p.die_c == 40.5);
+    CHECK(hw_power_decode(menu, 24, &p) == 4 && p.die_c == -1000);      /* no auxiliary words */
+    /* ICC counters (made-up numbers, layout of 12.60) */
+    uint32_t it[16] = { 0, 0, 3600000 }, ib[16] = { 0, 500, 499 };
+    uint32_t ic[16] = { 500, 200, 0, 499, 200, 0, 3600000, 0, 7200000 };
+    uint64_t sec = 0; uint32_t bo = 0, sh = 0; hw_icc_count_t cn;
+    CHECK(!hw_icc_optime(it, 16, &sec) && sec == 3600000);
+    CHECK(!hw_icc_boots(ib, 16, &bo, &sh) && bo == 500 && sh == 499);
+    CHECK(!hw_icc_count(ic, 16, &cn) && cn.boots == 500 && cn.shutdowns == 499 && cn.rest_in == 200 && cn.on_s == 3600000 && cn.rest_s == 7200000);
+    uint32_t zero[16] = { 0 }, odd[16] = { 0, 10, 4000 };
+    CHECK(hw_icc_optime(zero, 16, &sec) && hw_icc_boots(zero, 16, &bo, &sh) && hw_icc_count(zero, 16, &cn));
+    CHECK(hw_icc_boots(odd, 16, &bo, &sh) && hw_icc_optime(it, 2, &sec));   /* more shutdowns than boots; short block */
+    /* if_data: counters 24 bytes after the SDK offsets; loopback has rx packets == tx packets */
+    uint64_t ifd[19] = { 0 };
+    ifd[2] = 10000000; ifd[6] = 1200; ifd[8] = 1200; ifd[11] = 600000; ifd[12] = 600000;
+    hw_ifcnt_t nc;
+    CHECK(!hw_ifdata_decode(ifd, sizeof ifd, &nc) && nc.rx_packets == 1200 && nc.tx_packets == 1200);
+    CHECK(nc.rx_bytes == 600000 && nc.tx_bytes == 600000 && !nc.rx_errors && !nc.tx_errors);
+    CHECK(hw_ifdata_decode(ifd, 96, &nc) != 0);
+    /* process share: 3.56 CPU-seconds in 1 s on 16 lanes = 22 % */
+    double sh1 = hw_cpu_share(3.56, 1.0, 16);
+    CHECK(sh1 > 22.2 && sh1 < 22.3 && hw_cpu_share(1, 0.1, 16) < 0 && hw_cpu_share(20, 1, 16) == 100);
+    CHECK(hw_proc_is_idle("idle") && hw_proc_is_idle("SceIdleCpuRv") && !hw_proc_is_idle("eboot.bin"));
+    /* mounts */
+    CHECK(hw_mount_useful("/user", "bfs") && hw_mount_useful("/mnt/ext0", "bfs") && hw_mount_useful("/mnt/usb0", "exfatfs"));
+    CHECK(!hw_mount_useful("/data", "nullfs") && !hw_mount_useful("/mnt", "tmpfs") && !hw_mount_useful("/mnt/sandbox/NPXS00000_000/x", "ufs"));
+    CHECK(!strcmp(hw_rail_names[2], "gpu_core_peak"));
     CHECK(!strcmp(hw_rail_names[0], "gpu_core") && !strcmp(hw_rail_names[7], "memory_ch67"));
     /* clocks */
     CHECK(!strcmp(hw_soc_domain_name(20), "gpu") && !strcmp(hw_soc_domain_name(23), "memory") && !*hw_soc_domain_name(1));
@@ -108,7 +142,7 @@ int main(void) {
         if (st != HW_PASS || !json_valid(j.buf, j.len)) fprintf(stderr, "step %d: %d %s\n", i, st, j.buf);
         CHECK(st == HW_PASS && json_valid(j.buf, j.len));
         if (i == 0) CHECK(strstr(j.buf, "\"sensor\":3,\"sceKernelGetSocSensorTemperature(3)\":{\"skipped\":\"crashed before\"}") != NULL);
-        if (i == 2) CHECK(strstr(j.buf, "\"name\":\"gpu_core\"") && strstr(j.buf, "\"p_eq_vi\":true") && !strstr(j.buf, "\"p_eq_vi\":false"));
+        if (i == 2) CHECK(strstr(j.buf, "\"name\":\"gpu_core\"") && strstr(j.buf, "\"total_w\":57.000,\"peak_w\":71.500") && strstr(j.buf, "\"p_eq_vi\":true") && !strstr(j.buf, "\"p_eq_vi\":false"));
         if (i == 3) CHECK(strstr(j.buf, "\"gpu_mhz\":2150") != NULL);
         if (i == 4) CHECK(strstr(j.buf, "\"lanes_pct\"") != NULL);
         jb_free(&j);
