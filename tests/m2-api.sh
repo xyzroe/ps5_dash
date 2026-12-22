@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # M2 end-to-end on the host build: shortcut at start (deeplink = interface address), POST scan + SSE "scan",
-# a service on the interface address found as an unknown (hidden) tile, pinned, then online through health.
+# a service on the interface address found as an unknown tile, online through health, still one tile with the same id after an edit.
 #   tests/m2-api.sh build/host/ps5-dash
 set -uo pipefail
 BIN="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
@@ -55,14 +55,11 @@ for round in 1 2 3; do
   scan_idle; curl -fs -X POST -H "$H" --data '{"mode":"quick"}' "$U/api/v1/scan" >/dev/null
 done
 [ "$tid" = "unk:$SP" ] || fail "unknown tile ($tid)"
-curl -fs "$U/api/v1/state" | js "[t for t in d['tiles'] if t['id']=='unk:$SP'][0]['hidden']" | grep -q True || fail unknown-hidden
+[ "$(curl -fs "$U/api/v1/state" | js "[(t['kind'],t['hidden']) for t in d['tiles'] if t['id']=='unk:$SP'][0]")" = "('unknown', False)" ] || fail unknown-kind
 wait $SSE 2>/dev/null
 grep -q '^event: scan' sse.txt || fail sse-scan
-[ "$(code -X POST -H "$H" "$U/api/v1/discovered/nope/pin")" = 404 ] || fail pin-404
-NEW=$(curl -fs -X POST -H "$H" "$U/api/v1/discovered/unk%3A$SP/pin" | js 'd["tile"]["id"]') || fail pin
-case "$NEW" in man:u*) ;; *) fail "pin id $NEW";; esac
-for i in $(seq 50); do [ "$(curl -fs "$U/api/v1/state" | js "[t['state'] for t in d['tiles'] if t['id']=='$NEW'][0]")" = online ] && break; sleep 0.2; done
-[ "$(curl -fs "$U/api/v1/state" | js "[t['state'] for t in d['tiles'] if t['id']=='$NEW'][0]")" = online ] || fail pinned-online
-curl -fs "$U/api/v1/state" | js "len([t for t in d['tiles'] if t['id']=='unk:$SP'])" | grep -q '^0$' || fail pinned-covers
+for i in $(seq 50); do [ "$(curl -fs "$U/api/v1/state" | js "[t['state'] for t in d['tiles'] if t['id']=='$tid'][0]")" = online ] && break; sleep 0.2; done
+curl -fs -X PATCH -H "$H" --data '{"name":{"en":"Mine"}}' "$U/api/v1/tiles/unk%3A$SP" | js 'd["tile"]["id"]' | grep -qx "$tid" || fail edit-found
+[ "$(curl -fs "$U/api/v1/state" | js "[(t['state'],t['name']['en']) for t in d['tiles'] if t['check']['port']==$SP]")" = "[('online', 'Mine')]" ] || fail edited-online-once
 [ -s run-data/state.json ] || fail state-json
 echo "M2-API OK (port $PORT, interface $IP)"
