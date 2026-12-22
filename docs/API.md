@@ -47,7 +47,7 @@ Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009 o
 | `PATCH tiles/{id}` | partial `TileInput`; `id` URL-encoded (`man%3Au1` or `man:u1`) | 200 `{rev, tile}` · 404 · 422 |
 | `DELETE tiles/{id}` | — | 200 `{ok, rev}` · 404 |
 | `POST tiles/{id}/launch` | optional `?slot=<slot key>` (URL-encoded, from `tile.pm.slots`) | 202 `{ok, task}` — result via SSE `task`; 503 `pm_unavailable`/`pm_api_disabled`/`pm_too_old`; 409 `not_installed`/`already_running`/`busy`/`ambiguous_slot`/`pm_status_unknown`/`no_pm_id`; 400 `bad_slot`; 404 `no_such_tile` |
-| `POST tiles/{id}/stop` | — | 200 `{ok, stopped}` — see “Stop” below · 409 `not_stoppable`/`not_running`/`stop_unavailable`/`stop_refused` · 500 `stop_failed` · 404 |
+| `POST tiles/{id}/stop` | — | 200 `{ok, stopped, stuck, already}` · 202 `{ok, stopping: true}` when it takes longer than 2.5 s (result: SSE `task` with `action: "stop"` + tile state) — see “Stop” below · 409 `not_stoppable`/`busy`/`no_process`/`stop_unavailable`/`stop_refused` · 500 `stop_failed` · 404 |
 | `GET pm/catalog` | — | 200 `{payloads: [{id, name, installed}]}` — Payload Manager's catalog (binding a tile to a payload) |
 | `POST icons` | raw PNG/SVG body (≤ 256 KB, ≤ 1024×1024; SVG without script/handlers/external refs) | 201 `{ok, name: "u<N>.png", url, icon: "upload:u<N>.png"}` · 413 `body_too_large` · 415 `unsupported_type` · 422 `unsafe_svg`/`too_big_dimensions` · 409 `too_many_icons` (64) |
 | `DELETE icons/{name}` | — | 200 · 400 `bad_name` · 404 |
@@ -57,7 +57,7 @@ Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009 o
 | `GET fs` · `GET fs?path=<abs>[&kind=picture\|json]` | — | console file picker (backgrounds, icons, config import/export): `{roots:[{path}]}` (existing ones of /data, /mnt/usb0–7, /mnt/ext0–7) or `{path, parent, entries:[{name, dir}\|{name, size}], truncated}` (folders + *.jpg/jpeg/png, or *.json with `kind=json`; no hidden names, ≤ 400; symlinks leading out of the root are hidden) · 400 `bad_path` · 403 `outside` · 404 |
 | `GET fs/file?path=<abs>` | — | the picture (JPEG/PNG ≤ 4 MB, `Cache-Control: no-store`) for the preview · 400/403/404/413/415 |
 | `DELETE backgrounds/{name}` | — | 200 (if it was the current background, settings fall back to the default colour) · 400 `bad_name` · 404 |
-| `GET diag` | — | attachment `ps5-dash-diag.json`: server, notices, tile count, SSE clients, log tail |
+| `GET diag` | — | attachment `ps5-dash-diag.json`: server, notices, tile count, SSE clients, `lifecycle` (last 32 events `{at, tile, event, text}`), log tail |
 | `POST scan` | `{mode: "quick"\|"full"}` (empty body = quick) | 202 `{ok, started, mode, scan: Scan}`; `started: false` = a scan is already running · 422 bad mode. Progress/result in SSE `scan` |
 | `POST discovered/{id}/pin` | optional `{signatureId}` ("this is …" for an unknown port) | 201 `{rev, tile}`: the found tile becomes a pinned config tile (`sig:<id>`, or `man:u<N>` "Service :port" for an unknown one) · 404 `no_such_tile` · 409 `duplicate`/`too_many_tiles` · 422 unknown signatureId |
 | `GET shortcut` | — | 200 `Shortcut` |
@@ -81,19 +81,30 @@ data-URI}}`, ≤ 12 KB each). The icon of every watched pm_id is decoded, checke
 script/handlers/external refs) and cached as `<data>/cache/icons/<icon_key>.<ext>` (files no tile refers to are
 deleted); the tile gets `pm_icon: "/icon/pm/<file>"`. No update checking at all (owner, ux3).
 Buttons (`tile.actions`, decided by the server): `launch` = API usable && installed && tile **not online** (hidden
-while it runs; also hidden 20 s after a successful launch, and while a launch runs). Timeouts: launch 30 s, status 20 s.
+while it runs, starts or stops; without a check: for 20 s after a launch). Timeouts: launch 30 s, status 20 s.
 `state.pldmgr`: `{checked, available, reachable, enabled, api, version, error, detail, host, port, checked_at,
 catalog, watched, tasks: [{id, tile, action}]}`; `error` = `pm_unavailable` (no answer on 8084),
 `pm_api_disabled` (UI: “turn on the API in PM settings”), `pm_too_old` (api < 1).
 `tile.pm`: `{id, known, installed, error, task, slots: [{slot, kind}]}`.
 
-### Stop (`POST tiles/{id}/stop`, owner ux3)
-PM's Payload API has no stop, so ps5-dash ends the process itself (`src/core/pstop.c`): running processes from
-sysctl `KERN_PROC` (the same list as discovery level A) are matched against the signature's `match.process`
-(anchored `^…`, minire, case-insensitive). Only config tiles from a signature with `match.process`, bound to a PM
-payload that PM reports installed, and online (`actions.stop`). Never: our own pid, pid ≤ 1, names starting with
-`Sce`/`sce`, `mini-syscore`, `kernel`, `init`, `ps5-dash*`, `pldmgr*`; more than 4 matches = `stop_refused`. SIGTERM,
-up to 1.5 s, then SIGKILL; the tile is re-checked at once. Host builds: `PS5DASH_TEST_PROCS="<pid>:<name>,…"` only.
+### Launch: `starting` → `online` | `failed`
+An accepted launch puts the tile into `starting`: checked every second, `online` at the first answer. The limit is 60 s
+after Payload Manager confirmed the start (its `launch` returns before the payload has opened its port; its `status`
+only says `installed`, never "running"). Then `failed` with `stateReason`; the check goes on every
+`health_interval_s`, so a slower service still turns `online`. `pm_timeout`/`pm_bad_reply` do not end `starting`.
+The same happens without a launch from here when the process of an offline tile appears (`match.process`, process list
+every 3 s), except that it falls back to `offline`, not `failed`. A launch during `starting`/`stopping` = 409 `busy`.
+
+### Stop (`POST tiles/{id}/stop`)
+PM's Payload API has no stop ("Payload Manager never stops running payloads"), so ps5-dash ends the process itself
+(`src/core/pstop.c`, jobs in `life.c`): running processes from sysctl `KERN_PROC` are matched against the signature's
+`match.process` (anchored `^…`, case-insensitive). Any tile, from the config or found, whose signature has
+`match.process`; `actions.stop` = online, starting or its process is alive. Never: our own pid, pid ≤ 1, names starting
+with `sce`, `mini-syscore`, `kernel`, `init`, `ps5-dash`, `pldmgr`, `elfldr`, `kstuff`; more than 4 running matches =
+`stop_refused`. SIGTERM, up to 10 s (Transmission saves its state), SIGKILL, up to 3 s, then the process list and the
+port are checked, and once more if something restarted it. Processes in state 4 that SIGCONT does not wake are leftovers
+stuck in `exit()`: not running, counted in `stuck`, never a failure. Nothing running = 200 `already: true`. `no_process`:
+the port answers but no process has the known name. Host builds: `PS5DASH_TEST_PROCS` / `PS5DASH_TEST_PROCS_FILE`.
 
 Task errors (`code` in SSE `task`) are PM's own codes (`busy`, `ambiguous_slot`, `not_installed`, `not_in_catalog`,
 `local_slot`, `source_removed`, `not_allowed`, `launch_failed`, `internal_error`, `bad_request`,
@@ -135,7 +146,11 @@ Task errors (`code` in SSE `task`) are PM's own codes (`busy`, `ambiguous_slot`,
 - `scan.status`: `idle` | `running`.
 - `shortcut.state`: `idle` | `running` | `installed` | `unchanged` | `removed` | `failed` | `timeout`; `hung: true` = an
   AppInstUtil call never returned, no further attempts until restart.
-- `state`: `checking` (new/changed check, not yet run) · `online` · `offline` · `unknown` (check `none`).
+- `state`: `checking` (new/changed check, not yet run) · `online` · `offline` · `unknown` (check `none`) · `starting` ·
+  `stopping` · `failed` (a launch from here did not lead to an answer; cleared by a launch, a refresh or an answer).
+- `stateReason` (`failed` only, else null): `no_answer` (process runs, port does not answer) · `no_process` (never
+  appeared) · `exited` (appeared and ended) · `port_busy` (the port accepts but nobody answers, e.g. a leftover of the
+  old copy) · `timeout` (process name not known) · or a Payload Manager task code (`launch_failed`, …).
 - `lastStatus` (offline only): last HTTP status, `-1` refused, `-2` timeout.
 - `actions` (ux3): `edit` is always true — every visible tile is edited directly; for a found tile the UI pins it
   (`POST discovered/{id}/pin`) and then PATCHes the changes as overrides. `pin` = found tile; `unpin` = config tile
@@ -182,8 +197,10 @@ On the console interface address, one type `http` (or `none` = off; `tcp` in old
 connect, `GET path`, only the status line is read. Refused / connect timeout → failed. A valid HTTP status line →
 ok if in `expect`, or any status < 500 if `expect` is empty. Accepted but no HTTP answer (FTP banner, TLS, binary,
 silence until the timeout, close/reset) → ok with status 0: the service is alive. Timeout 1.5 s. Online tiles every
-`health_interval_s` (5 s), offline ones every 30 s. Hysteresis: a failed check of an online tile is retried after
+`health_interval_s` (5 s), offline ones every 10 s (and at once when a scan sees their port open), 4 checks in parallel. Hysteresis: a failed check of an online tile is retried after
 1 s; the second failure in a row makes it offline (a stopped service is offline after ≤ interval + ~2.5 s).
+No hysteresis while `starting`/`stopping` and after `POST scan`, which re-checks every tile at once, even if a scan is
+already running. After a stop and during a start a service known to speak HTTP must really answer: status 0 is not ok.
 
 ## SSE (`GET events`)
 `retry: 3000`, then events (one-line JSON data), heartbeat comment `: ping` every 15 s:
@@ -194,6 +211,6 @@ silence until the timeout, close/reset) → ok with status 0: the service is ali
 - `scan` `Scan` — scan started / progress / finished (same object as `state.scan`).
 - `resync` `{reason: "discovery"|"netif"}` — found services or the interface address changed: reload `state`.
 - `toast` `{code}` — reserved.
-- `task` `{id, tile, pm_id, action: launch, status: running|done|error, elapsed_s, code}` — Payload Manager task: `running` at start and about every 2 s, then `done`/`error`.
+- `task` `{id, tile, pm_id, action: launch|stop, status: running|done|error, elapsed_s, code}` — a stop only when the request was answered with 202 (no `pm_id`); Payload Manager task: `running` at start and about every 2 s, then `done`/`error`.
 - `pldmgr` `{}` — PM status/cache changed: reload `state`. `media` `{}` — uploads changed: reload `state`.
 Fallback without EventSource or after 3 stream errors: `GET state` every 5 s with `If-None-Match`.
