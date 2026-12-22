@@ -387,15 +387,20 @@ int plat_proclist(char (*names)[PLAT_COMM_MAX], int max) {
 #include <sys/syscall.h>
 void plat_set_process_name(const char *name) { syscall(SYS_thr_set_name, -1, name); }
 
-int plat_proc_pids(int *pids, char (*names)[PLAT_COMM_MAX], int max) {
+int plat_proc_stats(int *pids, char (*names)[PLAT_COMM_MAX], int *stats, int max) {
     proc_t *v = NULL;
     int n = proc_list(&v), k = 0;
     for (int i = 0; i < n && k < max; i++) {
         if (v[i].stat == 5) continue;
-        pids[k] = v[i].pid; snprintf(names[k], PLAT_COMM_MAX, "%s", v[i].comm); k++;
+        pids[k] = v[i].pid; stats[k] = v[i].stat; snprintf(names[k], PLAT_COMM_MAX, "%s", v[i].comm); k++;
     }
     free(v);
     return n < 0 ? -1 : k;
+}
+
+int plat_proc_pids(int *pids, char (*names)[PLAT_COMM_MAX], int max) {
+    int st[256];
+    return plat_proc_stats(pids, names, st, max < 256 ? max : 256);
 }
 
 int plat_peer_pids(int *pids, int max) {
@@ -411,14 +416,26 @@ int plat_peer_pids(int *pids, int max) {
     return n < 0 ? -1 : k;
 }
 
+/* From the whole list, not KERN_PROC_PID: on 12.60 the single-pid query with sizeof(struct kinfo_proc) failed for
+   processes that the list shows ("peer pid 186 before: gone" right after it was listed, ps5-dash-fix3.log) */
 int plat_proc_info(int pid, int *ppid, int *stat, long *flag, int *nthreads, char *name, size_t cap) {
-    int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, pid };
-    struct kinfo_proc ki; size_t len = sizeof ki;
-    memset(&ki, 0, sizeof ki);
-    if (sysctl(mib, 4, &ki, &len, NULL, 0) || len < sizeof ki || ki.ki_pid != pid) return -1;
-    *ppid = ki.ki_ppid; *stat = ki.ki_stat; *flag = ki.ki_flag; *nthreads = ki.ki_numthreads;
-    snprintf(name, cap, "%s", ki.ki_comm);
-    return 0;
+    int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0 }, rc = -1;
+    size_t len = 0;
+    char *b = sysctl_alloc(mib, 4, &len);
+    const size_t need = offsetof(struct kinfo_proc, ki_comm) + sizeof(((struct kinfo_proc *)0)->ki_comm);
+    for (char *p = b; b && p + need <= b + len;) {
+        struct kinfo_proc *ki = (struct kinfo_proc *)p;
+        if (ki->ki_structsize <= 0 || (size_t)ki->ki_structsize < need || p + ki->ki_structsize > b + len) break;
+        p += ki->ki_structsize;
+        if (ki->ki_pid != pid) continue;
+        *ppid = ki->ki_ppid; *stat = ki->ki_stat; *flag = ki->ki_flag;
+        *nthreads = (size_t)ki->ki_structsize >= offsetof(struct kinfo_proc, ki_numthreads) + sizeof ki->ki_numthreads ? ki->ki_numthreads : 0;
+        snprintf(name, cap, "%s", ki->ki_comm);
+        rc = 0;
+        break;
+    }
+    free(b);
+    return rc;
 }
 
 #include <signal.h>

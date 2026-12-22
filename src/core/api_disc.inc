@@ -82,6 +82,7 @@ static void h_scan(http_conn_t *c, const http_req_t *r) {
         else if (strcmp(m, "quick")) { jp_free(b); http_send_error_detail(c->fd, 422, "invalid", "mode: quick|full"); return; }
         jp_free(b);
     }
+    registry_recheck_all();         /* "refresh": every tile now, whatever the scanner is doing */
     int busy = disc_request_scan(full);
     jbuf_t j; jb_init(&j);
     jb_obj_begin(&j); jb_kv_bool(&j, "ok", 1); jb_kv_bool(&j, "started", !busy); jb_kv_str(&j, "mode", full ? "full" : "quick");

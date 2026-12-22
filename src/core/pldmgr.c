@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "pldmgr.h"
 #include "netif.h"
+#include "svcprobe.h"
 #include "jsonp.h"
 #include "log.h"
 #include "netclient.h"
@@ -59,6 +60,7 @@ static int pm_http_ex(const char *ip, int port, const char *method, const char *
                       char **raw_out, const char **body_out, tick_fn tick, void *arg) {
     *raw_out = NULL; *body_out = NULL;
     long long start = mono_ms(), deadline = start + timeout_ms, last = start;
+    if (probe_port_is_never(port)) return -1;   /* LiveShell stop port: never connect */
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
@@ -188,6 +190,11 @@ static struct { char pm_id[PM_ID_MAX]; time_t at; } g_launched[PM_TASKS];
 
 static void changed(void) { if (g_change) g_change(); }
 void pldmgr_on_change(void (*cb)(void)) { g_change = cb; }
+static void (*g_launch_cb)(const char *tile);
+static void (*g_launched_cb)(const char *tile, const char *code, int elapsed_ms);
+void pldmgr_on_launch(void (*begin)(const char *tile), void (*result)(const char *tile, const char *code, int elapsed_ms)) {
+    g_launch_cb = begin; g_launched_cb = result;
+}
 void pldmgr_kick(void) { pthread_mutex_lock(&g_mu); g_kick = 1; pthread_cond_signal(&g_cv); pthread_mutex_unlock(&g_mu); }
 
 static pm_status_t *cache_find(const char *id) {   /* lock held */
@@ -592,7 +599,7 @@ void pldmgr_tile_json(jbuf_t *j, const char *pm_id, int online, int *launch) {
     jb_arr_end(j);
     jb_obj_end(j);
     if (usable && c && c->installed && t < 0)
-        *launch = !online && !recently_launched(pm_id);   /* owner decision: hidden while the service runs */
+        *launch = online < 0 || (!online && !recently_launched(pm_id));   /* owner decision: hidden while the service runs */
     pthread_mutex_unlock(&g_mu);
 }
 
@@ -618,11 +625,12 @@ static void task_tick(void *arg, int elapsed) { task_arg_t *a = arg; task_event(
 static void *task_thread(void *arg) {
     task_arg_t *a = arg;
     int idx = a->idx;
-    char ip[48], enc[300], path[400], action[8], pm_id[PM_ID_MAX];
+    char ip[48], enc[300], path[400], action[8], pm_id[PM_ID_MAX], tile[40];
     char *body = malloc(PM_BODY_CAP);
     pthread_mutex_lock(&g_mu);
     snprintf(action, sizeof action, "%s", g_task[idx].action);
     snprintf(pm_id, sizeof pm_id, "%s", g_task[idx].pm_id);
+    snprintf(tile, sizeof tile, "%s", g_task[idx].tile);
     if (g_task[idx].slot[0]) { pldmgr_urlenc(g_task[idx].slot, enc, sizeof enc); snprintf(path, sizeof path, "/api/v1/%s?slot=%s", action, enc); }
     else { pldmgr_urlenc(pm_id, enc, sizeof enc); snprintf(path, sizeof path, "/api/v1/%s?id=%s", action, enc); }
     pthread_mutex_unlock(&g_mu);
@@ -630,7 +638,7 @@ static void *task_thread(void *arg) {
     long long t0 = mono_ms();
     lg("pldmgr: %s %s", action, path);
     int st = body ? pm_http(ip, g_port, "POST", path, T_LAUNCH, body, PM_BODY_CAP, task_tick, a) : -3;
-    int el = (int)((mono_ms() - t0) / 1000);
+    int el_ms = (int)(mono_ms() - t0), el = el_ms / 1000;
     char code[24] = "";
     jnode_t *n = st > 0 && body ? jp_parse(body, strlen(body), NULL, 0) : NULL;
     int ok = n && n->t == JN_OBJ && jp_bool(n, "ok", 0);
@@ -649,6 +657,7 @@ static void *task_thread(void *arg) {
     }
     if (!strcmp(code, "api_disabled")) g_pm.enabled = 0;
     pthread_mutex_unlock(&g_mu);
+    if (g_launched_cb) g_launched_cb(tile, ok ? NULL : code, el_ms);
     task_event(idx, ok ? "done" : "error", el, ok ? NULL : code);
     fetch_status(pm_id);     /* slots after the action */
     changed();
@@ -693,6 +702,7 @@ int pldmgr_launch(const char *tile_id, const char *pm_id, int online, const char
     pthread_mutex_unlock(&g_mu);
     if (code != 202) return code;
     task_arg_t *a = malloc(sizeof *a);
+    if (g_launch_cb) g_launch_cb(tile_id);
     task_event(idx, "running", 0, NULL);   /* before the thread can publish its result */
     pthread_t th; pthread_attr_t at;
     pthread_attr_init(&at); pthread_attr_setstacksize(&at, 128 * 1024);
@@ -701,6 +711,7 @@ int pldmgr_launch(const char *tile_id, const char *pm_id, int online, const char
     if (rc) {
         free(a);
         pthread_mutex_lock(&g_mu); g_task[idx].used = 0; g_task[idx].running = 0; pthread_mutex_unlock(&g_mu);
+        if (g_launched_cb) g_launched_cb(tile_id, "task_failed", 0);
         *err = "task_failed"; return 503;
     }
     pthread_detach(th);

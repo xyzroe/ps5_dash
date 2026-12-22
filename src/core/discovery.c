@@ -353,6 +353,7 @@ static int run_scan(int full) {
     pthread_mutex_unlock(&mu);
     lg("discovery: %s scan, %d ports, %d open, %d recognised, %d ignored, %d new, %lld ms", full ? "full" : "quick", n, found, recognised, skipped, nnew, health_now_ms() - t0);
     if (changed) { save_state(); registry_bump(); if (g_cb) g_cb(); }
+    for (int i = 0; i < found; i++) registry_port_open(open_p[i]);   /* offline tiles on open ports: check now */
     publish_scan();
     return found;
 }
@@ -469,11 +470,12 @@ int disc_tiles(const cfg_t *c, cfg_tile_t *out, disc_meta_t *meta, int max) {
     pthread_mutex_lock(&mu);
     for (int i = 0; i < g_nd && n < max; i++) {
         if (covered(c, &g_d[i])) continue;
-        /* one tile per service: the present port that comes first in the signature; the rest are its links */
-        const jnode_t *si = g_d[i].sig[0] ? sig_by_id(g_d[i].sig) : NULL;
+        /* one tile per service: the present port that comes first in the signature; the rest are its links.
+           Other ps5-dash copies (DISC_SELF_SIG): one tile per port. Ports already covered by a tile do not count. */
+        const jnode_t *si = g_d[i].sig[0] && strcmp(g_d[i].sig, DISC_SELF_SIG) ? sig_by_id(g_d[i].sig) : NULL;
         int dup = 0, mine = si ? sig_index(si, g_d[i].port) : 0;
         for (int k = 0; si && k < g_nd && !dup; k++) {
-            if (k == i || strcmp(g_d[k].sig, g_d[i].sig)) continue;
+            if (k == i || strcmp(g_d[k].sig, g_d[i].sig) || covered(c, &g_d[k])) continue;
             int other = sig_index(si, g_d[k].port);
             if (g_d[k].present != g_d[i].present) dup = g_d[k].present;
             else dup = other < mine || (other == mine && k < i);

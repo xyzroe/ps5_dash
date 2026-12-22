@@ -2,6 +2,7 @@
 #include "scan.h"
 #include "health.h"
 #include "netif.h"
+#include "svcprobe.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -15,6 +16,7 @@
 typedef struct { int fd, idx; long long deadline; } slot_t;
 
 static int start_connect(int port, int *fd_out) {
+    if (probe_port_is_never(port)) return -1;   /* LiveShell stop port: never connect */
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
     int fl = fcntl(fd, F_GETFL, 0);
