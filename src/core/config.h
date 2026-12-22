@@ -44,6 +44,7 @@ typedef struct {
     char icon_source[8];    /* default tile icon: "pm" (Payload Manager catalog icon) | "builtin" (glyph by keywords) */
     int tile_alpha;         /* tile background opacity in %, 40..100 (M4) */
     int health_interval_s, scan_interval_s, show_offline, show_unknown;
+    int hw_enabled;         /* "PS5 status" page and GET /hw */
     int extra_ports[CFG_MAX_PORTS], nextra, exclude_ports[CFG_MAX_PORTS], nexclude;
 } cfg_settings_t;
 

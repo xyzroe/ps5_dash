@@ -6,15 +6,19 @@ import { has, t } from './i18n';
 import { LiveMode } from './live';
 import { State } from './types';
 
+export type Route = 'home' | 'settings' | 'status';
+
 export const app = {
   state: null as State | null,
   mode: 'offline' as LiveMode,
   editMode: false,
-  route: 'home' as 'home' | 'settings',
+  route: 'home' as Route,
   refresh: function () { /* set by main */ },
   render: function () { /* set by main */ },
   /** switch the page in place: no history entries (Circle must stay the browser's back / exit) */
-  go: function (_r: 'home' | 'settings') { /* set by main */ },
+  go: function (_r: Route) { /* set by main */ },
+  /** reopen the event stream with / without hardware values */
+  watchHw: function (_on: boolean) { /* set by main */ },
 };
 
 export const isConsole = typeof navigator !== 'undefined' && /PlayStation/i.test(navigator.userAgent || '');

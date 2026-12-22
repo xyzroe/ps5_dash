@@ -163,6 +163,10 @@
     "show_unknown": {
      "type": "boolean"
     },
+    "hw_enabled": {
+     "type": "boolean",
+     "description": "PS5 status page and GET /hw (default true)"
+    },
     "scan": {
      "type": "object",
      "properties": {

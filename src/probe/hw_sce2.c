@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Round 2 steps H8..H16, X3..X5 and the sensor ops for the live sampler. On PS5 every function is resolved at run
-   time (ps5_dsym, no new imports) and writes into a mapping with a PROT_NONE guard page behind it, so a longer write
-   than expected faults (-> crash marker -> skip list) instead of corrupting memory. Host: mock sensors.
+/* Round 2 steps H8..H16, X3..X5. The sensor calls are shared with ps5-dash: src/ps5/hwstat_ps5.c (console),
+   src/core/hwstat_host.c (host mock); only the FPS counter is probe-only.
    Methods (signatures, buffer sizes, units, plausibility ranges): docs/HW-SOURCES.md. */
 #include "hw.h"
 #include "hw_live.h"
@@ -13,134 +12,24 @@
 #include <time.h>
 #include <unistd.h>
 
-#define GUARD_BYTES 16384
-static pthread_mutex_t g_opmu __attribute__((unused)) = PTHREAD_MUTEX_INITIALIZER;   /* ops share the guarded scratch */
 
 #ifdef __PROSPERO__
-#include <sys/mman.h>
-#include "../ps5/ps5util.h"
-static void *ksym(const char *name) {
-    static const char *libs[] = { "libkernel_sys.sprx", "libkernel.sprx", "libkernel_web.sprx", NULL };
-    for (int i = 0; libs[i]; i++) { void *p = ps5_dsym(libs[i], name, 0); if (p) return p; }
-    return NULL;
-}
-/* scratch: n*16 KB read/write + 16 KB PROT_NONE; slot = independent region */
-static unsigned char *gmap(int slot, size_t pages) {
-    static unsigned char *m[8];
-    if (slot < 0 || slot >= 8) return NULL;
-    if (!m[slot]) {
-        size_t sz = pages * GUARD_BYTES;
-        unsigned char *p = mmap(NULL, sz + GUARD_BYTES, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
-        if (p == MAP_FAILED) return NULL;
-        if (mprotect(p + sz, GUARD_BYTES, PROT_NONE)) { munmap(p, sz + GUARD_BYTES); return NULL; }
-        m[slot] = p;
-    }
-    return m[slot];
-}
-#define SYM(var, type, name) static __typeof__(type) var; if (!var) var = (type)ksym(name); if (!var) return -2
-/* guard placement: the out-buffer sits at the END of the read/write area, right before the guard page */
-#define TAIL(slot, pages, bytes) (gmap(slot, pages) ? gmap(slot, pages) + (pages) * GUARD_BYTES - (bytes) : NULL)
-
-static int r_cpu_temp(int *c) {
-    SYM(f, int (*)(int *), "sceKernelGetCpuTemperature");
-    int *o = (int *)TAIL(0, 1, 64); if (!o) return -3;
-    memset(o, 0, 64); *o = -1000; int rc = f(o); *c = *o; return rc;
-}
-static int r_soc_temp(int i, int *c) {
-    SYM(f, int (*)(int, int *), "sceKernelGetSocSensorTemperature");
-    int *o = (int *)TAIL(0, 1, 64); if (!o) return -3;
-    memset(o, 0, 64); *o = -1000; int rc = f(i, o); *c = *o; return rc;
-}
-static int r_fan(uint16_t *duty) {
-    SYM(f, int (*)(uint16_t *, uint64_t *), "sceKernelGetCurrentFanDuty");
-    unsigned char *a = TAIL(1, 1, 64), *b = TAIL(2, 1, 64); if (!a || !b) return -3;
-    memset(a, 0xff, 64); memset(b, 0, 64);
-    int rc = f((uint16_t *)a, (uint64_t *)b); memcpy(duty, a, 2); return rc;
-}
-static int r_power(uint32_t *w) {   /* the kernel writes 0x70 bytes; smaller buffers hung consoles (ps5upload) */
-    SYM(f, int (*)(void *), "sceKernelGetSocPowerConsumption");
-    unsigned char *o = TAIL(1, 1, 256); if (!o) return -3;
-    memset(o, 0, 256); int rc = f(o); memcpy(w, o, 128); return rc;
-}
-static int r_soc_clock(uint32_t *mhz) {
-    SYM(f, int (*)(uint32_t *), "sceKernelGetSocClock");
-    unsigned char *o = TAIL(1, 1, 1024); if (!o) return -3;
-    memset(o, 0, 1024); int rc = f((uint32_t *)o); memcpy(mhz, o, 256); return rc;
-}
-static int r_core_clock(int *mhz) {
-    SYM(f, int (*)(int *), "sceKernelGetCpuCoreClock");
-    unsigned char *o = TAIL(1, 1, 1024); if (!o) return -3;
-    memset(o, 0, 1024); int rc = f((int *)o); memcpy(mhz, o, 128); return rc;
-}
-/* 3072 entries x 40 bytes (the kernel listed 1438 threads to a caller that offered 64) */
-static int r_cpu_usage(hw_thread_time_t *t, int *n) {
-    SYM(f, int (*)(void *, int32_t *), "sceKernelGetCpuUsage");
-    const size_t bytes = sizeof(hw_thread_time_t) * HW_MAXTHREADS;
-    const size_t pages = (bytes + GUARD_BYTES - 1) / GUARD_BYTES;
-    unsigned char *o = TAIL(3, pages, bytes); int32_t *cnt = (int32_t *)TAIL(2, 1, 64);
-    if (!o || !cnt) return -3;
-    *cnt = HW_MAXTHREADS;
-    int rc = f(o, cnt);
-    int k = *cnt; if (k < 0) k = 0; if (k > HW_MAXTHREADS) k = HW_MAXTHREADS;
-    memcpy(t, o, (size_t)k * sizeof *t); *n = *cnt; return rc;
-}
-static int r_thread_name(void *ctx, uint32_t tid, char *name) {
-    (void)ctx;
-    SYM(f, int (*)(uint32_t, char *), "sceKernelGetThreadName");
-    unsigned char *o = TAIL(4, 1, 256); if (!o) return -3;
-    memset(o, 0, 256); int rc = f(tid, (char *)o); memcpy(name, o, 63); name[63] = 0; return rc;
-}
+#include "../ps5/hwstat_ps5.h"
+#define ksym hw_ksym
+#define TAIL hw_tail
+#define gmap hw_gmap
+#define g_opmu hw_sens_mu
+#define GUARD_BYTES HW_GUARD_BYTES
 int hw_dce_flips(uint64_t *count);   /* below, X3 */
-static int r_flips(uint64_t *c) { return hw_dce_flips(c); }
-#define LOCKED(call) { pthread_mutex_lock(&g_opmu); int rc_ = call; pthread_mutex_unlock(&g_opmu); return rc_; }
-static int l_cpu_temp(int *c) LOCKED(r_cpu_temp(c))
-static int l_soc_temp(int i, int *c) LOCKED(r_soc_temp(i, c))
-static int l_fan(uint16_t *d) LOCKED(r_fan(d))
-static int l_power(uint32_t *w) LOCKED(r_power(w))
-static int l_soc_clock(uint32_t *m) LOCKED(r_soc_clock(m))
-static int l_core_clock(int *m) LOCKED(r_core_clock(m))
-static int l_cpu_usage(hw_thread_time_t *t, int *n) LOCKED(r_cpu_usage(t, n))
-static int l_thread_name(void *x, uint32_t tid, char *nm) LOCKED(r_thread_name(x, tid, nm))
-static int l_flips(uint64_t *c) LOCKED(r_flips(c))
-static const hw_sensor_ops_t g_real = { l_cpu_temp, l_soc_temp, l_fan, l_power, l_soc_clock, l_core_clock,
-                                        l_cpu_usage, l_thread_name, l_flips };
+static int l_flips(uint64_t *c) { pthread_mutex_lock(&hw_sens_mu); int rc = hw_dce_flips(c); pthread_mutex_unlock(&hw_sens_mu); return rc; }
 #else
-/* ---- host mock sensors: plausible, slowly varying values (fixtures from upstream docs: GPU 900/2150 MHz,
-   rail 0 1.4..96 W, rails 2/3 = highest rails 0/1 so far, duty 0..1024, idle threads SceIdleCpuN / SceIdleCpuRv) ---- */
-static double ph(void) { return (double)time(NULL) / 20.0; }
-static int m_cpu_temp(int *c) { *c = 50 + (int)(8 * sin(ph())); return 0; }
-static int m_soc_temp(int i, int *c) { if (i > 5) return 0x80020016; *c = 45 + i * 2 + (int)(6 * sin(ph() + i)); return 0; }
-static int m_fan(uint16_t *d) { *d = (uint16_t)(400 + 200 * sin(ph())); return 0; }
-static int m_power(uint32_t *w) {
-    static const uint32_t base[12] = { 48000, 875, 54857, 9000, 1050, 8571, 61000, 950, 64211, 10500, 1050, 10000 };
-    memset(w, 0, 128); memcpy(w, base, sizeof base);
-    w[24] = 0x3a3c; w[25] = 55500; w[26] = 71500; w[27] = 60; return 0;
-}
-static int m_soc_clock(uint32_t *m) { memset(m, 0, 256); m[0] = 1600; m[HW_SOC_GPU] = 2150; m[HW_SOC_MEM] = 1750; m[HW_SOC_FABRIC] = 1600; return 0; }
-static int m_core_clock(int *m) { memset(m, 0, 128); for (int i = 0; i < 8; i++) m[i] = 3500; return 0; }
-static int m_cpu_usage(hw_thread_time_t *t, int *n) {
-    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
-    double now = ts.tv_sec + ts.tv_nsec / 1e9;
-    for (int l = 0; l < HW_LANES; l++) {      /* idle share 0.3 + 0.04 * lane */
-        double idle = now * (0.3 + 0.04 * l);
-        memset(&t[l], 0, sizeof t[l]);
-        t[l].pid = 0; t[l].tid = 100 + (uint32_t)l;
-        t[l].ss = (int64_t)idle; t[l].sus = (int64_t)((idle - (double)(int64_t)idle) * 1e6);
-    }
-    t[HW_LANES].tid = 999; *n = HW_LANES + 1; return 0;
-}
-static int m_thread_name(void *x, uint32_t tid, char *nm) {
-    (void)x;
-    if (tid == 113) snprintf(nm, 64, "SceIdleCpuRv");
-    else if (tid >= 100 && tid < 116) snprintf(nm, 64, "SceIdleCpu%u", tid - 100);
-    else snprintf(nm, 64, "SceShellUI");
-    return 0;
-}
-static int m_flips(uint64_t *c) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); *c = (uint64_t)(ts.tv_sec * 60 + ts.tv_nsec / 16666667); return 0; }
-static const hw_sensor_ops_t g_real = { m_cpu_temp, m_soc_temp, m_fan, m_power, m_soc_clock, m_core_clock,
-                                        m_cpu_usage, m_thread_name, m_flips };
+static int l_flips(uint64_t *c) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); *c = (uint64_t)(ts.tv_sec * 60 + ts.tv_nsec / 16666667); return 0; }
 #endif
-__attribute__((constructor)) static void ops_init(void) { if (!hw_sensor_ops) hw_sensor_ops = &g_real; }
+__attribute__((constructor)) static void ops_init(void) {
+    static hw_sensor_ops_t o;
+    if (hw_sensor_ops) return;
+    o = hw_sensors_real; o.flips = l_flips; hw_sensor_ops = &o;
+}
 
 /* ---- generic steps over the ops (same code path on host with mocks) ---- */
 static void kv_f(jbuf_t *j, const char *k, double v, const char *fmt) { jb_key(j, k); jb_printf(j, fmt, v); j->need_comma = 1; }
@@ -418,37 +307,22 @@ int hw_step_icc(jbuf_t *j) {
 
 /* ---- processes (kinfo_proc; the kernel's ki_structsize is the stride) + foreground game title id ---- */
 typedef struct { char name[24]; double cpu_s; unsigned long long rss; int n; } agg_t;
-static unsigned char *procs_buf(size_t *len) {
-    int mib[3] = { CTL_KERN, KERN_PROC, KERN_PROC_PROC };
-    static unsigned char b[512 * 1024];
-    size_t sz = sizeof b;
-    int rc = sysctl(mib, 3, b, &sz, NULL, 0);   /* ENOMEM still yields whole records */
-    if ((rc && !sz) || sz < sizeof(struct kinfo_proc)) return NULL;
-    size_t st = (size_t)((struct kinfo_proc *)b)->ki_structsize;
-    if (st < offsetof(struct kinfo_proc, ki_comm) + COMMLEN + 1 || st > sz) return NULL;
-    *len = sz; return b;
-}
 /* title id of the foreground game: eboot.bin whose app info the system hands out (a suspended game has none) */
 static int fg_title(unsigned char *b, size_t sz, char *title, int *pid) {
-    int (*app)(int, void *) = (int (*)(int, void *))ksym("sceKernelGetAppInfo");
-    if (!app) return -2;
     size_t st = (size_t)((struct kinfo_proc *)b)->ki_structsize;
     for (size_t at = 0; at + st <= sz; at += st) {
         const struct kinfo_proc *k = (const struct kinfo_proc *)(b + at);
         if (strncmp(k->ki_comm, "eboot.bin", COMMLEN)) continue;
-        unsigned char *o = TAIL(6, 1, 256); memset(o, 0, 256);
         if (hw_call_begin("sceKernelGetAppInfo")) return -3;
-        int rc = app(k->ki_pid, o); hw_call_end();
-        if (rc) return -1;
-        memcpy(title, o + 0x10, 9); title[9] = 0;
+        int rc = hw_app_title(k->ki_pid, title); hw_call_end();
         *pid = k->ki_pid;
-        return hw_title_id_ok(title) ? 0 : -1;
+        return rc == HW_RC_MISSING ? -2 : rc ? -1 : 0;
     }
     return -1;
 }
 int hw_step_procs2(jbuf_t *j) {
     static agg_t a[128]; int na = 0;
-    size_t sz = 0; unsigned char *b = procs_buf(&sz);
+    size_t sz = 0; unsigned char *b = hw_procs_buf(&sz);
     jb_obj_begin(j);
     if (b) {
         size_t st = (size_t)((struct kinfo_proc *)b)->ki_structsize;
@@ -488,7 +362,7 @@ int hw_step_procs2(jbuf_t *j) {
    on 12.20 per ps-export-bridge). Output block into a guarded 16 KB mapping. ---- */
 struct dce_arg { uint64_t selector, mask, output, reserved[3]; } __attribute__((aligned(64)));
 int hw_dce_flips(uint64_t *count) {
-    size_t sz = 0; unsigned char *b = procs_buf(&sz);
+    size_t sz = 0; unsigned char *b = hw_procs_buf(&sz);
     char title[10]; int pid;
     if (!b || fg_title(b, sz, title, &pid)) return -1;
     /* fg_title's own marker removed the caller's: set it again, or a crash in the ioctl would leave no trace */
