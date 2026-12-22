@@ -1,0 +1,507 @@
+{
+ "schema": 1,
+ "measured_on": {
+  "fw": "12.60",
+  "model": "CFI-12xx"
+ },
+ "verdicts": [
+  "show",
+  "secondary",
+  "experimental",
+  "hide",
+  "unavailable"
+ ],
+ "metrics": [
+  {
+   "id": "temps.cpu_c",
+   "group": "temps",
+   "source": "sceKernelGetCpuTemperature(int*)",
+   "parser": "int",
+   "unit": "celsius",
+   "valid": [
+    1,
+    130
+   ],
+   "interval_s": 3,
+   "verdict": "show"
+  },
+  {
+   "id": "temps.soc_max_c",
+   "group": "temps",
+   "source": "sceKernelGetSocSensorTemperature(0..15,int*)",
+   "parser": "max of valid sensors",
+   "unit": "celsius",
+   "valid": [
+    1,
+    130
+   ],
+   "interval_s": 6,
+   "verdict": "show"
+  },
+  {
+   "id": "temps.soc_c",
+   "group": "temps",
+   "source": "sceKernelGetSocSensorTemperature(0..15,int*)",
+   "parser": "int[16], null = invalid",
+   "unit": "celsius",
+   "valid": [
+    1,
+    130
+   ],
+   "interval_s": 6,
+   "verdict": "secondary",
+   "note": "positions unknown; sensor 0 reads lower than the rest"
+  },
+  {
+   "id": "cooling.fan_pct",
+   "group": "cooling",
+   "source": "sceKernelGetCurrentFanDuty(uint16_t*,uint64_t*)",
+   "parser": "duty / 1024 * 100",
+   "unit": "percent",
+   "valid": [
+    0,
+    100
+   ],
+   "interval_s": 3,
+   "verdict": "show"
+  },
+  {
+   "id": "power.soc_w",
+   "group": "power",
+   "source": "sceKernelGetSocPowerConsumption(void*) u32[28]",
+   "parser": "(w[0] + w[3]) / 1000",
+   "unit": "watt",
+   "valid": [
+    0.1,
+    400
+   ],
+   "interval_s": 3,
+   "verdict": "show",
+   "note": "not wall power"
+  },
+  {
+   "id": "power.soc_peak_w",
+   "group": "power",
+   "source": "sceKernelGetSocPowerConsumption(void*) u32[28]",
+   "parser": "(w[6] + w[9]) / 1000; w[26] is the same sum",
+   "unit": "watt",
+   "valid": [
+    0.1,
+    400
+   ],
+   "interval_s": 3,
+   "verdict": "secondary",
+   "note": "highest since boot (inferred)"
+  },
+  {
+   "id": "power.rail_va",
+   "group": "power",
+   "source": "sceKernelGetSocPowerConsumption(void*) u32[28]",
+   "parser": "w[r*3+1] mV, w[r*3+2] mA",
+   "unit": "volt/ampere",
+   "valid": null,
+   "interval_s": null,
+   "verdict": "hide",
+   "note": "no use for a user"
+  },
+  {
+   "id": "power.all_rails_sum",
+   "group": "power",
+   "source": "sceKernelGetSocPowerConsumption(void*) u32[28]",
+   "parser": "sum of 8 rails",
+   "unit": "watt",
+   "valid": null,
+   "interval_s": null,
+   "verdict": "hide",
+   "note": "wrong: adds peaks to live values"
+  },
+  {
+   "id": "clocks.gpu_mhz",
+   "group": "clocks",
+   "source": "sceKernelGetSocClock(uint32_t[64])",
+   "parser": "w[20]",
+   "unit": "megahertz",
+   "valid": [
+    100,
+    4000
+   ],
+   "interval_s": 3,
+   "verdict": "show"
+  },
+  {
+   "id": "clocks.cpu_mhz",
+   "group": "clocks",
+   "source": "sceKernelGetCpuCoreClock(int[32])",
+   "parser": "max of cores 0..7",
+   "unit": "megahertz",
+   "valid": [
+    100,
+    6000
+   ],
+   "interval_s": 3,
+   "verdict": "show"
+  },
+  {
+   "id": "clocks.cores_mhz",
+   "group": "clocks",
+   "source": "sceKernelGetCpuCoreClock(int[32])",
+   "parser": "int[8]",
+   "unit": "megahertz",
+   "valid": [
+    100,
+    6000
+   ],
+   "interval_s": 3,
+   "verdict": "secondary"
+  },
+  {
+   "id": "clocks.soc_domains",
+   "group": "clocks",
+   "source": "sceKernelGetSocClock(uint32_t[64])",
+   "parser": "w[0..25] except 20",
+   "unit": "megahertz",
+   "valid": null,
+   "interval_s": null,
+   "verdict": "hide",
+   "note": "constants; 25 mirrors 20"
+  },
+  {
+   "id": "clocks.cpu_nominal",
+   "group": "clocks",
+   "source": "sceKernelGetCpuFrequency(void)",
+   "parser": "Hz",
+   "unit": "hertz",
+   "valid": null,
+   "interval_s": null,
+   "verdict": "hide",
+   "note": "always the nominal clock"
+  },
+  {
+   "id": "cpu.load_pct",
+   "group": "cpu",
+   "source": "sceKernelGetCpuUsage(entry40[3072],int*) + sceKernelGetThreadName(tid,char[64])",
+   "parser": "mean of cpu.lanes_pct",
+   "unit": "percent",
+   "valid": [
+    0,
+    100
+   ],
+   "interval_s": 3,
+   "verdict": "show"
+  },
+  {
+   "id": "cpu.lanes_pct",
+   "group": "cpu",
+   "source": "sceKernelGetCpuUsage(entry40[3072],int*) + sceKernelGetThreadName(tid,char[64])",
+   "parser": "100 * (1 - d(idle thread run time) / d(wall)); SceIdleCpuN, lane 13 = SceIdleCpuRv",
+   "unit": "percent",
+   "valid": [
+    0,
+    100
+   ],
+   "interval_s": 3,
+   "verdict": "secondary"
+  },
+  {
+   "id": "memory.game_bytes",
+   "group": "memory",
+   "source": "sysctl kern.proc",
+   "parser": "ki_rssize * 16384 of eboot.bin",
+   "unit": "byte",
+   "valid": [
+    1048576,
+    17179869184
+   ],
+   "interval_s": 12,
+   "verdict": "show",
+   "note": "resident memory; shared pages may be included"
+  },
+  {
+   "id": "memory.swap",
+   "group": "memory",
+   "source": "sysctl vm.swap_total, vm.swap_avail",
+   "parser": "used = total - avail * 16384",
+   "unit": "byte",
+   "valid": [
+    0,
+    1099511627776
+   ],
+   "interval_s": 12,
+   "verdict": "secondary"
+  },
+  {
+   "id": "memory.direct_total",
+   "group": "memory",
+   "source": "sceKernelGetDirectMemorySize(void)",
+   "parser": "size_t",
+   "unit": "byte",
+   "valid": null,
+   "interval_s": null,
+   "verdict": "hide",
+   "note": "constant; free size answers ENOMEM"
+  },
+  {
+   "id": "memory.flexible",
+   "group": "memory",
+   "source": "sceKernelAvailableFlexibleMemorySize(size_t*)",
+   "parser": "size_t",
+   "unit": "byte",
+   "valid": null,
+   "interval_s": null,
+   "verdict": "hide",
+   "note": "quota of our own process"
+  },
+  {
+   "id": "memory.wired",
+   "group": "memory",
+   "source": "sysctl vm.stats.vm0.v_wire_count",
+   "parser": "* 16384",
+   "unit": "byte",
+   "valid": null,
+   "interval_s": null,
+   "verdict": "hide",
+   "note": "no use for a user"
+  },
+  {
+   "id": "memory.page_tables",
+   "group": "memory",
+   "source": "get_page_table_stats(0,1|2,int*,int*)",
+   "parser": "total, free",
+   "unit": "count",
+   "valid": null,
+   "interval_s": null,
+   "verdict": "hide",
+   "note": "debug only"
+  },
+  {
+   "id": "storage.internal",
+   "group": "storage",
+   "source": "statvfs(\"/user\")",
+   "parser": "f_frsize * f_blocks / f_bavail",
+   "unit": "byte",
+   "valid": [
+    1,
+    100000000000000.0
+   ],
+   "interval_s": 60,
+   "verdict": "show"
+  },
+  {
+   "id": "storage.external",
+   "group": "storage",
+   "source": "statvfs(\"/mnt/ext0..1\", \"/mnt/usb0..7\")",
+   "parser": "as internal; skip when st_dev equals that of /mnt",
+   "unit": "byte",
+   "valid": [
+    1,
+    100000000000000.0
+   ],
+   "interval_s": 60,
+   "verdict": "show",
+   "note": "no volume names"
+  },
+  {
+   "id": "storage.smart",
+   "group": "storage",
+   "source": "/dev/nvme*",
+   "parser": "-",
+   "unit": null,
+   "valid": null,
+   "interval_s": null,
+   "verdict": "unavailable",
+   "note": "no such device nodes"
+  },
+  {
+   "id": "game.title_id",
+   "group": "game",
+   "source": "sceKernelGetAppInfo(pid,buf[256]) of eboot.bin",
+   "parser": "char[9] at 0x10, ^[A-Z]{4}[0-9]{5}$",
+   "unit": "string",
+   "valid": null,
+   "interval_s": 12,
+   "verdict": "show"
+  },
+  {
+   "id": "game.cpu_pct",
+   "group": "game",
+   "source": "sysctl kern.proc",
+   "parser": "100 * d(ki_runtime) / (d(wall) * 16)",
+   "unit": "percent",
+   "valid": [
+    0,
+    100
+   ],
+   "interval_s": 12,
+   "verdict": "secondary"
+  },
+  {
+   "id": "game.top",
+   "group": "game",
+   "source": "sysctl kern.proc",
+   "parser": "5 names by CPU share, without idle and SceIdleCpuRv",
+   "unit": "list",
+   "valid": null,
+   "interval_s": 12,
+   "verdict": "secondary"
+  },
+  {
+   "id": "game.processes",
+   "group": "game",
+   "source": "sysctl kern.proc",
+   "parser": "record count",
+   "unit": "count",
+   "valid": [
+    1,
+    10000
+   ],
+   "interval_s": 12,
+   "verdict": "secondary"
+  },
+  {
+   "id": "game.fps",
+   "group": "game",
+   "source": "ioctl(/dev/dce, 0x80308217)",
+   "parser": "d(u64 at +8) / d(wall)",
+   "unit": "fps",
+   "valid": [
+    0,
+    240
+   ],
+   "interval_s": null,
+   "verdict": "experimental",
+   "note": "probe only: kernel crash reported on 12.20"
+  },
+  {
+   "id": "system.model",
+   "group": "system",
+   "source": "sceKernelGetHwModelName(char*)",
+   "parser": "first word (CFI-xxxxx)",
+   "unit": "string",
+   "valid": null,
+   "interval_s": "once",
+   "verdict": "show"
+  },
+  {
+   "id": "system.fw",
+   "group": "system",
+   "source": "kernel_get_fw_version()",
+   "parser": "BCD, 0x12600000 -> 12.60",
+   "unit": "string",
+   "valid": null,
+   "interval_s": "once",
+   "verdict": "show"
+  },
+  {
+   "id": "system.uptime_s",
+   "group": "system",
+   "source": "sysctl kern.boottime",
+   "parser": "now - tv_sec",
+   "unit": "second",
+   "valid": [
+    0,
+    100000000.0
+   ],
+   "interval_s": "once",
+   "verdict": "show",
+   "note": "client counts on"
+  },
+  {
+   "id": "system.boots",
+   "group": "system",
+   "source": "sceKernelIccGetPowerNumberOfBootShutdown(u32[])",
+   "parser": "w[1] (w[2] = shutdowns), w[0] == 0",
+   "unit": "count",
+   "valid": [
+    1,
+    1000000
+   ],
+   "interval_s": "once",
+   "verdict": "secondary"
+  },
+  {
+   "id": "system.on_s",
+   "group": "system",
+   "source": "sceKernelIccGetPowerOperatingTime(u32[])",
+   "parser": "u64 at word 2, w[0] == 0",
+   "unit": "second",
+   "valid": [
+    1,
+    1576800000
+   ],
+   "interval_s": "once",
+   "verdict": "secondary"
+  },
+  {
+   "id": "system.rest_s",
+   "group": "system",
+   "source": "sceKernelIccGetCountTime(u32[])",
+   "parser": "u64 at word 8",
+   "unit": "second",
+   "valid": [
+    0,
+    1576800000
+   ],
+   "interval_s": "once",
+   "verdict": "experimental",
+   "note": "meaning inferred"
+  },
+  {
+   "id": "system.sw_version_user",
+   "group": "system",
+   "source": "sceKernelGetSystemSwVersion(void*)",
+   "parser": "string at +8",
+   "unit": "string",
+   "valid": null,
+   "interval_s": null,
+   "verdict": "hide",
+   "note": "spoofed by the exploit chain"
+  },
+  {
+   "id": "system.device_power",
+   "group": "system",
+   "source": "sceKernelIccGetUSBPowerState / BDPowerState(uint8_t*)",
+   "parser": "0/1",
+   "unit": "bool",
+   "valid": null,
+   "interval_s": null,
+   "verdict": "hide",
+   "note": "no use for a user"
+  },
+  {
+   "id": "system.thermal_alert",
+   "group": "system",
+   "source": "sceKernelIccIsThermalAlert",
+   "parser": "unknown",
+   "unit": "bool",
+   "valid": null,
+   "interval_s": null,
+   "verdict": "experimental",
+   "note": "0 may also mean no data"
+  },
+  {
+   "id": "system.identifiers",
+   "group": "system",
+   "source": "serial, PSID, IDPS, SoC id, MAC, disk ident, hostname",
+   "parser": "-",
+   "unit": null,
+   "valid": null,
+   "interval_s": null,
+   "verdict": "hide",
+   "note": "privacy: never call"
+  },
+  {
+   "id": "net.rate",
+   "group": "net",
+   "source": "getifaddrs AF_LINK if_data",
+   "parser": "u64 at +88 rx, +96 tx (SDK offsets + 24); rate from two reads",
+   "unit": "byte/second",
+   "valid": [
+    0,
+    1000000000.0
+   ],
+   "interval_s": 3,
+   "verdict": "experimental",
+   "note": "rx offset unconfirmed"
+  }
+ ]
+}

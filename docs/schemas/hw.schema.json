@@ -1,0 +1,703 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "ps5-dash/hw.schema.json",
+ "title": "GET /api/v1/hw",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "schema",
+  "groups"
+ ],
+ "properties": {
+  "schema": {
+   "const": 1
+  },
+  "groups": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "temps": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "status"
+     ],
+     "properties": {
+      "status": {
+       "enum": [
+        "ok",
+        "pending",
+        "stale",
+        "unavailable"
+       ]
+      },
+      "age_ms": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "reason": {
+       "enum": [
+        "missing",
+        "error",
+        "range",
+        "skipped",
+        "hung"
+       ]
+      },
+      "cpu_c": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 1,
+       "maximum": 130
+      },
+      "soc_max_c": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 1,
+       "maximum": 130
+      },
+      "soc_c": {
+       "type": "array",
+       "minItems": 16,
+       "maxItems": 16,
+       "items": {
+        "type": [
+         "number",
+         "null"
+        ],
+        "minimum": 1,
+        "maximum": 130
+       }
+      }
+     },
+     "if": {
+      "properties": {
+       "status": {
+        "enum": [
+         "ok",
+         "stale"
+        ]
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "age_ms",
+       "cpu_c",
+       "soc_max_c",
+       "soc_c"
+      ]
+     }
+    },
+    "cooling": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "status"
+     ],
+     "properties": {
+      "status": {
+       "enum": [
+        "ok",
+        "pending",
+        "stale",
+        "unavailable"
+       ]
+      },
+      "age_ms": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "reason": {
+       "enum": [
+        "missing",
+        "error",
+        "range",
+        "skipped",
+        "hung"
+       ]
+      },
+      "fan_pct": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 0,
+       "maximum": 100
+      }
+     },
+     "if": {
+      "properties": {
+       "status": {
+        "enum": [
+         "ok",
+         "stale"
+        ]
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "age_ms",
+       "fan_pct"
+      ]
+     }
+    },
+    "power": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "status"
+     ],
+     "properties": {
+      "status": {
+       "enum": [
+        "ok",
+        "pending",
+        "stale",
+        "unavailable"
+       ]
+      },
+      "age_ms": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "reason": {
+       "enum": [
+        "missing",
+        "error",
+        "range",
+        "skipped",
+        "hung"
+       ]
+      },
+      "soc_w": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 0,
+       "maximum": 400
+      },
+      "soc_peak_w": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 0,
+       "maximum": 400
+      }
+     },
+     "if": {
+      "properties": {
+       "status": {
+        "enum": [
+         "ok",
+         "stale"
+        ]
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "age_ms",
+       "soc_w",
+       "soc_peak_w"
+      ]
+     }
+    },
+    "clocks": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "status"
+     ],
+     "properties": {
+      "status": {
+       "enum": [
+        "ok",
+        "pending",
+        "stale",
+        "unavailable"
+       ]
+      },
+      "age_ms": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "reason": {
+       "enum": [
+        "missing",
+        "error",
+        "range",
+        "skipped",
+        "hung"
+       ]
+      },
+      "gpu_mhz": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 100,
+       "maximum": 4000
+      },
+      "cpu_mhz": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 100,
+       "maximum": 6000
+      },
+      "cores_mhz": {
+       "type": "array",
+       "minItems": 8,
+       "maxItems": 8,
+       "items": {
+        "type": [
+         "number",
+         "null"
+        ],
+        "minimum": 100,
+        "maximum": 6000
+       }
+      }
+     },
+     "if": {
+      "properties": {
+       "status": {
+        "enum": [
+         "ok",
+         "stale"
+        ]
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "age_ms",
+       "gpu_mhz",
+       "cpu_mhz",
+       "cores_mhz"
+      ]
+     }
+    },
+    "cpu": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "status"
+     ],
+     "properties": {
+      "status": {
+       "enum": [
+        "ok",
+        "pending",
+        "stale",
+        "unavailable"
+       ]
+      },
+      "age_ms": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "reason": {
+       "enum": [
+        "missing",
+        "error",
+        "range",
+        "skipped",
+        "hung"
+       ]
+      },
+      "load_pct": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 0,
+       "maximum": 100
+      },
+      "lanes_pct": {
+       "type": "array",
+       "minItems": 16,
+       "maxItems": 16,
+       "items": {
+        "type": [
+         "number",
+         "null"
+        ],
+        "minimum": 0,
+        "maximum": 100
+       }
+      }
+     },
+     "if": {
+      "properties": {
+       "status": {
+        "enum": [
+         "ok",
+         "stale"
+        ]
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "age_ms",
+       "load_pct",
+       "lanes_pct"
+      ]
+     }
+    },
+    "memory": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "status"
+     ],
+     "properties": {
+      "status": {
+       "enum": [
+        "ok",
+        "pending",
+        "stale",
+        "unavailable"
+       ]
+      },
+      "age_ms": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "reason": {
+       "enum": [
+        "missing",
+        "error",
+        "range",
+        "skipped",
+        "hung"
+       ]
+      },
+      "game_bytes": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 0,
+       "maximum": 1000000000000000.0
+      },
+      "swap_used": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 0,
+       "maximum": 1000000000000000.0
+      },
+      "swap_total": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 0,
+       "maximum": 1000000000000000.0
+      }
+     },
+     "if": {
+      "properties": {
+       "status": {
+        "enum": [
+         "ok",
+         "stale"
+        ]
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "age_ms",
+       "game_bytes",
+       "swap_used",
+       "swap_total"
+      ]
+     }
+    },
+    "storage": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "status"
+     ],
+     "properties": {
+      "status": {
+       "enum": [
+        "ok",
+        "pending",
+        "stale",
+        "unavailable"
+       ]
+      },
+      "age_ms": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "reason": {
+       "enum": [
+        "missing",
+        "error",
+        "range",
+        "skipped",
+        "hung"
+       ]
+      },
+      "disks": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "id",
+         "kind",
+         "total",
+         "free"
+        ],
+        "properties": {
+         "id": {
+          "type": "string",
+          "pattern": "^(internal|ext[0-9]|usb[0-9])$"
+         },
+         "kind": {
+          "enum": [
+           "internal",
+           "ext",
+           "usb"
+          ]
+         },
+         "total": {
+          "type": [
+           "number",
+           "null"
+          ],
+          "minimum": 0,
+          "maximum": 1000000000000000.0
+         },
+         "free": {
+          "type": [
+           "number",
+           "null"
+          ],
+          "minimum": 0,
+          "maximum": 1000000000000000.0
+         }
+        }
+       }
+      }
+     },
+     "if": {
+      "properties": {
+       "status": {
+        "enum": [
+         "ok",
+         "stale"
+        ]
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "age_ms",
+       "disks"
+      ]
+     }
+    },
+    "game": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "status"
+     ],
+     "properties": {
+      "status": {
+       "enum": [
+        "ok",
+        "pending",
+        "stale",
+        "unavailable"
+       ]
+      },
+      "age_ms": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "reason": {
+       "enum": [
+        "missing",
+        "error",
+        "range",
+        "skipped",
+        "hung"
+       ]
+      },
+      "title_id": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "pattern": "^[A-Z]{4}[0-9]{5}$"
+      },
+      "cpu_pct": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 0,
+       "maximum": 100
+      },
+      "processes": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 1
+      },
+      "top": {
+       "type": "array",
+       "maxItems": 5,
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "name",
+         "cpu_pct"
+        ],
+        "properties": {
+         "name": {
+          "type": "string"
+         },
+         "cpu_pct": {
+          "type": [
+           "number",
+           "null"
+          ],
+          "minimum": 0,
+          "maximum": 100
+         }
+        }
+       }
+      }
+     },
+     "if": {
+      "properties": {
+       "status": {
+        "enum": [
+         "ok",
+         "stale"
+        ]
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "age_ms",
+       "title_id",
+       "cpu_pct",
+       "processes",
+       "top"
+      ]
+     }
+    },
+    "system": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "status"
+     ],
+     "properties": {
+      "status": {
+       "enum": [
+        "ok",
+        "pending",
+        "stale",
+        "unavailable"
+       ]
+      },
+      "age_ms": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "reason": {
+       "enum": [
+        "missing",
+        "error",
+        "range",
+        "skipped",
+        "hung"
+       ]
+      },
+      "model": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "fw": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "uptime_s": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 0,
+       "maximum": 100000000.0
+      },
+      "boots": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 1,
+       "maximum": 1000000.0
+      },
+      "on_s": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 0,
+       "maximum": 1576800000
+      }
+     },
+     "if": {
+      "properties": {
+       "status": {
+        "enum": [
+         "ok",
+         "stale"
+        ]
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "age_ms",
+       "model",
+       "fw",
+       "uptime_s",
+       "boots",
+       "on_s"
+      ]
+     }
+    }
+   }
+  }
+ }
+}
