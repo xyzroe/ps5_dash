@@ -17,3 +17,16 @@
 Checked and kept: no `501`/`h_not_impl` stubs exist any more (the status text in http.c stays for completeness);
 all 9 SVG patterns are offered in the UI; `icon0.png` is the shortcut icon; `assets/` covered by credits-check;
 the probe ELF keeps every spike; M5 items (rest mode, watchdog, diag) untouched. i18n-check fails on unused keys.
+
+## ux4 (one tile model, declutter; reasons per screen: docs/UX-AUDIT.md)
+
+| Removed | Where | Why |
+|---|---|---|
+| "Pin": `POST discovered/{id}/pin`, `tile.{pinned, source}`, `actions.{pin, unpin, edit}`, config `pinned`, invented name "Service :port", pin icon/marks | api.c, api_disc.inc, config.c, UI | owner: every tile is the same; edits are stored by `PATCH` |
+| `tile.rttMs`, SSE events for a changed response time, "N ms" | api.c, registry.c, UI | owner: not shown; `health_t.rtt_ms` stays inside health.c |
+| Payload Manager card; `pldmgr.{reachable, enabled, api, version, detail, host, port, checked_at, catalog}` | pm.ts, pldmgr.c | owner: one line in "About" is enough |
+| `settings.show_unknown`; `discovery.{unknown, new, self, firstSeen, lastSeen}` | config, api_disc.inc | unknown services have their own folded group; nothing read the rest |
+| Edit mode, "new" badge, host:port on tiles, online/offline counters, "Online"/"Polling" label, "Inactive" group, group item of the tile menu, Delete in the form | UI | duplicates or technical details |
+| Settings: check interval (still in the API), platform, number of signatures, language in "About", contrast ratio, "Saved" toasts | UI | same |
+| `saveLayout` through `GET`+`PUT config` | order.ts | `PUT layout` also works for found services |
+| `countByState`, `inactiveTiles`, `isFound`, `newBadge`, `pinTile`, `unpinTile`, `chooseGroup` and 45+ i18n keys | web/src, locales | unused after the above |
