@@ -65,9 +65,6 @@ test('Escape: untouched when nothing is open (browser goes back / exits); consum
   d.getElementById('btn-back').click();
   await until(() => d.getElementById('btn-settings'));
   assert.equal(w.history.length, h0);
-  // edit mode is closable too
-  d.getElementById('btn-edit').click();
-  assert.equal(press(w, 'Escape', 27).defaultPrevented, true);
   assert.equal(press(w, 'Escape', 27).defaultPrevented, false);
   mock.close();
 });
@@ -95,11 +92,11 @@ test('Cross in pad mode activates the focused tile, not the element under the cu
   press(w, 'ArrowRight', 39);
   const focused = d.activeElement;
   assert.notEqual(focused, t1);
-  // the hidden cursor sits on the edit button: Cross must open the focused tile and not toggle edit mode
-  const r = nativeClick(w, d.getElementById('btn-edit'));
+  // the hidden cursor sits on another button: Cross must open the focused tile and not go to the settings
+  const r = nativeClick(w, d.getElementById('btn-settings'));
   assert.equal(r.md.defaultPrevented, true, 'focus not stolen');
   assert.equal(r.c.defaultPrevented, true);
-  assert.equal(d.getElementById('btn-edit').getAttribute('aria-pressed'), 'false');
+  assert.equal(d.querySelector('.settings'), null);
   assert.equal(opened.length, 1, 'focused tile opened once');
   const n1 = opened.length;
   // click right on the focused element: passes as is, exactly once
@@ -107,8 +104,8 @@ test('Cross in pad mode activates the focused tile, not the element under the cu
   assert.ok(opened.length - n1 <= 1, 'no double fire');
   // a real pointer movement switches to pointer mode: clicks go where the pointer is
   moveMouse(w, 10, 10); moveMouse(w, 60, 40);
-  d.getElementById('btn-edit').dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
-  assert.equal(d.getElementById('btn-edit').getAttribute('aria-pressed'), 'true', 'pointer click works normally');
+  d.getElementById('btn-settings').dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+  assert.ok(d.querySelector('.settings'), 'pointer click works normally');
   mock.close();
 });
 
@@ -149,9 +146,10 @@ test('image file buttons: console = server picker only; PC = server picker and n
     await until(() => d.getElementById('bg-pick-console'));
     assert.equal(!!d.querySelector('.bg-src input[type=file]'), native, 'background native input on ' + (ua ? 'PC' : 'console'));
     d.getElementById('btn-back').click();
-    await until(() => d.getElementById('btn-edit'));
-    d.getElementById('btn-edit').click();
-    d.querySelector('[data-tile="man:u2"]').click();
+    await until(() => d.querySelector('[data-act="more"][data-for="man:u2"]'));
+    d.querySelector('[data-act="more"][data-for="man:u2"]').click();
+    await until(() => d.querySelector('.modal'));
+    Array.from(d.querySelectorAll('.menu-item')).find((b) => b.textContent === 'Edit').click();
     await until(() => d.getElementById('tile-icon'));
     d.getElementById('tile-icon').click();
     await until(() => d.getElementById('icon-pick-console'));

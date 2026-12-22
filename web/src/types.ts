@@ -13,20 +13,21 @@ export interface Tile {
   icon: string | null;
   url: string;
   state: TileState;
-  rttMs: number | null;
   lastStatus: number | null;
-  source: 'manual' | 'signature' | 'discovered';
-  /** only on tiles of the discovery layer (not in config yet) */
+  /** manual: added by hand; service: recognised; unknown: an open port nobody named yet (own collapsed group) */
+  kind: 'manual' | 'service' | 'unknown';
+  /** the user changed something about a found service (DELETE drops the edits) */
+  edited: boolean;
+  /** the service as the scanner sees it, if it does */
   discovery?: Discovery;
   signatureId: string | null;
   check: Check;
-  pinned: boolean;
   hidden: boolean;
   order: number;
   groupId: string | null;
-  /** pin: a found tile can be added to the config; unpin: a config tile from a signature can go back to the found
-   *  layer; stop: running payload with a known process (server pstop.h) */
-  actions: { open: boolean; launch: boolean; stop?: boolean; edit: boolean; pin?: boolean; unpin?: boolean };
+  /** what the server allows now: launch = installed in Payload Manager and not running; stop = running with a known
+   *  process; found services are hidden, tiles added by hand are deleted. Editing is always possible. */
+  actions: { open: boolean; launch: boolean; stop: boolean; hide: boolean; delete: boolean };
   /** Payload Manager binding (signature pm_id or manual); pm = cached PM status, null without pm_id */
   pm_id?: string | null;
   pm?: TilePm | null;
@@ -38,9 +39,8 @@ export interface TilePm { id: string; known: boolean; installed: boolean; error:
 /** GET /api/v1/pm/catalog: what Payload Manager can offer for a tile binding */
 export interface PmCatalog { payloads: { id: string; name: string; installed: boolean }[] }
 export interface PmState {
-  checked?: boolean; available: boolean; reachable?: boolean; enabled?: boolean; api?: number; version?: string | null;
-  error?: 'pm_unavailable' | 'pm_api_disabled' | 'pm_too_old' | null; detail?: string | null; host?: string | null; port?: number;
-  checked_at?: number; catalog?: number; tasks?: { id: string; tile: string; action: string }[];
+  checked?: boolean; available: boolean;
+  error?: 'pm_unavailable' | 'pm_api_disabled' | 'pm_too_old' | null; tasks?: { id: string; tile: string; action: string }[];
 }
 export interface MediaItem { name: string; url: string; w?: number; h?: number }
 export interface MediaState {
@@ -66,13 +66,11 @@ export interface Settings {
   health_interval_s: number;
   scan_interval_s: number;
   show_offline: boolean;
-  show_unknown: boolean;
   scan: { extra_ports: number[]; exclude_ports: number[] };
 }
 
 export interface Discovery {
-  port: number; kind: 'http' | 'banner' | 'tcp'; unknown: boolean; new: boolean; inactive: boolean; present: boolean;
-  title: string | null; firstSeen: number; lastSeen: number;
+  port: number; kind: 'http' | 'banner' | 'tcp'; inactive: boolean; present: boolean; title: string | null;
 }
 export interface ScanStatus {
   available: boolean; status: 'idle' | 'running' | string; mode?: 'quick' | 'full' | null;
@@ -116,7 +114,7 @@ export interface StatePatch { etag: string; tiles: Tile[] }
 /** body of POST /tiles and PATCH /tiles/{id} */
 export interface TileInput {
   name?: LangMap; url?: string; signatureId?: string | null; icon?: string | null;
-  check?: Partial<Check>; pm_id?: string | null; pinned?: boolean; hidden?: boolean; order?: number; groupId?: string | null;
+  check?: Partial<Check>; pm_id?: string | null; hidden?: boolean; order?: number; groupId?: string | null;
 }
 
 export interface ApiErrorBody { error: { code: string; detail?: string } }

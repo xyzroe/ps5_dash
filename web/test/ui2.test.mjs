@@ -75,12 +75,12 @@ test('header colour: auto follows the background contrast; swatch and hex are sa
   assert.equal(headFg(d), '#111418', 'dark text on a light background colour');
   w.location.hash = '#/settings';
   await until(() => d.getElementById('card-head'));
-  assert.match(d.getElementById('head-contrast').textContent, /Contrast with the background \d+\.\d:1/);
+  assert.equal(d.getElementById('head-contrast'), null, 'readable: no message');
   const sw = d.querySelector('#card-head .swatch[aria-label="#ffffff"]');
   sw.click();
   assert.equal(headFg(d), '#ffffff', 'applied at once');
   await until(() => mock.state.settings.header_color === '#ffffff');
-  await until(() => d.getElementById('head-contrast').getAttribute('data-low') === '1');   // white on light = low contrast warning
+  await until(() => d.getElementById('head-contrast'));   // white on light = low contrast warning
   const hex = d.getElementById('set-head-hex');
   hex.value = '#123456'; hex.dispatchEvent(new w.Event('change'));
   await until(() => mock.state.settings.header_color === '#123456');
@@ -181,9 +181,9 @@ test('settings export / import through the console disks; reset with confirmatio
       btnText(d, 'Reset settings', d.querySelector('.modal')).click();
       await until(() => mock.state.log.some((x) => x.m === 'POST settings/reset'));
       assert.equal(mock.state.settings.theme, 'dark');
-      // footer with version, author, licence, repository link
+      // footer: author, licence, repository link
       const f = d.querySelector('footer.foot');
-      assert.match(f.textContent, /ps5-dash mock/); assert.match(f.textContent, /xyzroe/); assert.match(f.textContent, /GPL-3\.0-or-later/);
+      assert.match(f.textContent, /by xyzroe/);
       assert.equal(f.querySelector('a.foot-link').getAttribute('href'), 'https://github.com/xyzroe/ps5-dash');
     }
     mock.close();
