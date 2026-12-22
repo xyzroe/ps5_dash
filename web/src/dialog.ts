@@ -3,16 +3,15 @@
 // (data-nav-scope), tile editor, tile menu, confirm, list chooser. Escape / Circle closes the top dialog.
 import { api } from './api';
 import { app, errText, toast } from './app';
-import { isFound, pinTile, tileName } from './discovery';
 import { clear as clearEl, h, icon } from './h';
 import { focusEl, focusFirst } from './nav';
 import { getLang, pickName, t } from './i18n';
 import { CheckType, Tile, TileInput } from './types';
-import { chooseGroup, iconPicker } from './custom';
+import { iconPicker } from './custom';
 import { tileIcon } from './icons';
 import { startMove } from './order';
 import { runLaunch, stopTile } from './pm';
-import { buildUrl, splitUrl } from './store';
+import { buildUrl, splitUrl, tileName } from './store';
 
 const stack: { el: HTMLElement; prev: Element | null }[] = [];
 
@@ -23,7 +22,11 @@ export function openModal(title: string, body: HTMLElement, actions: HTMLElement
   dlg.addEventListener('click', function (e) { if (e.target === dlg) closeModal(); });
   document.body.appendChild(dlg);
   stack.push({ el: dlg, prev: prev });
-  setTimeout(focusFirst, 0);
+  setTimeout(function () {
+    if (!document.body.contains(dlg) || dlg.contains(document.activeElement)) return;
+    const f = dlg.querySelector('[data-first]') as HTMLElement | null;
+    if (f) focusEl(f); else focusFirst();
+  }, 0);
   return dlg;
 }
 
@@ -61,11 +64,13 @@ function field(label: string, input: HTMLElement, hint?: string): HTMLElement {
   return h('label.field', null, h('span.field-label', { text: label }), input, hint ? h('span.field-hint', { text: hint }) : null);
 }
 
-export function confirmDialog(text: string, okLabel: string, onOk: () => void): void {
-  openModal(t('confirm.title'), h('p', { text: text }), [
-    btn(t('common.cancel'), '.ghost', function () { closeModal(); }),
-    btn(okLabel, '.danger', function () { closeModal(); onOk(); }),
-  ]);
+/** question before an action. The focus starts on the action (Cross = do it, Circle = back); with danger (something is
+ *  lost for good) it starts on Cancel and the button is red */
+export function confirmDialog(text: string, okLabel: string, onOk: () => void, danger?: boolean): void {
+  const no = btn(t('common.cancel'), '.ghost', function () { closeModal(); });
+  const yes = btn(okLabel, danger ? '.danger' : '.primary', function () { closeModal(); onOk(); });
+  (danger ? no : yes).setAttribute('data-first', '');
+  openModal(okLabel, h('p', { text: text }), [no, yes]);
 }
 
 /** list of choices in its own dialog (D-pad friendly instead of <select>) */
@@ -77,8 +82,8 @@ export function listChooser(title: string, items: { value: string | null; label:
   })), [btn(t('common.close'), '.ghost', function () { closeModal(); })]);
 }
 
-/** add (tile = null) or edit any visible tile. Address/scheme are not asked (host = {host}, the scheme comes from the
- *  signature / the existing url); a found tile is pinned on save (with the changes as overrides). */
+/** add (tile = null) or edit any tile. Address/scheme are not asked (host = {host}, the scheme comes from the signature /
+ *  the existing url). Only what was changed is sent: a found service keeps its own name, icon and address. */
 export function tileEditor(tile: Tile | null): void {
   const lang = getLang();
   const st = app.state!;
@@ -135,11 +140,19 @@ export function tileEditor(tile: Tile | null): void {
     if (catalog.length === 0) items.push({ value: pmVal, label: pmVal || '—', hint: t('tile.pm_no_catalog') });
     listChooser(t('tile.pm_id'), items, pmVal, function (v) { pmVal = v; drawPm(); });
   }
+  // rarely needed: folded away
+  const more = h('div.form-more', { hidden: true }, field(t('tile.pm_id'), pmBtn, t('tile.pm_id_hint')), field(t('tile.check'), ctype, t('tile.check_hint')),
+    tile && tile.edited ? btn(t('tile.reset'), '', function () { resetTile(tile); }, 'refresh') : null);
+  const moreBtn = h('button.btn.ghost.more-btn', { type: 'button', 'data-nav': '', id: 'tile-more', 'aria-expanded': 'false', onClick: function () {
+    const open = more.hasAttribute('hidden');
+    if (open) more.removeAttribute('hidden'); else more.setAttribute('hidden', '');
+    moreBtn.setAttribute('aria-expanded', String(open));
+  } }, h('span', { text: t('tile.more') }), icon('down'));
   const body = h('div.form', null,
-    field(t('tile.name'), name), field(t('group.title'), groupBtn), field(t('icon.title'), iconBtn),
-    h('div.row2', null, field(t('tile.port'), port), field(t('tile.path'), path, t('tile.path_hint'))),
-    field(t('tile.check'), ctype, t('tile.check_hint')),
-    field(t('tile.pm_id'), pmBtn, t('tile.pm_id_hint')), err);
+    field(t('tile.name'), name),
+    h('div.row2', null, field(t('tile.port'), port), field(t('tile.path'), path)),
+    h('div.row2', null, field(t('icon.title'), iconBtn), groups.length ? field(t('tile.group'), groupBtn) : null),
+    moreBtn, more, err);
 
   function save() {
     const nm = name.value.trim();
@@ -164,48 +177,53 @@ export function tileEditor(tile: Tile | null): void {
     if (!tile || iconVal !== tile.icon) input.icon = iconVal;
     if (!tile || groupVal !== tile.groupId) input.groupId = groupVal;
     if (!tile || pmVal !== pm0) input.pm_id = pmVal;
-    let p: Promise<unknown>;
-    if (!tile) p = api.addTile(input);
-    else if (isFound(tile)) {
-      p = api.pin(tile.id).then(function (r) { return Object.keys(input).length ? api.patchTile(r.data.tile.id, input) : r; });
-    } else p = Object.keys(input).length ? api.patchTile(tile.id, input) : Promise.resolve(null);
-    p.then(function () { closeModal(); toast(tile ? (isFound(tile) ? t('disc.pinned', { name: nm }) : t('tile.saved')) : t('tile.added')); app.refresh(); },
+    if (tile && !Object.keys(input).length) { closeModal(); return; }
+    const p: Promise<unknown> = tile ? api.patchTile(tile.id, input) : api.addTile(input);
+    p.then(function () { closeModal(); toast(tile ? t('tile.saved') : t('tile.added')); app.refresh(); },
       function (e) { err.textContent = errText(e); });
   }
   const actions = [btn(t('common.cancel'), '.ghost', function () { closeModal(); })];
-  if (tile && !isFound(tile) && !tile.actions.unpin) actions.unshift(btn(t('tile.delete'), '.danger', function () { deleteTile(tile, true); }, 'trash'));
-  actions.push(btn(t('common.save'), '.primary', save, 'check'));
+  actions.push(btn(t('common.save'), '.primary', save));
   const dlg = openModal(tile ? t('tile.edit_title') : t('tile.add_title'), body, actions);
   dlg.addEventListener('keydown', function (e: KeyboardEvent) { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') { e.preventDefault(); save(); } });
 }
 
-export function deleteTile(tile: Tile, fromEditor: boolean): void {
+function removed(p: Promise<unknown>, msg: string): void {
+  p.then(function () { toast(msg); app.refresh(); }, function (e) { toast(errText(e), 'error'); });
+}
+
+export function deleteTile(tile: Tile): void {
   confirmDialog(t('tile.delete_q', { name: tileName(tile) }), t('tile.delete'), function () {
-    api.deleteTile(tile.id).then(function () {
-      if (fromEditor) closeModal();
-      toast(t('tile.deleted')); app.refresh();
-    }, function (e) { toast(errText(e), 'error'); });
+    removed(api.deleteTile(tile.id), t('tile.deleted'));
+  }, true);
+}
+
+export function hideTile(tile: Tile): void {
+  confirmDialog(t('tile.hide_q', { name: tileName(tile) }), t('tile.hide'), function () {
+    removed(api.patchTile(tile.id, { hidden: true }), t('tile.hidden'));
   });
 }
 
-/** unpin: the config tile goes away; the service comes back as a found tile while it runs */
-export function unpinTile(tile: Tile): void {
-  api.deleteTile(tile.id).then(function () { toast(t('disc.unpinned', { name: tileName(tile) })); app.refresh(); },
-    function (e) { toast(errText(e), 'error'); });
+/** drops the user's changes of a found service */
+function resetTile(tile: Tile): void {
+  confirmDialog(t('tile.reset_q', { name: tileName(tile) }), t('tile.reset'), function () {
+    closeModal();
+    removed(api.deleteTile(tile.id), t('tile.saved'));
+  }, true);
 }
 
-/** Square / F2 / long press on a tile: every action of the tile, each a D-pad reachable button */
+/** every action of a tile (the "More" button, Square, right click); the same list for all tiles */
 export function tileMenu(tile: Tile, open: () => void): void {
-  const found = isFound(tile);
+  const item = function (label: string, ic: string, fn: () => void, cls?: string) {
+    return btn(label, '.menu-item' + (cls || ''), function () { closeModal(); fn(); }, ic);
+  };
   const body = h('div.menu', null,
-    tile.actions.open ? btn(t('tile.open'), '.menu-item', function () { closeModal(); open(); }) : null,
-    tile.actions.launch ? btn(t('pm.launch'), '.menu-item', function () { closeModal(); runLaunch(tile); }, 'play') : null,
-    tile.actions.stop ? btn(t('pm.stop'), '.menu-item', function () { closeModal(); stopTile(tile); }, 'stop') : null,
-    btn(t('tile.edit'), '.menu-item', function () { closeModal(); tileEditor(tile); }, 'edit'),
-    tile.actions.pin ? btn(t('disc.pin'), '.menu-item', function () { closeModal(); pinTile(tile); }, 'pin') : null,
-    tile.actions.unpin ? btn(t('disc.unpin'), '.menu-item', function () { closeModal(); unpinTile(tile); }, 'pin') : null,
-    found ? null : btn(t('order.move'), '.menu-item', function () { closeModal(); startMove(tile.id); }, 'move'),
-    found ? null : btn(t('group.choose'), '.menu-item', function () { closeModal(); chooseGroup(tile.id); }, 'folder'),
-    found || tile.actions.unpin ? null : btn(t('tile.delete'), '.menu-item.danger-text', function () { closeModal(); deleteTile(tile, false); }, 'trash'));
+    tile.actions.open ? item(t('tile.open'), 'next', open) : null,
+    tile.actions.launch ? item(t('pm.launch'), 'play', function () { runLaunch(tile); }) : null,
+    tile.actions.stop ? item(t('pm.stop'), 'stop', function () { stopTile(tile); }) : null,
+    item(t('tile.edit'), 'edit', function () { tileEditor(tile); }),
+    tile.kind === 'unknown' ? null : item(t('order.move'), 'move', function () { startMove(tile.id); }),
+    tile.actions.hide ? item(t('tile.hide'), 'hide', function () { hideTile(tile); }) : null,
+    tile.actions.delete ? item(t('tile.delete'), 'trash', function () { deleteTile(tile); }, '.danger-text') : null);
   openModal(tileName(tile), body, [btn(t('common.close'), '.ghost', function () { closeModal(); })]);
 }

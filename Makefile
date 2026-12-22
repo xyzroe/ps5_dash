@@ -106,6 +106,7 @@ test-c: build/host/test_core build/host/test_hw build/host/test_hw2 build/host/t
 	tests/ux3-api.sh build/host/ps5-dash
 	tests/life-api.sh build/host/ps5-dash
 	tests/hwstat-api.sh build/host/ps5-dash
+	tests/ux4-api.sh build/host/ps5-dash
 	python3 tools/credits-check.py
 	tests/instance.sh build/host/ps5-dash build/host/ps5-dash-probe
 test-web:

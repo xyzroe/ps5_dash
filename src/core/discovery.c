@@ -117,11 +117,15 @@ void disc_init(const char *data_dir, const void *sigs) {
     load_state();
 }
 
+static int id_port(const char *id);
 void disc_set_user(const cfg_t *c, int self_port) {
     pthread_mutex_lock(&mu);
     g_nuser = 0;
     for (int i = 0; i < c->s.nextra && g_nuser < MAX_USER; i++) g_user_ports[g_nuser++] = c->s.extra_ports[i];
-    for (int i = 0; i < c->ntiles && g_nuser < MAX_USER; i++) if (c->tiles[i].check_port > 0) g_user_ports[g_nuser++] = c->tiles[i].check_port;
+    for (int i = 0; i < c->ntiles && g_nuser < MAX_USER; i++) {
+        int p = c->tiles[i].check_port > 0 ? c->tiles[i].check_port : id_port(c->tiles[i].id);
+        if (p > 0) g_user_ports[g_nuser++] = p;
+    }
     g_nexcl = c->s.nexclude;
     memcpy(g_excl, c->s.exclude_ports, sizeof(int) * (size_t)g_nexcl);
     if (self_port > 0) g_self = self_port;
@@ -396,17 +400,8 @@ static void child_url(const jnode_t *pe, const dentry_t *d, char *out, size_t ca
     if (sc) snprintf(out, cap, "%s://{host}:%d%s", sc, d->port, jp_str(pe, "path", "/"));
 }
 
-static int covered(const cfg_t *c, const dentry_t *d) {
-    for (int i = 0; i < c->ntiles; i++) {
-        if (d->sig[0] && !strcmp(c->tiles[i].sig, d->sig)) return 1;
-        cfg_tile_t t; registry_resolve(&c->tiles[i], &t);
-        if (t.check_port == d->port) return 1;
-    }
-    return 0;
-}
-
 /* lock held */
-static void build(const cfg_t *c, const dentry_t *d, cfg_tile_t *t, disc_meta_t *m, long long now) {
+static void build(const dentry_t *d, cfg_tile_t *t, disc_meta_t *m, long long now) {
     memset(t, 0, sizeof *t);
     memset(m, 0, sizeof *m);
     m->port = d->port; m->kind = d->kind; m->present = d->present; m->is_new = d->fresh;
@@ -425,7 +420,6 @@ static void build(const cfg_t *c, const dentry_t *d, cfg_tile_t *t, disc_meta_t 
         snprintf(t->url, sizeof t->url, "http://{host}:%d/", d->port);
         t->check_type = CHECK_HTTP; snprintf(t->check_path, sizeof t->check_path, "/api/v1/info");
         snprintf(t->icon, sizeof t->icon, "glyph:grid");
-        t->hidden = !c->s.show_unknown;
     } else if (s && !jp_bool(s, "system", 0)) {
         snprintf(t->id, sizeof t->id, "sig:%.35s", d->sig);
         snprintf(t->sig, sizeof t->sig, "%s", d->sig);
@@ -460,8 +454,70 @@ static void build(const cfg_t *c, const dentry_t *d, cfg_tile_t *t, disc_meta_t 
         }
         if (!j.oom && j.len && j.len < sizeof t->name) memcpy(t->name, j.buf, j.len + 1);
         jb_free(&j);
-        t->hidden = !c->s.show_unknown;
     }
+}
+
+/* port of an "unk:<port>" / "self:<port>" id, 0 for other ids */
+static int id_port(const char *id) {
+    return !strncmp(id, "unk:", 4) ? atoi(id + 4) : !strncmp(id, "self:", 5) ? atoi(id + 5) : 0;
+}
+
+/* lock held: the found service a config tile is about, or NULL. A tile added by hand is matched by its port (only for
+   links to this console), so it gets the payload's icon and launch/stop as well. */
+static const dentry_t *live_of(const cfg_tile_t *raw) {
+    const dentry_t *best = NULL;
+    int p = id_port(raw->id), manual = !raw->sig[0] && cfg_tile_manual(raw);
+    if (manual && (strncmp(raw->url, "http://{host}", 13) || raw->check_port <= 0)) return NULL;
+    for (int i = 0; i < g_nd; i++) {
+        const dentry_t *d = &g_d[i];
+        int hit = p ? d->port == p : manual ? d->port == raw->check_port && d->sig[0] && strcmp(d->sig, DISC_SELF_SIG) : !strcmp(d->sig, raw->sig);
+        if (hit && (!best || (d->present && !best->present))) best = d;
+    }
+    return best;
+}
+
+/* lock held; see disc_overlay */
+static int overlay(const cfg_tile_t *raw, cfg_tile_t *out, disc_meta_t *meta, long long now) {
+    const dentry_t *d = live_of(raw);
+    int p = id_port(raw->id), manual = cfg_tile_manual(raw), edited = cfg_tile_edited(raw);
+    *out = *raw;
+    memset(meta, 0, sizeof *meta);
+    int known = d && d->sig[0] && strcmp(d->sig, DISC_SELF_SIG);
+    if (!manual && !edited && !raw->hidden && (!d || (p && known))) return -1;
+    if (p) {
+        meta->port = p; meta->unknown = 1;
+        if (!out->check_port) { out->check_port = p; out->check_type = CHECK_HTTP; strcpy(out->check_path, "/"); }
+    }
+    if (!d) return 0;
+    if (manual && !raw->sig[0]) { snprintf(out->sig, sizeof out->sig, "%s", d->sig); return 0; }
+    cfg_tile_t b;
+    build(d, &b, meta, now);
+    if (edited) meta->inactive = 0;
+    if (!out->sig[0]) snprintf(out->sig, sizeof out->sig, "%s", b.sig);
+    if (!out->name[0]) snprintf(out->name, sizeof out->name, "%s", b.name);
+    if (!out->url[0]) snprintf(out->url, sizeof out->url, "%s", b.url);
+    if (!out->icon[0]) snprintf(out->icon, sizeof out->icon, "%s", b.icon);
+    if (!raw->check_port) { out->check_type = b.check_type; out->check_port = b.check_port; snprintf(out->check_path, sizeof out->check_path, "%s", b.check_path); }
+    return 1;
+}
+
+int disc_overlay(const cfg_tile_t *raw, cfg_tile_t *out, disc_meta_t *meta) {
+    pthread_mutex_lock(&mu);
+    int rc = overlay(raw, out, meta, time(NULL));
+    pthread_mutex_unlock(&mu);
+    return rc;
+}
+
+/* lock held: the config already has a tile for this service */
+static int covered(const cfg_t *c, const dentry_t *d) {
+    for (int i = 0; i < c->ntiles; i++) {
+        cfg_tile_t eff, t; disc_meta_t m;
+        if (overlay(&c->tiles[i], &eff, &m, 0) < 0) continue;
+        if (d->sig[0] && !strcmp(c->tiles[i].sig, d->sig)) return 1;
+        registry_resolve(&eff, &t);
+        if (t.check_port == d->port) return 1;
+    }
+    return 0;
 }
 
 int disc_tiles(const cfg_t *c, cfg_tile_t *out, disc_meta_t *meta, int max) {
@@ -481,7 +537,7 @@ int disc_tiles(const cfg_t *c, cfg_tile_t *out, disc_meta_t *meta, int max) {
             else dup = other < mine || (other == mine && k < i);
         }
         if (dup) continue;
-        build(c, &g_d[i], &out[n], &meta[n], now);
+        build(&g_d[i], &out[n], &meta[n], now);
         n++;
     }
     pthread_mutex_unlock(&mu);

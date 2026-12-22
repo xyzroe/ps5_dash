@@ -27,7 +27,7 @@ void cfg_defaults(cfg_t *c) {
     s->bg_dim = 0.4;
     s->bg_blur = 0; s->tile_alpha = 92; s->bg_scale = 100; strcpy(s->header_color, "auto"); strcpy(s->icon_source, "pm");
     s->hw_enabled = 1;
-    s->health_interval_s = 5; s->scan_interval_s = 60; s->show_offline = 1; s->show_unknown = 0;
+    s->health_interval_s = 5; s->scan_interval_s = 60; s->show_offline = 1;
 }
 
 static int one_of(const char *v, const char *const *set) { for (; *set; set++) if (!strcmp(v, *set)) return 1; return 0; }
@@ -149,7 +149,6 @@ int cfg_settings_from_json(cfg_settings_t *s, const jnode_t *o, int partial, cha
     if (get_i(o, "health_interval_s", &s->health_interval_s, 2, 300, partial, d.health_interval_s, err, cap)) return -1;
     if (get_i(o, "scan_interval_s", &s->scan_interval_s, 10, 3600, partial, d.scan_interval_s, err, cap)) return -1;
     if (get_b(o, "show_offline", &s->show_offline, partial, d.show_offline, err, cap)) return -1;
-    if (get_b(o, "show_unknown", &s->show_unknown, partial, d.show_unknown, err, cap)) return -1;
     if (get_b(o, "hw_enabled", &s->hw_enabled, partial, d.hw_enabled, err, cap)) return -1;
     const jnode_t *bg = jp_get(o, "background");
     if (bg) {
@@ -191,7 +190,7 @@ static int valid_id(const char *s, size_t max) {
 int cfg_tile_from_json(cfg_tile_t *t, const jnode_t *o, int partial, char *err, size_t cap) {
     if (!o || o->t != JN_OBJ) ERR("tile: expected object");
     if (get_s(o, "signatureId", t->sig, sizeof t->sig, partial, "", err, cap)) return -1;
-    int manual = !t->sig[0];
+    int manual = !t->sig[0] && cfg_tile_manual(t);     /* edits of found services may leave everything empty */
     if (get_name(o, "name", t->name, partial, manual, err, cap)) return -1;
     if (get_s(o, "url", t->url, sizeof t->url, partial, "", err, cap)) return -1;
     if (manual && !t->url[0]) {
@@ -207,7 +206,6 @@ int cfg_tile_from_json(cfg_tile_t *t, const jnode_t *o, int partial, char *err, 
     if (get_s(o, "icon", t->icon, sizeof t->icon, partial, "", err, cap)) return -1;
     if (strspn(t->icon, "abcdefghijklmnopqrstuvwxyz0123456789:._-") != strlen(t->icon) || strstr(t->icon, "..")) ERR("icon: glyph:<name>, upload:<file> or a signature icon id");
     if (get_s(o, "pm_id", t->pm_id, sizeof t->pm_id, partial, "", err, cap)) return -1;
-    if (get_b(o, "pinned", &t->pinned, partial, 1, err, cap)) return -1;
     if (get_b(o, "hidden", &t->hidden, partial, 0, err, cap)) return -1;
     if (get_i(o, "order", &t->order, 0, 100000, partial, 0, err, cap)) return -1;
     if (get_s(o, "groupId", t->group, sizeof t->group, partial, "", err, cap)) return -1;
@@ -236,7 +234,7 @@ int cfg_tile_from_json(cfg_tile_t *t, const jnode_t *o, int partial, char *err, 
                 t->expect[t->nexpect++] = (int)e->n;
             }
         } else if (!partial) t->nexpect = 0;
-    } else if (!partial || (ck && ck->t == JN_NULL)) {          /* default: http check on the URL's port */
+    } else if (!partial || (ck && ck->t == JN_NULL) || (jp_get(o, "url") && !t->check_port)) {   /* default: http check on the URL's port */
         int urlp = t->url[0] ? cfg_url_port(t->url) : -1;
         t->check_type = urlp > 0 ? CHECK_HTTP : CHECK_NONE;
         t->check_port = urlp > 0 ? urlp : 0;
@@ -244,6 +242,13 @@ int cfg_tile_from_json(cfg_tile_t *t, const jnode_t *o, int partial, char *err, 
         t->nexpect = 0;
     }
     return 0;
+}
+
+int cfg_tile_manual(const cfg_tile_t *t) {
+    return strncmp(t->id, "sig:", 4) && strncmp(t->id, "unk:", 4) && strncmp(t->id, "self:", 5);
+}
+int cfg_tile_edited(const cfg_tile_t *t) {
+    return t->name[0] || t->url[0] || t->icon[0] || t->pm_id[0] || t->check_type != CHECK_NONE || t->check_port > 0;
 }
 
 int cfg_tile_find(const cfg_t *c, const char *id) {
@@ -300,6 +305,27 @@ int cfg_migrate(jnode_t *root) {
     return from;
 }
 
+int cfg_groups_from_json(cfg_t *c, const jnode_t *g, char *err, size_t cap) {
+    if (g->t != JN_ARR || g->count > CFG_MAX_GROUPS) ERR("groups: expected array of up to %d", CFG_MAX_GROUPS);
+    c->ngroups = 0;
+    for (const jnode_t *e = g->child; e; e = e->next) {
+        cfg_group_t *gr = &c->groups[c->ngroups];
+        memset(gr, 0, sizeof *gr);
+        if (e->t != JN_OBJ) ERR("groups[%d]: expected object", c->ngroups);
+        if (get_s(e, "id", gr->id, sizeof gr->id, 0, "", err, cap) || !valid_id(gr->id, sizeof gr->id)) ERR("groups[%d].id", c->ngroups);
+        if (get_name(e, "name", gr->name, 0, 1, err, cap)) return -1;
+        if (get_i(e, "order", &gr->order, 0, 100000, 0, c->ngroups, err, cap)) return -1;
+        if (get_b(e, "collapsed", &gr->collapsed, 0, 0, err, cap)) return -1;
+        c->ngroups++;
+    }
+    for (int i = 0; i < c->ntiles; i++) {
+        int k = 0;
+        while (k < c->ngroups && strcmp(c->groups[k].id, c->tiles[i].group)) k++;
+        if (k == c->ngroups) c->tiles[i].group[0] = 0;
+    }
+    return 0;
+}
+
 int cfg_from_json(cfg_t *c, jnode_t *root, char *err, size_t cap) { return cfg_from_json_ex(c, root, err, cap, NULL, 0); }
 
 int cfg_from_json_ex(cfg_t *c, jnode_t *root, char *err, size_t cap, char *skipped, size_t scap) {
@@ -316,16 +342,7 @@ int cfg_from_json_ex(cfg_t *c, jnode_t *root, char *err, size_t cap, char *skipp
     const jnode_t *s = jp_get(root, "settings");
     if (s && cfg_settings_from_json(&c->s, s, 0, err, cap)) return -1;
     const jnode_t *g = jp_get(root, "groups");
-    if (g && (g->t != JN_ARR || g->count > CFG_MAX_GROUPS)) ERR("groups: expected array of up to %d", CFG_MAX_GROUPS);
-    for (const jnode_t *e = g ? g->child : NULL; e; e = e->next) {
-        cfg_group_t *gr = &c->groups[c->ngroups];
-        if (e->t != JN_OBJ) ERR("groups[%d]: expected object", c->ngroups);
-        if (get_s(e, "id", gr->id, sizeof gr->id, 0, "", err, cap) || !valid_id(gr->id, sizeof gr->id)) ERR("groups[%d].id", c->ngroups);
-        if (get_name(e, "name", gr->name, 0, 1, err, cap)) return -1;
-        if (get_i(e, "order", &gr->order, 0, 100000, 0, c->ngroups, err, cap)) return -1;
-        if (get_b(e, "collapsed", &gr->collapsed, 0, 0, err, cap)) return -1;
-        c->ngroups++;
-    }
+    if (g && cfg_groups_from_json(c, g, err, cap)) return -1;
     const jnode_t *t = jp_get(root, "tiles");
     if (t && (t->t != JN_ARR || t->count > CFG_MAX_TILES)) ERR("tiles: expected array of up to %d", CFG_MAX_TILES);
     int ti = 0;
@@ -371,7 +388,7 @@ void cfg_settings_json(jbuf_t *j, const cfg_settings_t *s) {
     jb_obj_end(j);
     jb_kv_int(j, "tile_alpha", s->tile_alpha); jb_kv_str(j, "header_color", s->header_color); jb_kv_str(j, "icon_source", s->icon_source);
     jb_kv_int(j, "health_interval_s", s->health_interval_s); jb_kv_int(j, "scan_interval_s", s->scan_interval_s);
-    jb_kv_bool(j, "show_offline", s->show_offline); jb_kv_bool(j, "show_unknown", s->show_unknown);
+    jb_kv_bool(j, "show_offline", s->show_offline);
     jb_kv_bool(j, "hw_enabled", s->hw_enabled);
     jb_key(j, "scan"); jb_obj_begin(j);
     kv_ports(j, "extra_ports", s->extra_ports, s->nextra); kv_ports(j, "exclude_ports", s->exclude_ports, s->nexclude);
@@ -385,12 +402,15 @@ void cfg_tile_json(jbuf_t *j, const cfg_tile_t *t) {
     jb_kv_str(j, "signatureId", t->sig[0] ? t->sig : NULL);
     kv_name(j, "name", t->name);
     jb_kv_str(j, "url", t->url); jb_kv_str(j, "icon", t->icon[0] ? t->icon : NULL);
+    if (t->check_type == CHECK_NONE && t->check_port <= 0) jb_kv_raw(j, "check", NULL);   /* automatic */
+    else {
     jb_key(j, "check"); jb_obj_begin(j);
     jb_kv_str(j, "type", t->check_type == CHECK_HTTP ? "http" : "none"); jb_kv_int(j, "port", t->check_port); jb_kv_str(j, "path", t->check_path);
     kv_ports(j, "expect", t->expect, t->nexpect);
     jb_obj_end(j);
+    }
     jb_kv_str(j, "pm_id", t->pm_id[0] ? t->pm_id : NULL);
-    jb_kv_bool(j, "pinned", t->pinned); jb_kv_bool(j, "hidden", t->hidden); jb_kv_int(j, "order", t->order);
+    jb_kv_bool(j, "hidden", t->hidden); jb_kv_int(j, "order", t->order);
     jb_kv_str(j, "groupId", t->group[0] ? t->group : NULL);
     jb_obj_end(j);
 }

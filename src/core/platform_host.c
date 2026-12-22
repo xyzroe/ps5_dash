@@ -23,7 +23,6 @@ int plat_spike_shortcut(const char *action, int port, jbuf_t *j) {
 }
 
 /* ---- M2 ---- */
-int plat_proclist(char (*names)[PLAT_COMM_MAX], int max) { (void)names; (void)max; return -1; }
 const char *plat_app_root(void) {
     const char *e = getenv("PS5DASH_APP_ROOT");
     return e && *e ? e : "run-data/user-app";
@@ -113,4 +112,11 @@ int plat_proc_info(int pid, int *ppid, int *stat, long *flag, int *nthreads, cha
     const char *b = strrchr(comm, '/');
     snprintf(name, cap, "%s", b ? b + 1 : comm);
     return 0;
+}
+
+/* host: the scanner's process names come from PS5DASH_TEST_PROCS(_FILE) as well (recognition by evidence) */
+int plat_proclist(char (*names)[PLAT_COMM_MAX], int max) {
+    static int pids[256], stats[256];
+    if (max > 256) max = 256;
+    return plat_proc_stats(pids, names, stats, max);
 }

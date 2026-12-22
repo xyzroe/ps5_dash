@@ -109,9 +109,6 @@
     "show_offline": {
      "type": "boolean"
     },
-    "show_unknown": {
-     "type": "boolean"
-    },
     "hw_enabled": {
      "type": "boolean",
      "description": "PS5 status page and GET /hw (default true)"
@@ -243,7 +240,10 @@
       "description": "\"pm\" (Payload Manager icon), \"glyph:<name>\", \"upload:<file>\", or empty / a signature icon id (automatic by settings.icon_source)"
      },
      "check": {
-      "type": "object",
+      "type": [
+       "object",
+       "null"
+      ],
       "properties": {
        "type": {
         "enum": [
@@ -271,7 +271,8 @@
          "maximum": 599
         }
        }
-      }
+      },
+      "description": "null = automatic (from the found service / signature)"
      },
      "pm_id": {
       "type": [
@@ -279,9 +280,6 @@
        "null"
       ],
       "maxLength": 47
-     },
-     "pinned": {
-      "type": "boolean"
      },
      "hidden": {
       "type": "boolean"

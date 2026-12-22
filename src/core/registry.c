@@ -29,9 +29,11 @@ static jnode_t *g_sigs;          /* signatures array */
 static int g_nsigs;
 static void (*g_cb)(const char *id);
 static int (*g_extra)(const cfg_t *c, cfg_tile_t *out, int max);
+static int (*g_overlay)(const cfg_tile_t *raw, cfg_tile_t *out);
 
 const jnode_t *registry_signatures(void) { return jp_get(g_sigs, "signatures"); }
 void registry_set_extra(int (*fn)(const cfg_t *c, cfg_tile_t *out, int max)) { g_extra = fn; }
+void registry_set_overlay(int (*fn)(const cfg_tile_t *raw, cfg_tile_t *out)) { g_overlay = fn; }
 
 void registry_init(void) { pthread_mutex_lock(&mu); g_n = 0; g_rev++; pthread_mutex_unlock(&mu); }
 void registry_on_change(void (*cb)(const char *id)) { g_cb = cb; }
@@ -90,7 +92,7 @@ void registry_resolve(const cfg_tile_t *t, cfg_tile_t *out) {
         if (!out->icon[0]) snprintf(out->icon, sizeof out->icon, "%s", jp_str(s, "icon", ""));
         if (!out->pm_id[0]) snprintf(out->pm_id, sizeof out->pm_id, "%s", jp_str(s, "pm_id", ""));
         const jnode_t *p0 = jp_at(jp_get(s, "ports"), 0);
-        if (out->check_type == CHECK_NONE && p0 && jp_num(p0, "port", 0) > 0) {
+        if (out->check_type == CHECK_NONE && out->check_port <= 0 && p0 && jp_num(p0, "port", 0) > 0) {
             out->check_port = (int)jp_num(p0, "port", 0);
             const jnode_t *http = jp_get(jp_get(s, "match"), "http");
             out->check_type = CHECK_HTTP;
@@ -111,8 +113,11 @@ void registry_sync(const cfg_t *c) {
     static cfg_tile_t extra[REG_MAX - CFG_MAX_TILES];
     int nn = 0, nx = g_extra ? g_extra(c, extra, REG_MAX - CFG_MAX_TILES) : 0;
     for (int i = 0; i < c->ntiles + nx; i++) {
-        cfg_tile_t t;
-        registry_resolve(i < c->ntiles ? &c->tiles[i] : &extra[i - c->ntiles], &t);
+        cfg_tile_t t, eff;
+        if (i >= c->ntiles) eff = extra[i - c->ntiles];
+        else if (!g_overlay) eff = c->tiles[i];
+        else if (g_overlay(&c->tiles[i], &eff) < 0) continue;
+        registry_resolve(&eff, &t);
         if (t.check_type == CHECK_NONE || t.check_port <= 0 || probe_port_is_never(t.check_port)) continue;
         entry_t *e = &next[nn++];
         memset(e, 0, sizeof *e);
@@ -171,14 +176,13 @@ void registry_report(const char *id, unsigned gen, int ok, int rtt, int status, 
         if (strcmp(g_e[i].id, id)) continue;
         g_e[i].busy = 0;
         if (g_e[i].job.gen != gen) break;                /* config changed meanwhile */
-        int old_rtt = g_e[i].h.rtt_ms;
         health_t was = g_e[i].h;
         changed = health_step(&g_e[i].h, ok, rtt, status, now, g_iv);
         const health_t *h = &g_e[i].h;
         if (g_e[i].force) g_e[i].h.next_ms = 0;          /* asked for while this check was running */
         if (changed) lg("health: %s %s (port %d, status %d)", id, health_view(h), g_e[i].job.port, status);
         log_transition(id, &was, h, now);
-        if (changed || (old_rtt >= 0 && rtt >= 0 && (rtt / 50) != (old_rtt / 50))) { g_rev++; changed = 1; }
+        if (changed) g_rev++;                            /* the response time is not shown: no event for it */
         break;
     }
     pthread_mutex_unlock(&mu);

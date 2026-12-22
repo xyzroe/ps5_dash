@@ -70,7 +70,6 @@ installNav({
   intercept: function (k) { return !modalOpen() && moveKey(k); },
   back: function () {
     if (closeModal()) return true;
-    if (app.editMode) { app.editMode = false; render(); return true; }
     if (app.route !== 'home') { go('home'); return true; }
     return false;
   },

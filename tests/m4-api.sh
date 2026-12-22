@@ -212,10 +212,10 @@ curl -fs -X POST -H "$H" -H 'Content-Type: application/json' --data-binary @exp.
 [ "$(st 'd["settings"]["tile_alpha"],d["settings"]["theme"],d["settings"]["background"]["blur"]')" = "(55, 'light', 3)" ] || fail roundtrip
 # ---- M2 x M4 junction: scan and PM share the interface address, 501 stubs are gone ----
 [ "$(st 'd["server"]["host_ip"]==d["scan"].get("hostIp",d["server"]["host_ip"])')" = True ] || fail scan-same-host-ip
-[ "$(st 'd["pldmgr"].get("host") in (None, d["server"]["host_ip"])')" = True ] || fail pm-same-host-ip
+grep -q "pldmgr: $IP:" run-data/log/ps5-dash.log || fail pm-same-host-ip
 [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$H" --data '{"mode":"quick"}' "$U/api/v1/scan")" = 202 ] || fail scan-202
 waitfor scan-idle "st 'd[\"scan\"][\"status\"]'" idle
-[ "$(st 'any(t.get("source")=="discovered" for t in d["tiles"]) or any(t["id"].startswith("sig:") for t in d["tiles"])')" = True ] || fail scan-found
+[ "$(st 'any(t["kind"]!="manual" for t in d["tiles"])')" = True ] || fail scan-found
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$U/api/v1/shortcut")" = 200 ] || fail shortcut-200
-[ "$(st 'all(("pin" in t["actions"]) and ("launch" in t["actions"]) for t in d["tiles"])')" = True ] || fail actions-merged
+[ "$(st 'all(sorted(t["actions"])==["delete","hide","launch","open","stop"] for t in d["tiles"])')" = True ] || fail actions-merged
 echo "M4-API OK"
