@@ -27,7 +27,7 @@ export function onTask(ev: TaskEvent, redraw: (tileId: string) => void): void {
   if (ev.status === 'running') { tasks[ev.tile] = { action: ev.action, elapsed: ev.elapsed_s }; redraw(ev.tile); return; }
   delete tasks[ev.tile];
   const name = tileName(ev.tile);
-  if (ev.status === 'done') toast(t('pm.launched', { name: name }));
+  if (ev.status === 'done') toast(ev.action === 'stop' ? t('pm.stopped', { name: name }) : t('pm.launched', { name: name }));
   else toast(name + ': ' + pmErrText(ev.code || 'internal_error'), 'error');
   redraw(ev.tile);
   app.refresh();
@@ -49,7 +49,7 @@ export function runLaunch(tile: Tile, slot?: string): void {
 export function stopTile(tile: Tile): void {
   const nm = pickName(tile.name, tile.id);
   confirmDialog(t('pm.stop_q', { name: nm }), t('pm.stop'), function () {
-    api.stop(tile.id).then(function () { toast(t('pm.stopped', { name: nm })); app.refresh(); },
+    api.stop(tile.id).then(function (r) { if (!r.data.stopping) toast(t('pm.stopped', { name: nm })); app.refresh(); },
       function (e) { toast(nm + ': ' + (e instanceof ApiError ? pmErrText(e.code) : errText(e)), 'error'); });
   });
 }
