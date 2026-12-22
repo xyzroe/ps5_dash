@@ -205,6 +205,40 @@ static void t_shortcut(void) {
 
 static int has(const int *v, int n, int x) { for (int i = 0; i < n; i++) if (v[i] == x) return 1; return 0; }
 
+/* config entries of found services: what is stored is laid over what the scanner sees */
+static void t_overlay(cfg_t *c, int titled_port, int unk_port) {
+    cfg_tile_t raw, out; disc_meta_t m;
+    memset(&raw, 0, sizeof raw);
+    /* recognised on a port its signature does not list: an entry without an address follows the found port */
+    strcpy(raw.id, "sig:titled"); strcpy(raw.sig, "titled"); strcpy(raw.name, "{\"en\":\"Mine\"}");
+    CHECK(disc_overlay(&raw, &out, &m) == 1 && out.check_port == titled_port && out.check_type == CHECK_HTTP &&
+          strstr(out.url, "http://{host}:") && !strcmp(out.name, "{\"en\":\"Mine\"}") && !raw.url[0]);
+    /* checks switched off by the user stay off */
+    raw.check_type = CHECK_NONE; raw.check_port = titled_port;
+    CHECK(disc_overlay(&raw, &out, &m) == 1 && out.check_type == CHECK_NONE);
+    /* an unknown port keeps its id and has no invented name */
+    memset(&raw, 0, sizeof raw);
+    snprintf(raw.id, sizeof raw.id, "unk:%d", unk_port); raw.hidden = 1;
+    CHECK(disc_overlay(&raw, &out, &m) == 1 && m.unknown && !out.name[0] && out.check_port == unk_port && out.hidden);
+    /* edited unk:<port> that is recognised now: gets the signature, keeps the edit */
+    snprintf(raw.id, sizeof raw.id, "unk:%d", titled_port); raw.hidden = 0; strcpy(raw.name, "{\"en\":\"Mine\"}");
+    CHECK(disc_overlay(&raw, &out, &m) == 1 && !strcmp(out.sig, "titled") && !m.unknown && !strcmp(out.name, raw.name));
+    c->tiles[0] = raw; c->ntiles = 1;
+    CHECK(!disc_get(c, "sig:titled", &out, &m));            /* no second tile for the same port */
+    /* only a place is stored: the recognised tile takes over, nothing is shown without the service */
+    raw.name[0] = 0; raw.order = 3; c->tiles[0] = raw;
+    CHECK(disc_overlay(&raw, &out, &m) == -1 && disc_get(c, "sig:titled", &out, &m));
+    strcpy(raw.id, "sig:nothere"); strcpy(raw.sig, "nothere");
+    CHECK(disc_overlay(&raw, &out, &m) == -1);
+    raw.hidden = 1; CHECK(disc_overlay(&raw, &out, &m) == 0 && out.hidden);      /* the hidden list keeps it */
+    /* a tile added by hand on a recognised port gets the signature (icon, launch, stop); other hosts do not */
+    memset(&raw, 0, sizeof raw);
+    strcpy(raw.id, "man:u1"); strcpy(raw.url, "http://{host}:1/"); raw.check_type = CHECK_HTTP; raw.check_port = titled_port;
+    CHECK(disc_overlay(&raw, &out, &m) == 0 && !strcmp(out.sig, "titled"));
+    strcpy(raw.url, "http://10.0.0.9:1/"); CHECK(disc_overlay(&raw, &out, &m) == 0 && !out.sig[0]);
+    c->ntiles = 0;
+}
+
 static void t_net(void) {
     char ip[48];
     if (!netif_ip(ip, sizeof ip)) { printf("SKIP network tests: no non-loopback IPv4 interface\n"); return; }
@@ -262,18 +296,16 @@ static void t_net(void) {
         if (!strcmp(t[i].id, "sig:elfldr")) seen |= 4;
         /* the plain service is recognised by title + server although its port is not in the signature */
         if (!strcmp(t[i].id, "sig:titled") && m[i].port == plain.port && !strcmp(m[i].title, "My Tool") && strstr(t[i].url, "http://{host}:")) seen |= 8;
-        if (!strcmp(t[i].id, unk_tel) && t[i].hidden && !t[i].url[0]) seen |= 16;
+        if (!strcmp(t[i].id, unk_tel) && !t[i].hidden && m[i].unknown && !t[i].url[0]) seen |= 16;
         CHECK(m[i].port != lo.port);
     }
     if (n != 5 || seen != 31) { printf("n=%d seen=%d\n", n, seen); for (int i = 0; i < n; i++) printf("  %s port=%d hidden=%d url=%s title=%s new=%d ct=%d\n", t[i].id, m[i].port, t[i].hidden, t[i].url, m[i].title, m[i].is_new, t[i].check_type); }
     CHECK(n == 5 && seen == 31);
-    c->s.show_unknown = 1;
-    n = disc_tiles(c, t, m, DISC_MAX);
-    for (int i = 0; i < n; i++) if (m[i].unknown) CHECK(!t[i].hidden);
     /* a config tile with the signature covers the found one */
     snprintf(c->tiles[0].id, sizeof c->tiles[0].id, "sig:tr"); snprintf(c->tiles[0].sig, sizeof c->tiles[0].sig, "tr"); c->ntiles = 1;
     CHECK(disc_tiles(c, t, m, DISC_MAX) == 4);
     c->ntiles = 0;
+    t_overlay(c, plain.port, tel.port);
     char sp[300]; snprintf(sp, sizeof sp, "%s/state.json", dir);
     struct stat st; CHECK(!stat(sp, &st) && st.st_size > 20);
     /* service goes away: present = 0, still listed (not 24 h yet) */
@@ -305,17 +337,20 @@ static void t_net(void) {
     fake_stop(&fresh);
     char lo_id[16]; snprintf(lo_id, sizeof lo_id, "unk:%d", lo.port);
     CHECK(!disc_get(c, lo_id, &t[0], &m[0]));
-    /* fix3: another ps5-dash copy (X-PS5Dash header) is "self", never unknown; hidden unless show_unknown */
+    /* fix3: another ps5-dash copy (X-PS5Dash header) is "self", never unknown */
     fake_t other;
     CHECK(!fake_start(&other, F_HTTP, a, "HTTP/1.0 200 OK\r\nX-PS5Dash: 1\r\nContent-Type: text/html\r\n\r\n<title>ps5-dash</title>"));
-    c->s.extra_ports[0] = other.port; c->s.nextra = 1; c->s.show_unknown = 0; disc_set_user(c, 10000);
+    fake_t other2;   /* a second copy must not hide the first one */
+    CHECK(!fake_start(&other2, F_HTTP, a, "HTTP/1.0 200 OK\r\nX-PS5Dash: 1\r\n\r\n<title>ps5-dash</title>"));
+    c->s.extra_ports[0] = other.port; c->s.extra_ports[1] = other2.port; c->s.nextra = 2; disc_set_user(c, 10000);
     disc_scan_now(0);
-    char self_id[20]; snprintf(self_id, sizeof self_id, "self:%d", other.port);
-    CHECK(disc_get(c, self_id, &t[0], &m[0]) && m[0].self && !m[0].unknown && t[0].hidden && strstr(t[0].name, "other copy"));
+    char self_id[20]; snprintf(self_id, sizeof self_id, "self:%d", other2.port);
+    CHECK(disc_get(c, self_id, &t[0], &m[0]) && m[0].self);
+    fake_stop(&other2);
+    snprintf(self_id, sizeof self_id, "self:%d", other.port);
+    CHECK(disc_get(c, self_id, &t[0], &m[0]) && m[0].self && !m[0].unknown && !t[0].hidden && strstr(t[0].name, "other copy"));
     char unk_o[20]; snprintf(unk_o, sizeof unk_o, "unk:%d", other.port);
     CHECK(!disc_get(c, unk_o, &t[0], &m[0]));
-    c->s.show_unknown = 1;
-    CHECK(disc_get(c, self_id, &t[0], &m[0]) && !t[0].hidden);
     fake_stop(&other);
     CHECK(disc_ignored_port(10003, PR_TCP, "") && disc_ignored_port(51413, PR_TCP, "") && disc_ignored_port(41800, PR_BANNER, ""));
     CHECK(!disc_ignored_port(10003, PR_HTTP, "") && !disc_ignored_port(10003, PR_TCP, "x") && !disc_ignored_port(9050, PR_TCP, ""));

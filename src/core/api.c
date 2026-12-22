@@ -60,11 +60,36 @@ static void api_notice_clear(const char *code) {
     registry_bump();
 }
 
-/* ---- runtime tile (cfg lock held) ---- */
+/* ---- runtime tile (cfg lock held) ----
+   One model for every tile: `t` is the effective tile (stored edits over the found service over the signature),
+   `raw` the config entry or NULL for a found service without edits. */
+typedef struct { cfg_tile_t t; const cfg_tile_t *raw; disc_meta_t meta; int live; } rtile_t;
+
+/* config entry -> effective tile; 0 = nothing to show (only a place is stored, the service is not there) */
+static int rtile_cfg(const cfg_tile_t *raw, rtile_t *o) {
+    cfg_tile_t eff;
+    o->raw = raw;
+    o->live = disc_overlay(raw, &eff, &o->meta);
+    registry_resolve(&eff, &o->t);
+    return o->live >= 0;
+}
+/* any tile by id, found or stored; 0 = no such tile */
+static int rtile_get(const char *id, rtile_t *o) {
+    int i = cfg_tile_find(g_cfg, id);
+    if (i >= 0 && rtile_cfg(&g_cfg->tiles[i], o)) return 1;
+    cfg_tile_t d;
+    if (!disc_get(g_cfg, id, &d, &o->meta)) return 0;
+    o->raw = NULL; o->live = 1;
+    registry_resolve(&d, &o->t);
+    return 1;
+}
+
 static void disc_meta_json(jbuf_t *j, const disc_meta_t *m);
-static void tile_runtime_json(jbuf_t *j, const cfg_tile_t *raw, const disc_meta_t *dm) {
-    cfg_tile_t t;
-    registry_resolve(raw, &t);
+static void tile_runtime_json(jbuf_t *j, const rtile_t *rt) {
+    const cfg_tile_t t = rt->t, *raw = rt->raw;
+    int manual = cfg_tile_manual(&t);
+    /* a found service without a signature stays "unknown" until the user names it or puts it into a group */
+    int unknown = !manual && strncmp(t.id, "sig:", 4) && !(t.sig[0] && strcmp(t.sig, DISC_SELF_SIG)) && !(raw && (raw->name[0] || raw->group[0]));
     health_t h; memset(&h, 0, sizeof h); h.rtt_ms = -1;
     int has = registry_health(t.id, &h);
     jb_obj_begin(j);
@@ -73,33 +98,31 @@ static void tile_runtime_json(jbuf_t *j, const cfg_tile_t *raw, const disc_meta_
     jb_kv_str(j, "icon", t.icon[0] ? t.icon : NULL);
     jb_kv_str(j, "url", t.url);
     jb_kv_str(j, "state", has ? health_state_name(h.state) : "unknown");
-    if (has && h.rtt_ms >= 0) jb_kv_int(j, "rttMs", h.rtt_ms); else jb_kv_raw(j, "rttMs", NULL);
     if (has && h.state == HS_OFFLINE) jb_kv_int(j, "lastStatus", h.status); else jb_kv_raw(j, "lastStatus", NULL);
     int pm_launch = 0;
     jbuf_t pm; jb_init(&pm);
-    pldmgr_tile_json(&pm, t.pm_id, has && h.state == HS_ONLINE, &pm_launch);
+    pldmgr_tile_json(&pm, t.pm_id, has && (h.state == HS_ONLINE || h.state == HS_CHECKING), &pm_launch);
     jb_kv_str(j, "pm_id", t.pm_id[0] ? t.pm_id : NULL);
     char icf[80], icu[96];
     if (pldmgr_icon_file(t.pm_id, icf, sizeof icf)) { snprintf(icu, sizeof icu, "/icon/pm/%s", icf); jb_kv_str(j, "pm_icon", icu); }
     else jb_kv_raw(j, "pm_icon", NULL);
     jb_kv_raw(j, "pm", pm.oom ? NULL : pm.buf);
     jb_free(&pm);
-    jb_kv_str(j, "source", dm ? "discovered" : raw->sig[0] ? "signature" : "manual");
-    jb_kv_str(j, "signatureId", raw->sig[0] ? raw->sig : NULL);
+    jb_kv_str(j, "kind", manual ? "manual" : unknown ? "unknown" : "service");
+    jb_kv_str(j, "signatureId", t.sig[0] ? t.sig : NULL);
     jb_key(j, "check"); jb_obj_begin(j);
     jb_kv_str(j, "type", t.check_type == CHECK_HTTP ? "http" : "none"); jb_kv_int(j, "port", t.check_port); jb_kv_str(j, "path", t.check_path);
     jb_key(j, "expect"); jb_arr_begin(j);
     for (int i = 0; i < t.nexpect; i++) { jb_val_comma(j); jb_printf(j, "%d", t.expect[i]); }
     jb_arr_end(j); jb_obj_end(j);
-    jb_kv_bool(j, "pinned", t.pinned); jb_kv_bool(j, "hidden", t.hidden); jb_kv_int(j, "order", t.order);
+    jb_kv_bool(j, "edited", !manual && raw && cfg_tile_edited(raw)); jb_kv_bool(j, "hidden", t.hidden); jb_kv_int(j, "order", t.order);
     jb_kv_str(j, "groupId", t.group[0] ? t.group : NULL);
-    if (dm) disc_meta_json(j, dm);
+    if (rt->live > 0) disc_meta_json(j, &rt->meta);
     jb_key(j, "actions"); jb_obj_begin(j);
     jb_kv_bool(j, "open", t.url[0] != 0); jb_kv_bool(j, "launch", pm_launch);
     char proc[96];
-    jb_kv_bool(j, "stop", has && h.state == HS_ONLINE && registry_sig_process(raw->sig, proc, sizeof proc) && pldmgr_installed(t.pm_id));
-    jb_kv_bool(j, "edit", 1);
-    jb_kv_bool(j, "pin", dm != NULL); jb_kv_bool(j, "unpin", !dm && raw->sig[0]);
+    jb_kv_bool(j, "stop", has && h.state == HS_ONLINE && registry_sig_process(t.sig, proc, sizeof proc) && pldmgr_installed(t.pm_id));
+    jb_kv_bool(j, "hide", !manual); jb_kv_bool(j, "delete", manual);
     jb_obj_end(j);
     jb_obj_end(j);
 }
@@ -132,6 +155,7 @@ static void state_etag(char *out, size_t cap) { snprintf(out, cap, "W/\"s%ld-c%l
 
 static void disc_tiles_json(jbuf_t *j);
 static int extra_tiles(const cfg_t *c, cfg_tile_t *out, int max);
+static int overlay_tile(const cfg_tile_t *raw, cfg_tile_t *out);
 static void state_json(jbuf_t *j) {
     char etag[64]; state_etag(etag, sizeof etag);
     jb_obj_begin(j);
@@ -148,7 +172,10 @@ static void state_json(jbuf_t *j) {
     }
     jb_arr_end(j);
     jb_key(j, "tiles"); jb_arr_begin(j);
-    for (int i = 0; i < g_cfg->ntiles; i++) { jb_val_comma(j); tile_runtime_json(j, &g_cfg->tiles[i], NULL); }
+    for (int i = 0; i < g_cfg->ntiles; i++) {
+        rtile_t rt;
+        if (rtile_cfg(&g_cfg->tiles[i], &rt)) { jb_val_comma(j); tile_runtime_json(j, &rt); }
+    }
     disc_tiles_json(j);
     jb_arr_end(j);
     jb_key(j, "scan"); disc_scan_json(j);
@@ -163,20 +190,18 @@ static void state_json(jbuf_t *j) {
 static void on_tile_change(const char *id) {
     jbuf_t j; jb_init(&j);
     pthread_mutex_lock(&g_mu);
-    int i = cfg_tile_find(g_cfg, id);
-    static cfg_tile_t dt; static disc_meta_t dmeta;   /* under g_mu */
-    int disc = i < 0 && disc_get(g_cfg, id, &dt, &dmeta);
-    if (i >= 0 || disc) {
+    rtile_t rt;
+    int found = rtile_get(id, &rt);
+    if (found) {
         char etag[64]; state_etag(etag, sizeof etag);
         jb_obj_begin(&j); jb_kv_str(&j, "etag", etag);
         jb_key(&j, "tiles"); jb_arr_begin(&j); jb_val_comma(&j);
-        if (disc) tile_runtime_json(&j, &dt, &dmeta); else tile_runtime_json(&j, &g_cfg->tiles[i], NULL);
+        tile_runtime_json(&j, &rt);
         jb_arr_end(&j);
         jb_obj_end(&j);
-        i = 0;
     }
     pthread_mutex_unlock(&g_mu);
-    if (i >= 0 && !j.oom) sse_publish("state", j.buf);
+    if (found && !j.oom) sse_publish("state", j.buf);
     jb_free(&j);
 }
 
@@ -399,7 +424,8 @@ static void h_export(http_conn_t *c, const http_req_t *r) {
 
 static void send_tile(http_conn_t *c, int code, int idx) {   /* lock held */
     jbuf_t j; jb_init(&j);
-    jb_obj_begin(&j); jb_kv_int(&j, "rev", g_cfg->rev); jb_key(&j, "tile"); tile_runtime_json(&j, &g_cfg->tiles[idx], NULL); jb_obj_end(&j);
+    rtile_t rt; rtile_cfg(&g_cfg->tiles[idx], &rt);
+    jb_obj_begin(&j); jb_kv_int(&j, "rev", g_cfg->rev); jb_key(&j, "tile"); tile_runtime_json(&j, &rt); jb_obj_end(&j);
     send_jbuf(c->fd, code, &j, NULL);
 }
 
@@ -432,6 +458,60 @@ static void h_tiles_post(http_conn_t *c, const http_req_t *r) {
     jp_free(b);
 }
 
+/* index of the config entry for a tile that can be changed: the existing one, or a new empty one in nc for a found
+   service (only its place is taken over; the change itself is applied by the caller). -1 no such tile, -2 full */
+static int tile_entry(cfg_t *nc, const char *id) {
+    int idx = cfg_tile_find(nc, id);
+    if (idx >= 0) return idx;
+    cfg_tile_t d; disc_meta_t m;
+    if (!disc_get(g_cfg, id, &d, &m)) return -1;
+    if (nc->ntiles >= CFG_MAX_TILES) return -2;
+    cfg_tile_t *t = &nc->tiles[nc->ntiles];
+    memset(t, 0, sizeof *t);
+    snprintf(t->id, sizeof t->id, "%s", d.id);
+    snprintf(t->sig, sizeof t->sig, "%s", d.sig);
+    t->order = d.order;
+    return nc->ntiles++;
+}
+
+static void tile_entry_error(http_conn_t *c, int idx, const char *id) {
+    if (idx == -1) http_send_error_detail(c->fd, 404, "no_such_tile", id);
+    else http_send_error_detail(c->fd, 409, "too_many_tiles", "64 tiles max");
+}
+
+/* PUT layout {"tiles": [{id, order, groupId}], "groups"?: [...], "rev"?}: places of any tiles and the group list in
+   one save */
+static void h_layout(http_conn_t *c, const http_req_t *r) {
+    jnode_t *b = body_json(c, r);
+    if (!b) return;
+    char err[160] = "";
+    const jnode_t *ts = jp_get(b, "tiles"), *gs = jp_get(b, "groups");
+    pthread_mutex_lock(&g_mu);
+    cfg_t *nc = rev_ok(c, b) ? cfg_copy() : NULL;
+    int bad = 0;
+    if (nc && ts && ts->t != JN_ARR) { snprintf(err, sizeof err, "tiles: expected array"); bad = 1; }
+    if (nc && !bad && gs) bad = cfg_groups_from_json(nc, gs, err, sizeof err) != 0;
+    for (const jnode_t *e = nc && !bad && ts ? ts->child : NULL; e && !bad; e = e->next) {
+        const char *id = jp_str(e, "id", ""), *gid = jp_str(e, "groupId", "");
+        const jnode_t *o = jp_get(e, "order");
+        if (!jp_is_int(o) || o->n < 0 || o->n > 100000) { snprintf(err, sizeof err, "order: expected integer 0..100000"); bad = 1; break; }
+        int idx = tile_entry(nc, id), k = 0;
+        if (idx == -1) continue;                     /* gone meanwhile: the rest is still saved */
+        if (idx < 0) { tile_entry_error(c, idx, id); free(nc); nc = NULL; break; }
+        while (k < nc->ngroups && strcmp(nc->groups[k].id, gid)) k++;
+        nc->tiles[idx].order = (int)o->n;
+        snprintf(nc->tiles[idx].group, sizeof nc->tiles[idx].group, "%s", k < nc->ngroups ? gid : "");
+    }
+    if (nc && bad) http_send_error_detail(c->fd, 422, "invalid", err);
+    else if (nc && !commit(c, nc)) {
+        char d[64]; snprintf(d, sizeof d, "{\"ok\":true,\"rev\":%ld}", g_cfg->rev);
+        http_send_json(c->fd, 200, d);
+    }
+    pthread_mutex_unlock(&g_mu);
+    free(nc);
+    jp_free(b);
+}
+
 static void tile_pm_launch(http_conn_t *c, const http_req_t *r, const char *id);
 static void tile_stop(http_conn_t *c, const char *id);
 
@@ -454,15 +534,16 @@ static void h_tile_item(http_conn_t *c, const http_req_t *r) {
     if (!strcmp(r->method, "PATCH") && !(b = body_json(c, r))) return;
     char err[160];
     pthread_mutex_lock(&g_mu);
-    int idx = cfg_tile_find(g_cfg, id);
-    cfg_t *nc = NULL;
-    if (idx < 0) http_send_error_detail(c->fd, 404, "no_such_tile", id);
-    else if ((!b || rev_ok(c, b)) && (nc = cfg_copy())) {
+    cfg_t *nc = !b || rev_ok(c, b) ? cfg_copy() : NULL;
+    int idx = !nc ? 0 : b ? tile_entry(nc, id) : cfg_tile_find(nc, id);
+    if (idx < 0) tile_entry_error(c, idx, id);
+    else if (nc) {
+        char keep[sizeof nc->tiles[0].id]; snprintf(keep, sizeof keep, "%s", nc->tiles[idx].id);
         if (b) {
             const jnode_t *t = jp_get(b, "tile");
             if (cfg_tile_from_json(&nc->tiles[idx], t ? t : b, 1, err, sizeof err)) {
                 http_send_error_detail(c->fd, 422, "invalid", err); free(nc); nc = NULL;
-            } else snprintf(nc->tiles[idx].id, sizeof nc->tiles[idx].id, "%s", g_cfg->tiles[idx].id);  /* id is immutable */
+            } else snprintf(nc->tiles[idx].id, sizeof nc->tiles[idx].id, "%s", keep);  /* id is immutable */
             if (nc && !commit(c, nc)) send_tile(c, 200, idx);
         } else {
             memmove(&nc->tiles[idx], &nc->tiles[idx + 1], sizeof(cfg_tile_t) * (size_t)(nc->ntiles - idx - 1));
@@ -484,14 +565,14 @@ static void tile_pm_launch(http_conn_t *c, const http_req_t *r, const char *id) 
     char slot[128] = "", pm_id[PM_ID_MAX] = "", task[16] = "";
     http_query_get(r->query, "slot", slot, sizeof slot);
     pthread_mutex_lock(&g_mu);
-    int idx = cfg_tile_find(g_cfg, id), online = 0;
-    if (idx >= 0) {
-        cfg_tile_t t; registry_resolve(&g_cfg->tiles[idx], &t);
-        snprintf(pm_id, sizeof pm_id, "%s", t.pm_id);
-        health_t h; online = registry_health(t.id, &h) && h.state == HS_ONLINE;
+    rtile_t rt;
+    int found = rtile_get(id, &rt), online = 0;
+    if (found) {
+        snprintf(pm_id, sizeof pm_id, "%s", rt.t.pm_id);
+        health_t h; online = registry_health(id, &h) && h.state == HS_ONLINE;
     }
     pthread_mutex_unlock(&g_mu);
-    if (idx < 0) { http_send_error_detail(c->fd, 404, "no_such_tile", id); return; }
+    if (!found) { http_send_error_detail(c->fd, 404, "no_such_tile", id); return; }
     const char *err = NULL;
     int code = pldmgr_launch(id, pm_id, online, slot, task, sizeof task, &err);
     if (code == 202) {
@@ -501,22 +582,22 @@ static void tile_pm_launch(http_conn_t *c, const http_req_t *r, const char *id) 
 }
 
 
-/* POST tiles/{id}/stop: end the payload's process (pstop.h). Only config tiles from a signature with match.process,
+/* POST tiles/{id}/stop: end the payload's process (pstop.h). Only tiles with a signature that has match.process,
    bound to an installed Payload Manager payload and online. 200 {"ok":true,"stopped":N}; 409 not_stoppable |
    not_running | stop_unavailable (no process list) | stop_refused (guards); 500 stop_failed */
 static void tile_stop(http_conn_t *c, const char *id) {
     char pat[96] = "", pm_id[PM_ID_MAX] = "";
-    int online = 0, idx;
+    int online = 0;
+    rtile_t rt;
     pthread_mutex_lock(&g_mu);
-    idx = cfg_tile_find(g_cfg, id);
-    if (idx >= 0) {
-        cfg_tile_t t; registry_resolve(&g_cfg->tiles[idx], &t);
-        registry_sig_process(g_cfg->tiles[idx].sig, pat, sizeof pat);
-        snprintf(pm_id, sizeof pm_id, "%s", t.pm_id);
-        health_t h; online = registry_health(t.id, &h) && h.state == HS_ONLINE;
+    int found = rtile_get(id, &rt);
+    if (found) {
+        registry_sig_process(rt.t.sig, pat, sizeof pat);
+        snprintf(pm_id, sizeof pm_id, "%s", rt.t.pm_id);
+        health_t h; online = registry_health(id, &h) && h.state == HS_ONLINE;
     }
     pthread_mutex_unlock(&g_mu);
-    if (idx < 0) { http_send_error_detail(c->fd, 404, "no_such_tile", id); return; }
+    if (!found) { http_send_error_detail(c->fd, 404, "no_such_tile", id); return; }
     if (!pat[0] || !pldmgr_installed(pm_id)) { http_send_error(c->fd, 409, "not_stoppable"); return; }
     if (!online) { http_send_error(c->fd, 409, "not_running"); return; }
     static int pids[256]; static char names[256][PLAT_COMM_MAX];   /* one stop at a time (g_stop_mu) */
@@ -537,12 +618,16 @@ static void tile_stop(http_conn_t *c, const char *id) {
     }
 }
 
-/* pm_ids of all tiles (signature pm_id or manual binding), deduplicated; called by the pldmgr thread */
+/* pm_ids of all tiles, stored and found (signature pm_id or own binding), deduplicated; called by the pldmgr thread */
 static int api_pm_ids(char (*ids)[PM_ID_MAX], int max) {
+    static cfg_tile_t dt[DISC_MAX]; static disc_meta_t dm[DISC_MAX];   /* under g_mu */
     int n = 0;
     pthread_mutex_lock(&g_mu);
-    for (int i = 0; g_cfg && i < g_cfg->ntiles && n < max; i++) {
-        cfg_tile_t t; registry_resolve(&g_cfg->tiles[i], &t);
+    int nd = g_cfg ? disc_tiles(g_cfg, dt, dm, DISC_MAX) : 0;
+    for (int i = 0; g_cfg && i < g_cfg->ntiles + nd && n < max; i++) {
+        cfg_tile_t t;
+        if (i >= g_cfg->ntiles) registry_resolve(&dt[i - g_cfg->ntiles], &t);
+        else { rtile_t rt; if (!rtile_cfg(&g_cfg->tiles[i], &rt)) continue; t = rt.t; }
         if (!t.pm_id[0]) continue;
         int dup = 0;
         for (int k = 0; k < n && !dup; k++) dup = !strcmp(ids[k], t.pm_id);
@@ -631,7 +716,7 @@ const http_route_t api_routes[] = {
     { "POST",   "/api/v1/tiles/*",       h_tile_item },
     { "GET",    "/api/v1/diag",          h_diag },
     { "POST",   "/api/v1/scan",          h_scan },
-    { "POST",   "/api/v1/discovered/*",  h_discovered },
+    { "PUT",    "/api/v1/layout",        h_layout },
     { "POST",   "/api/v1/settings/reset", h_settings_reset },
     { "GET",    "/api/v1/pm/catalog",    h_pm_catalog },
     { "POST",   "/api/v1/icons",         media_h_icon_upload },
@@ -675,6 +760,7 @@ void api_init(const api_ctx_t *ctx, const char *data_dir) {
     else if (rc == CFG_NEWER) api_notice("config_newer", notice);
     registry_on_change(on_tile_change);
     registry_set_extra(extra_tiles);
+    registry_set_overlay(overlay_tile);
     media_init(data_dir);
     fspick_init();
     pthread_mutex_lock(&g_mu);

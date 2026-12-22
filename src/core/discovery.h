@@ -3,8 +3,9 @@
    process rejected: S2 FAIL on 12.60), B (quick scan of known ports at
    start, every scan_interval_s and on request; full 1-65535 only on request) and C (probe + signature match).
    Keeps what was found in memory and in <data>/state.json and turns it into runtime tiles the config does not
-   already have ("sig:<id>" for recognised services, "unk:<port>" for unknown ones - hidden unless show_unknown).
-   A found tile that is not pinned and has not been seen for 24 h is `inactive`. Thread-safe. */
+   already have ("sig:<id>" for recognised services, "unk:<port>" for unknown ones). The config keeps only what the
+   user changed about them (disc_overlay adds the rest). A found service without edits that has not been seen for
+   24 h is `inactive`. Thread-safe. */
 #ifndef PS5DASH_DISCOVERY_H
 #define PS5DASH_DISCOVERY_H
 #include "config.h"
@@ -21,7 +22,7 @@
 typedef struct {
     int port, kind;              /* kind: PR_* from svcprobe.h */
     int unknown, is_new, inactive, present;
-    int self;                    /* another ps5-dash copy (answers with X-PS5Dash): shown only with show_unknown */
+    int self;                    /* another ps5-dash copy (answers with X-PS5Dash): listed with the unknown services */
     char title[128];
     long long first_seen, last_seen;
 } disc_meta_t;
@@ -39,9 +40,13 @@ void disc_on_netif(void (*cb)(void));
 void disc_scan_json(jbuf_t *j);
 /* runtime tiles for found services the config does not cover; returns the count */
 int disc_tiles(const cfg_t *c, cfg_tile_t *out, disc_meta_t *meta, int max);
-/* tile (as disc_tiles builds it) by id; 1 if found */
 /* 1 = never listed: silent sockets in our own port range, Transmission's BitTorrent peer ports */
 int disc_ignored_port(int port, int kind, const char *sig);
+/* config tile -> effective tile: a found service fills what the user did not change (address, check, signature).
+   1 = the service is known to discovery (meta filled), 0 = not, -1 = nothing to show (only a place is stored and the
+   service is not there) */
+int disc_overlay(const cfg_tile_t *raw, cfg_tile_t *out, disc_meta_t *meta);
+/* found tile (as disc_tiles builds it) by id; 1 if found */
 int disc_get(const cfg_t *c, const char *id, cfg_tile_t *out, disc_meta_t *meta);
 /* host tests: run one scan synchronously (no thread needed); returns the number of found services */
 int disc_scan_now(int full);

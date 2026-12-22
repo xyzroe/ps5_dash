@@ -18,16 +18,17 @@
 enum { CHECK_NONE = 0, CHECK_HTTP = 2 };
 
 typedef struct {
-    char id[40];            /* "man:u1" (manual) or "sig:<signature id>" */
+    char id[40];            /* "man:u1" (added by hand); "sig:<signature id>" / "unk:<port>" / "self:<port>": edits of a
+                               found service - only the changed fields are stored, the rest stays empty */
     char sig[48];           /* signatureId or "" */
     char name[CFG_NAME_MAX];/* JSON object, "" = none (signature name is used) */
     char url[256];
     char icon[96];
-    int check_type, check_port;
+    int check_type, check_port;   /* CHECK_NONE with port 0 = not set (automatic); with a port = switched off */
     char check_path[128];
     int expect[8], nexpect; /* empty = any status < 500 */
     char pm_id[48];
-    int pinned, hidden, order;
+    int hidden, order;
     char group[32];
 } cfg_tile_t;
 
@@ -43,7 +44,7 @@ typedef struct {
     char header_color[8];   /* "auto" or #rrggbb: text colour of the header (schema 2) */
     char icon_source[8];    /* default tile icon: "pm" (Payload Manager catalog icon) | "builtin" (glyph by keywords) */
     int tile_alpha;         /* tile background opacity in %, 40..100 (M4) */
-    int health_interval_s, scan_interval_s, show_offline, show_unknown;
+    int health_interval_s, scan_interval_s, show_offline;
     int extra_ports[CFG_MAX_PORTS], nextra, exclude_ports[CFG_MAX_PORTS], nexclude;
 } cfg_settings_t;
 
@@ -73,6 +74,12 @@ void cfg_write_json(jbuf_t *j, const cfg_t *c);
 void cfg_settings_json(jbuf_t *j, const cfg_settings_t *s);
 void cfg_tile_json(jbuf_t *j, const cfg_tile_t *t);
 int cfg_tile_find(const cfg_t *c, const char *id);   /* index or -1 */
+/* 1 = added by hand (not an edit of a found service) */
+int cfg_tile_manual(const cfg_tile_t *t);
+/* 1 = the user changed something besides place and visibility */
+int cfg_tile_edited(const cfg_tile_t *t);
+/* replaces the group list; tiles of groups that are gone become ungrouped */
+int cfg_groups_from_json(cfg_t *c, const jnode_t *g, char *err, size_t cap);
 
 enum { CFG_LOADED = 0, CFG_DEFAULTS = 1, CFG_FROM_BAK = 2, CFG_BROKEN = 3, CFG_NEWER = 4, CFG_REPAIRED = 5 };
 /* loads <dir>/config.json (falls back to .bak). notice gets a human-readable reason for non-0 results.
