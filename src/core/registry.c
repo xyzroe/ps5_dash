@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "registry.h"
+#include "life.h"
+#include "pstop.h"
 #include "jsonp.h"
 #include "log.h"
 #include <pthread.h>
@@ -12,7 +14,8 @@ typedef struct {
     char id[40];
     reg_job_t job;
     health_t h;
-    int busy;
+    int busy, force;                 /* force: a user refresh is waiting for the next check */
+    char proc[96];                   /* match.process of the signature */
 } entry_t;
 
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
@@ -118,13 +121,14 @@ void registry_sync(const cfg_t *c) {
         snprintf(e->job.path, sizeof e->job.path, "%s", t.check_path);
         e->job.nexpect = t.nexpect; memcpy(e->job.expect, t.expect, sizeof e->job.expect);
         e->h.state = HS_CHECKING; e->h.rtt_ms = -1;
+        registry_sig_process(t.sig, e->proc, sizeof e->proc);
     }
     pthread_mutex_lock(&mu);
     g_gen++;
     for (int i = 0; i < nn; i++) {
         next[i].job.gen = g_gen;
         for (int k = 0; k < g_n; k++)
-            if (!strcmp(g_e[k].id, next[i].id) && same_job(&g_e[k].job, &next[i].job)) { next[i].h = g_e[k].h; break; }
+            if (!strcmp(g_e[k].id, next[i].id) && same_job(&g_e[k].job, &next[i].job)) { next[i].h = g_e[k].h; next[i].force = g_e[k].force; break; }
     }
     memcpy(g_e, next, sizeof(entry_t) * (size_t)nn);
     g_n = nn;
@@ -132,15 +136,31 @@ void registry_sync(const cfg_t *c) {
     pthread_mutex_unlock(&mu);
 }
 
+/* tiles in a transition first, then the longest waiting */
+static long long rank(const entry_t *e) { return e->h.phase == HP_STARTING || e->h.phase == HP_STOPPING ? -1 : e->h.next_ms; }
+
 int registry_next_due(long long now, reg_job_t *job) {
     int found = 0;
     pthread_mutex_lock(&mu);
     int best = -1;
     for (int i = 0; i < g_n; i++)
-        if (!g_e[i].busy && g_e[i].h.next_ms <= now && (best < 0 || g_e[i].h.next_ms < g_e[best].h.next_ms)) best = i;
-    if (best >= 0) { g_e[best].busy = 1; *job = g_e[best].job; found = 1; }
+        if (!g_e[i].busy && g_e[i].h.next_ms <= now && (best < 0 || rank(&g_e[i]) < rank(&g_e[best]))) best = i;
+    if (best >= 0) { g_e[best].busy = 1; g_e[best].h.force = g_e[best].force; g_e[best].force = 0; *job = g_e[best].job; found = 1; }
     pthread_mutex_unlock(&mu);
     return found;
+}
+
+static void log_transition(const char *id, const health_t *was, const health_t *h, long long now) {
+    if (was->phase == HP_STARTING && h->phase == HP_NONE && h->state == HS_ONLINE)
+        life_event(id, "online", "online after %lld ms", now - was->phase_ms);
+    else if (was->phase == HP_STARTING && h->phase == HP_FAILED)
+        life_event(id, "failed", "did not start: %s (%lld ms, last status %d)", h->reason, now - was->phase_ms, h->status);
+    else if (was->phase == HP_STARTING && h->phase == HP_NONE)
+        life_event(id, "offline", "process appeared but no answer after %lld ms", now - was->phase_ms);
+    else if (was->phase == HP_NONE && h->phase == HP_STARTING && h->quiet)
+        life_event(id, "starting", "process %d appeared -> starting", h->pid);
+    else if (was->phase == HP_STOPPING && h->phase == HP_NONE && h->state == HS_OFFLINE)
+        life_event(id, "offline", "offline after %lld ms", now - was->phase_ms);
 }
 
 void registry_report(const char *id, unsigned gen, int ok, int rtt, int status, long long now) {
@@ -151,8 +171,12 @@ void registry_report(const char *id, unsigned gen, int ok, int rtt, int status, 
         g_e[i].busy = 0;
         if (g_e[i].job.gen != gen) break;                /* config changed meanwhile */
         int old_rtt = g_e[i].h.rtt_ms;
+        health_t was = g_e[i].h;
         changed = health_step(&g_e[i].h, ok, rtt, status, now, g_iv);
-        if (changed) lg("health: %s %s (port %d, status %d)", id, health_state_name(g_e[i].h.state), g_e[i].job.port, status);
+        const health_t *h = &g_e[i].h;
+        if (g_e[i].force) g_e[i].h.next_ms = 0;          /* asked for while this check was running */
+        if (changed) lg("health: %s %s (port %d, status %d)", id, health_view(h), g_e[i].job.port, status);
+        log_transition(id, &was, h, now);
         if (changed || (old_rtt >= 0 && rtt >= 0 && (rtt / 50) != (old_rtt / 50))) { g_rev++; changed = 1; }
         break;
     }
@@ -162,8 +186,69 @@ void registry_report(const char *id, unsigned gen, int ok, int rtt, int status, 
 
 void registry_recheck(const char *id) {
     pthread_mutex_lock(&mu);
-    for (int i = 0; i < g_n; i++) if (!strcmp(g_e[i].id, id)) { g_e[i].h.next_ms = 0; break; }
+    for (int i = 0; i < g_n; i++) if (!strcmp(g_e[i].id, id)) { g_e[i].h.next_ms = 0; g_e[i].force = 1; break; }
     pthread_mutex_unlock(&mu);
+}
+
+void registry_recheck_all(void) {
+    pthread_mutex_lock(&mu);
+    for (int i = 0; i < g_n; i++) { g_e[i].h.next_ms = 0; g_e[i].force = 1; }
+    pthread_mutex_unlock(&mu);
+}
+
+void registry_port_open(int port) {
+    pthread_mutex_lock(&mu);
+    for (int i = 0; i < g_n; i++) if (g_e[i].job.port == port && g_e[i].h.state == HS_OFFLINE) g_e[i].h.next_ms = 0;
+    pthread_mutex_unlock(&mu);
+}
+
+int registry_life(const char *id, void (*fn)(health_t *h, void *arg), void *arg) {
+    int found = 0, changed = 0;
+    pthread_mutex_lock(&mu);
+    for (int i = 0; i < g_n; i++) {
+        if (strcmp(g_e[i].id, id)) continue;
+        health_t was = g_e[i].h;
+        fn(&g_e[i].h, arg);
+        log_transition(id, &was, &g_e[i].h, health_now_ms());
+        changed = health_view(&was) != health_view(&g_e[i].h);
+        if (changed) g_rev++;
+        found = 1;
+        break;
+    }
+    pthread_mutex_unlock(&mu);
+    if (changed && g_cb) g_cb(id);
+    return found;
+}
+
+void registry_touch(const char *id) { registry_bump(); if (g_cb) g_cb(id); }
+
+static int in_transition(const health_t *h) { return h->phase == HP_STARTING || h->phase == HP_STOPPING; }
+int registry_transitions(void) {
+    int k = 0;
+    pthread_mutex_lock(&mu);
+    for (int i = 0; i < g_n; i++) k += in_transition(&g_e[i].h);
+    pthread_mutex_unlock(&mu);
+    return k;
+}
+
+int registry_procs(const int *pids, char (*names)[PLAT_COMM_MAX], const int *stats, int n, long long now) {
+    static char ch[REG_MAX][40];     /* only the life thread */
+    int nch = 0, k = 0;
+    pthread_mutex_lock(&mu);
+    for (int i = 0; i < g_n; i++) {
+        if (g_e[i].proc[0]) {
+            health_t was = g_e[i].h, *h = &g_e[i].h;
+            health_proc(h, pstop_live_pid(g_e[i].proc, pids, names, stats, n), now);
+            log_transition(g_e[i].id, &was, h, now);
+            if (health_view(&was) != health_view(h) || (was.proc == PROC_ALIVE) != (h->proc == PROC_ALIVE)) {
+                snprintf(ch[nch++], sizeof ch[0], "%s", g_e[i].id); g_rev++;
+            }
+        }
+        k += in_transition(&g_e[i].h);
+    }
+    pthread_mutex_unlock(&mu);
+    for (int i = 0; i < nch && g_cb; i++) g_cb(ch[i]);
+    return k;
 }
 
 int registry_health(const char *id, health_t *out) {

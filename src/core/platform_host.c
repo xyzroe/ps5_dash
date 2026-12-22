@@ -71,17 +71,33 @@ int plat_peer_pids(int *pids, int max) {
     return k;
 }
 int plat_kill(int pid, int sig) { return kill(pid, sig); }
-int plat_proc_pids(int *pids, char (*names)[PLAT_COMM_MAX], int max) {
-    const char *e = getenv("PS5DASH_TEST_PROCS");
-    if (!e || !*e) return -1;
+int plat_proc_stats(int *pids, char (*names)[PLAT_COMM_MAX], int *stats, int max) {
+    const char *e = getenv("PS5DASH_TEST_PROCS"), *fn = getenv("PS5DASH_TEST_PROCS_FILE");
+    char buf[2048] = "";
+    if (fn && *fn) {
+        FILE *f = fopen(fn, "r");
+        if (!f) return -1;
+        buf[fread(buf, 1, sizeof buf - 1, f)] = 0;
+        fclose(f);
+    } else if (e && *e) snprintf(buf, sizeof buf, "%s", e);
+    else return -1;
     int k = 0;
-    for (const char *p = e; *p && k < max;) {
-        int pid = 0, used = 0; char nm[PLAT_COMM_MAX];
-        if (sscanf(p, "%d:%23[^,]%n", &pid, nm, &used) != 2) break;
-        if (kill(pid, 0) == 0) { pids[k] = pid; snprintf(names[k], PLAT_COMM_MAX, "%s", nm); k++; }   /* alive only */
-        p += used; if (*p == ',') p++;
+    char *save = NULL;
+    for (char *p = strtok_r(buf, ",\n", &save); p && k < max; p = strtok_r(NULL, ",\n", &save)) {
+        int pid = 0, st = 0; char nm[PLAT_COMM_MAX];
+        if (sscanf(p, "%d:%23[^:]:%d", &pid, nm, &st) < 2 || kill(pid, 0)) continue;   /* alive only */
+        if (!st) {
+            int pp, nt; long fl; char x[64];
+            if (plat_proc_info(pid, &pp, &st, &fl, &nt, x, sizeof x)) continue;
+        }
+        if (st == 5) continue;
+        pids[k] = pid; stats[k] = st; snprintf(names[k++], PLAT_COMM_MAX, "%s", nm);
     }
     return k;
+}
+int plat_proc_pids(int *pids, char (*names)[PLAT_COMM_MAX], int max) {
+    int st[256];
+    return plat_proc_stats(pids, names, st, max < 256 ? max : 256);
 }
 int plat_proc_info(int pid, int *ppid, int *stat, long *flag, int *nthreads, char *name, size_t cap) {
     char cmd[96], line[512], st[16], comm[400];

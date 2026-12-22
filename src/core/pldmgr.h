@@ -24,6 +24,10 @@ void pldmgr_kick(void);
 /* called (outside pldmgr locks) whenever the cache changed; api bumps the state rev */
 void pldmgr_on_change(void (*cb)(void));
 
+/* begin: a launch was accepted (before its task runs); result (task thread): code NULL = Payload Manager started the
+   payload. No locks held */
+void pldmgr_on_launch(void (*begin)(const char *tile), void (*result)(const char *tile, const char *code, int elapsed_ms));
+
 /* state.pldmgr object */
 void pldmgr_state_json(jbuf_t *j);
 /* GET /api/v1/pm/catalog: {"payloads":[{id,name,installed}]} from PM's catalog (for binding a tile to a payload) */
@@ -33,7 +37,8 @@ int pldmgr_icon_file(const char *pm_id, char *file, size_t cap);
 const char *pldmgr_icon_dir(void);
 /* 1 if PM reported the payload as installed */
 int pldmgr_installed(const char *pm_id);
-/* tile part: writes the value of "pm" (object or null); launch = installed && !online && API usable */
+/* tile part: writes the value of "pm" (object or null); launch = installed && !online && API usable.
+   online: 1 yes, 0 not known (a launch in the last 20 s hides the button), -1 certainly not running */
 void pldmgr_tile_json(jbuf_t *j, const char *pm_id, int online, int *launch);
 
 /* POST tiles/{id}/launch: checks the cache and starts a task. Returns the HTTP status:
