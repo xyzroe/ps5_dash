@@ -184,7 +184,7 @@ test('settings export / import through the console disks; reset with confirmatio
       // footer: author, licence, repository link
       const f = d.querySelector('footer.foot');
       assert.match(f.textContent, /by xyzroe/);
-      assert.equal(f.querySelector('a.foot-link').getAttribute('href'), 'https://github.com/xyzroe/ps5-dash');
+      assert.equal(f.querySelector('a.foot-link').getAttribute('href'), 'https://github.com/xyzroe/ps5_dash');
     }
     mock.close();
   }
