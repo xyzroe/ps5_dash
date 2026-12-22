@@ -127,11 +127,18 @@ Task errors (`code` in SSE `task`) are PM's own codes (`busy`, `ambiguous_slot`,
 - `server.repo`: project page for the footer (build constant `REPO_URL`, Makefile).
 - Found tiles (discovery layer, M2) come after the config tiles: `source: "discovered"`, `pinned: false`,
   `actions.pin: true` and
-  `"discovery": {"port", "kind": "http|banner|tcp", "unknown", "new", "inactive", "present", "title", "firstSeen", "lastSeen"}`.
-  Ids: `sig:<signatureId>` (recognised) or `unk:<port>` (unknown: `name: null`, the client shows
-  "Unknown service :port"; `hidden: true` unless `settings.show_unknown`). A found service that the config already
+  `"discovery": {"port", "kind": "http|banner|tcp", "unknown", "new", "inactive", "present", "title", "guess", "firstSeen", "lastSeen"}`
+  (+ `"system": true` for a service of the console itself, e.g. Remote Play :9295; listed with the unknown ones).
+  Ids: `sig:<signatureId>` (recognised) or `unk:<port>` (unknown: `name` = the best name found in
+  the reply - page title, `X-App-Name`, auth realm, JSON `name`, metrics, `Server`, FTP/SSH banner - else "Maybe X (:port)"
+  when only the port fits signature `guess`, else `null`: the client shows "Unknown service :port"; `hidden: true` unless `settings.show_unknown`). A found service that the config already
   covers (same signature, or a config tile checking the same port) is not repeated. `inactive`: not pinned and not seen
   for 24 h (the UI puts it in a collapsed "Inactive" group); forgotten after 7 days.
+- `links` (every tile): `[{"port", "url", "name"}]` = other open web ports of the same service ("child ports", signature
+  `ports[1..]`), e.g. Transmission: tile :9091, link :9092 "Settings". They get no tile of their own. If only a child
+  port is open, the tile itself points at it.
+- `server.signatures`: exact number of signatures loaded (all confidence levels). It is a diagnostic number, not the
+  number of services that can be recognised without doubt.
 - `scan.status`: `idle` | `running`.
 - `shortcut.state`: `idle` | `running` | `installed` | `unchanged` | `removed` | `failed` | `timeout`; `hung: true` = an
   AppInstUtil call never returned, no further attempts until restart.
@@ -171,10 +178,18 @@ used only when no interface exists. Tile links: the UI replaces `{host}` with th
 - Level C: quiet ports (9020, 9021, 3232, 9081, 9090, 47991 and signatures with `quiet: true`) get a connect only -
   nothing is sent or read. Others: 300 ms banner wait without sending (FTP `220`, telnet), else one
   `GET <path> HTTP/1.0` (paths: `/` plus `match.http.path` of signatures listing the port), ≤ 32 KB within 1.5 s.
-- Match points: port listed in the signature, HTTP status (explicit, or implicit "< 500"), each `headers` regex,
-  `title`, `server`, `body` regexes, `banner` regex, `process` regex. A signature matches with ≥ `match.min`
-  (default 2) points, or when `match.http.strong` and all its explicit conditions hold; an explicit condition that
-  fails rules the signature out; quiet signatures match on their open port. Best score wins; a tie = unknown.
+- Never connected to, by scan, probe or health check: **9049**, the stop port of LiveShell (a bare connection stops it).
+- Recognition (`src/core/svcprobe.c`): **a port number alone never identifies a service.**
+  - *recognised* = a listed port + evidence, where evidence is one of: a page title in `match.titles` (regexes), an explicit
+    `match.http` condition (`headers`, `title`, `server`, `body`), `match.banner`, or a running process
+    (`match.process`). Without a listed port: a title with `match.title_strong` (it names the app), a banner with
+    `match.banner_strong`, `match.http.strong`, or two explicit http conditions. Quiet signatures: the open port.
+  - *maybe* = listed port + plausible reply, no evidence -> an unknown tile with `guess`.
+  - A page title that fits none of the signature's titles (and no process) rules the signature out, as does an explicit
+    http condition that fails. More points win, then `verified`/`confidence`; a tie = no match.
+  - `ports[0]` is the main port; for the others only port, titles and process count, not `match.http`.
+  - Nothing matched and the start page has no name: `/api`, `/metrics`, `/status`, `/health` are asked once (not on every
+    scan; not after 401/403).
   Regex dialect (`src/core/minire.c`): literals, `.`, classes, `\d \w \s`, `* + ?`, `^ $`, case-insensitive.
 
 ## Health checks

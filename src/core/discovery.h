@@ -22,7 +22,9 @@ typedef struct {
     int port, kind;              /* kind: PR_* from svcprobe.h */
     int unknown, is_new, inactive, present;
     int self;                    /* another ps5-dash copy (answers with X-PS5Dash): shown only with show_unknown */
-    char title[128];
+    char title[128];             /* page title / banner / derived name (probe_autoname) */
+    char guess[48];              /* unknown: signature whose port fits, nothing else ("maybe") */
+    int system;                  /* a service of the console itself (signature system: true): shown like unknown */
     long long first_seen, last_seen;
 } disc_meta_t;
 /* sigs = signatures array node (stays valid for the process lifetime) */
@@ -43,6 +45,8 @@ int disc_tiles(const cfg_t *c, cfg_tile_t *out, disc_meta_t *meta, int max);
 /* 1 = never listed: silent sockets in our own port range, Transmission's BitTorrent peer ports */
 int disc_ignored_port(int port, int kind, const char *sig);
 int disc_get(const cfg_t *c, const char *id, cfg_tile_t *out, disc_meta_t *meta);
+/* writes the "links" array: open child ports of signature `sig` ({port, url, name}); [] if none */
+void disc_links_json(jbuf_t *j, const char *sig, int main_port);
 /* host tests: run one scan synchronously (no thread needed); returns the number of found services */
 int disc_scan_now(int full);
 #endif
