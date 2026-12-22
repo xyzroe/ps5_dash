@@ -26,6 +26,7 @@ void cfg_defaults(cfg_t *c) {
     strcpy(s->bg_kind, "color"); strcpy(s->bg_value, ""); strcpy(s->bg_fit, "cover");
     s->bg_dim = 0.4;
     s->bg_blur = 0; s->tile_alpha = 92; s->bg_scale = 100; strcpy(s->header_color, "auto"); strcpy(s->icon_source, "pm");
+    s->hw_enabled = 1;
     s->health_interval_s = 5; s->scan_interval_s = 60; s->show_offline = 1; s->show_unknown = 0;
 }
 
@@ -149,6 +150,7 @@ int cfg_settings_from_json(cfg_settings_t *s, const jnode_t *o, int partial, cha
     if (get_i(o, "scan_interval_s", &s->scan_interval_s, 10, 3600, partial, d.scan_interval_s, err, cap)) return -1;
     if (get_b(o, "show_offline", &s->show_offline, partial, d.show_offline, err, cap)) return -1;
     if (get_b(o, "show_unknown", &s->show_unknown, partial, d.show_unknown, err, cap)) return -1;
+    if (get_b(o, "hw_enabled", &s->hw_enabled, partial, d.hw_enabled, err, cap)) return -1;
     const jnode_t *bg = jp_get(o, "background");
     if (bg) {
         if (bg->t != JN_OBJ) ERR("background: expected object");
@@ -370,6 +372,7 @@ void cfg_settings_json(jbuf_t *j, const cfg_settings_t *s) {
     jb_kv_int(j, "tile_alpha", s->tile_alpha); jb_kv_str(j, "header_color", s->header_color); jb_kv_str(j, "icon_source", s->icon_source);
     jb_kv_int(j, "health_interval_s", s->health_interval_s); jb_kv_int(j, "scan_interval_s", s->scan_interval_s);
     jb_kv_bool(j, "show_offline", s->show_offline); jb_kv_bool(j, "show_unknown", s->show_unknown);
+    jb_kv_bool(j, "hw_enabled", s->hw_enabled);
     jb_key(j, "scan"); jb_obj_begin(j);
     kv_ports(j, "extra_ports", s->extra_ports, s->nextra); kv_ports(j, "exclude_ports", s->exclude_ports, s->nexclude);
     jb_obj_end(j);
