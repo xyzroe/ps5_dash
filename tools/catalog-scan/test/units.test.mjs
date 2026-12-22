@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import test from 'node:test';
+import { cleanTitle, extractTitles, extractProcs, extractNameDefs, pickProcess, titleNamesApp } from '../lib/fingerprint.mjs';
+import { titleRe, mergeForks, proof } from '../lib/signature.mjs';
+import { fromData as ghFrom, accept as ghAccept } from '../sources/github.mjs';
+import { fromData as elfsFrom } from '../sources/ps5elfs.mjs';
 import assert from 'node:assert/strict';
 import { pmSlug, repoKey, dedup, normalizeRecord, prefilter } from '../lib/normalize.mjs';
 import { scanText, isPort } from '../lib/rules.mjs';
@@ -89,7 +93,7 @@ test('gh: parseInclude, ETag reuse, retry on 429', async () => {
 });
 
 test('cache key uses titleid+version+sha256', () => {
-  assert.equal(scanKey({ titleid: 'X', version: '1', sha256: 'ab' }), 'scan:v1:X|1|ab');
+  assert.equal(scanKey({ titleid: 'X', version: '1', sha256: 'ab' }), 'scan:v3:X|1|ab');
 });
 
 test('titleid collisions', () => {
@@ -115,4 +119,43 @@ test('source adapters map fields', () => {
   assert.equal(ps[0].icon_url, 'i.png'); assert.equal(ps[0].extra.status, 'available');
   const pm = pmFrom([{ name: 'FTP Srv', source: 'https://github.com/o/r/releases', checksum: 'aa' }]);
   assert.equal(pm[0].pm_id, 'ftp-srv'); assert.equal(pm[0].source_repo, 'https://github.com/o/r');
+});
+
+test('fingerprint: titles, process names', () => {
+  assert.equal(cleanTitle('Kraken Mount v__VERSION__'), 'Kraken Mount');
+  assert.equal(cleanTitle('PrefBar &mdash; Control Center'), 'PrefBar — Control Center');
+  assert.equal(cleanTitle('Payload Manager v%s by PLK'), 'Payload Manager');
+  for (const g of ['404 Not Found', 'Index', 'Settings', '{{title}}', '%s']) assert.equal(cleanTitle(g), '');
+  assert.deepEqual(extractTitles('a\n<title>HearBridge</title>', 'src/web/index.html'), [{ title: 'HearBridge', file: 'src/web/index.html:2' }]);
+  assert.deepEqual(extractTitles('<title>HearBridge docs</title>', 'docs/index.html'), []);
+  assert.deepEqual(extractTitles('/data/<TITLEID>/logs */ x', 'a.c'), []);
+  assert.equal(pickProcess([{ name: 'bf-pkg-source' }, { name: 'bfpilot.elf' }], { name: 'BFpilot' }), '^bfpilot');
+  const defs = {}; extractNameDefs('#define PROC_NAME "kraken-mount.elf"', defs);
+  const p = extractProcs('syscall(SYS_thr_set_name, -1L, PROC_NAME);', 'ps5/entry.c');
+  assert.equal(defs[p[0].ref], 'kraken-mount.elf');
+  assert.equal(pickProcess([{ name: 'kraken-mount.elf' }], {}), '^kraken-mount');
+  assert.equal(pickProcess([], { artifact_url: 'https://x/y/PrefBar_v1.2.elf' }), '^PrefBar');
+  assert.equal(pickProcess([{ name: 'payload.elf' }], {}), null);
+  assert.ok(titleNamesApp('ShadowMount+ Library', { name: 'ShadowMountPlus', repo: 'drakmor/shadowmountplus' }));
+  assert.ok(titleNamesApp('PS5 Web File Manager', { name: 'PS5 Web File Manager', repo: 'o/ps5-web-file-manager' }));
+  assert.equal(titleRe('PrefBar — Control Center'), '^PrefBar');
+  assert.equal(titleRe('ShadowMount+ Library'), '^ShadowMount\\+ Library');
+});
+
+test('forks with the same port and title are one signature; shared titles are not strong', () => {
+  const mk = (id, port, t, extra = {}) => ({ id, ports: [{ port }], source: id, match: { titles: [t], title_strong: true }, ...extra });
+  const out = mergeForks([mk('fork', 8097, '^Kraken'), mk('orig', 8097, '^kraken', { pm_id: 'k' }), mk('else', 9000, '^Kraken')], (s) => (s.pm_id ? 1 : 0));
+  assert.deepEqual(out.map((s) => s.id), ['orig', 'else']);
+  assert.deepEqual(out[0].aliases, ['fork']);
+  assert.ok(out.every((s) => s.match.title_strong === false));
+  assert.equal(proof(out[0]), 'title'); assert.equal(proof({ match: { http: { path: '/' } } }), null);
+});
+
+test('github and ps5elfs adapters', () => {
+  const r = (name, description, stargazers_count = 10, x = {}) => ({ name, full_name: `o/${name}`, description, stargazers_count, ...x });
+  const l = ghFrom([r('ps5-x', 'PS5 payload with a web UI')].filter((x) => ghAccept(x)));
+  assert.equal(l[0].source_repo, 'https://github.com/o/ps5-x');
+  assert.ok(!ghAccept(r('ps5-y', 'Windows desktop tool for PS5 payloads'))); assert.ok(!ghAccept(r('ps5-z', 'PS5 payload', 0)));
+  const k = elfsFrom([{ id: 'kraken', name: 'Kraken Mount', ports: [8097], match: 'kraken', repo: 'quer3q/kraken-mount' }, { id: 'x' }]);
+  assert.equal(k.length, 1); assert.deepEqual(k[0].extra.known_ports, [8097]);
 });

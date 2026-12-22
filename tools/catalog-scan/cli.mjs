@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // ps5-dash catalog-scan: store catalogs -> network-service signatures. Host/CI only.
 // Usage:
-//   node cli.mjs scan  [--sources prosperostore,solanum,pldmgr,local] [--work DIR] [--catalog-dir D] [--index F] [--pm-file F]
+//   node cli.mjs scan  [--sources prosperostore,solanum,pldmgr,local,ps5elfs,github] [--work DIR] [--catalog-dir D] [--index F] [--pm-file F]
 //   node cli.mjs build [--work DIR]            # overrides + scan -> data/signatures*.json, docs/signatures-review.md
 //   node cli.mjs titleid DASH10000 [--work DIR] # collision check against all ingested stores
 // Work dir (clones, artifacts, shards) defaults to $CATALOG_SCAN_WORK or /tmp/ps5dash-cs — never inside the repo.
@@ -22,6 +22,8 @@ import * as pldmgr from './sources/pldmgr.mjs';
 import * as local from './sources/local.mjs';
 import * as mock from './sources/mock.mjs';
 import * as solanum from './sources/solanum.mjs';
+import * as ps5elfs from './sources/ps5elfs.mjs';
+import * as github from './sources/github.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');
@@ -46,13 +48,15 @@ function workDir(o) {
 }
 
 async function collect(o, gh) {
-  const want = String(o.sources || 'prosperostore,solanum,pldmgr,local').split(',');
+  const want = String(o.sources || 'prosperostore,solanum,pldmgr,local,ps5elfs,github').split(',');
   const lists = [];
   for (const s of want) {
     if (s === 'prosperostore') lists.push({ source: s, items: await prospero.list({ gh, dir: o['catalog-dir'], indexFile: o.index }) });
     else if (s === 'pldmgr') lists.push({ source: s, items: await pldmgr.list({ files: o['pm-file'] ? String(o['pm-file']).split(',') : [] }) });
     else if (s === 'local') lists.push({ source: s, items: local.list({ root: o['local-root'] }) });
     else if (s === 'solanum') lists.push({ source: s, items: await solanum.list({ gh, file: o['solanum-file'] }) });
+    else if (s === 'ps5elfs') lists.push({ source: s, items: await ps5elfs.list({ gh, file: o['ps5elfs-file'] }) });
+    else if (s === 'github') lists.push({ source: s, items: await github.list({ gh, file: o['github-file'] }) });
     else if (s === 'mock') lists.push({ source: s, items: mock.list() });
     else throw new Error(`unknown source ${s}`);
     log(`source ${s}: ${lists.at(-1).items.length} records`);
