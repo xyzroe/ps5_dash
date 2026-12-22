@@ -143,7 +143,8 @@ static void t_match(void) {
     fake_res(&r, 9091, PR_HTTP, 200, "", "", NULL);                          /* explicit status contradicts */
     m = probe_match(s, &r, NULL, 0, &sc); CHECK(!m);
     fake_res(&r, 5940, PR_HTTP, 200, "", "x", NULL);                         /* weak: port + sane reply = 2 */
-    m = probe_match(s, &r, NULL, 0, &sc); CHECK(m && !strcmp(jp_str(m, "id", ""), "weak") && sc == 2);
+    CHECK(!probe_match(s, &r, NULL, 0, &sc));                                /* the port alone proves nothing */
+    m = probe_match_level(s, &r, NULL, 0, PM_MAYBE, &sc); CHECK(m && !strcmp(jp_str(m, "id", ""), "weak") && sc == 2);
     r.port = 5941; CHECK(!probe_match(s, &r, NULL, 0, &sc));                 /* weak elsewhere: 1 = unknown */
     fake_res(&r, 5940, PR_HTTP, 503, "", "", NULL); CHECK(!probe_match(s, &r, NULL, 0, &sc));
     fake_res(&r, 2121, PR_BANNER, 0, NULL, NULL, "220 hi"); m = probe_match(s, &r, NULL, 0, &sc);
@@ -166,6 +167,131 @@ static void t_match(void) {
     CHECK(probe_port_is_quiet(9020) && probe_port_is_quiet(9021) && probe_port_is_quiet(3232) && !probe_port_is_quiet(9091));
     CHECK(probe_sig_quiet_port(s, 9021) && !probe_sig_quiet_port(s, 9091));
     const char *paths[4]; CHECK(probe_paths_for_port(s, 9091, paths, 4) == 1 && !strcmp(paths[0], "/"));
+}
+
+/* ---- RECOG4: the services of the owner's console against the embedded signatures ---- */
+extern const unsigned char g_signatures_json[];
+extern const unsigned int g_signatures_json_len;
+static const char *m_id(const jnode_t *sigs, const probe_res_t *r, const char *const *procs, int np, int level) {
+    const jnode_t *m = probe_match_level(sigs, r, procs, np, level, NULL);
+    return m ? jp_str(m, "id", "") : "";
+}
+static void t_known_services(void) {
+    jnode_t *d = jp_parse((const char *)g_signatures_json, g_signatures_json_len, NULL, 0);
+    const jnode_t *s = jp_get(d, "signatures");
+    CHECK(s && s->count > 101);
+    static const struct { int port, status; const char *hdrs, *title, *proc, *want; } T[] = {
+        /* title from the sources (docs/signatures-sources.md), no process */
+        { 8097, 200, "Content-Type: text/html; charset=utf-8\r\n", "Kraken Mount v1.9.0", NULL, "kraken-mount" },
+        { 8097, 200, "", "", "kraken-mount.elf", "kraken-mount" },
+        { 10101, 200, "", "ShadowMount+ Library", NULL, "shadowmountplus" },
+        { 10101, 404, "", "", "shadowmountplus.elf", "shadowmountplus" },
+        { 9092, 200, "", "Transmission for PS5: settings", NULL, "transmission" },   /* child port, never asked for 409 */
+        { 9092, 200, "", "", "Transmission.elf", "transmission" },
+        { 9093, 200, "", "Transmission for PS5: settings", NULL, "transmission" },   /* 9092 busy: next free port */
+        { 1986, 200, "", "Leonida Enhanced", NULL, "leonida-ee" },
+        { 9797, 200, "", "Home Screen Manager", NULL, "home-screen-manager" },
+        { 8888, 200, "", "PS5 Web File Manager", NULL, "ps5-web-file-manager" },
+        { 8888, 200, "", "zftpd", NULL, "zftpd" },
+        { 9050, 200, "", "LiveShell Engine", NULL, "liveshell" },
+        { 6767, 200, "", "HearBridge", NULL, "hearbridge" },
+        { 9295, 403, "", "", "SceRemotePlay", "ps5-remote-play" },
+    };
+    for (size_t i = 0; i < sizeof T / sizeof *T; i++) {
+        probe_res_t r; fake_res(&r, T[i].port, PR_HTTP, T[i].status, T[i].hdrs, T[i].title, NULL);
+        const char *procs[] = { "SceShellUI", T[i].proc ? T[i].proc : "payload.elf" };
+        const char *got = m_id(s, &r, procs, 2, PM_KNOWN);
+        if (strcmp(got, T[i].want)) printf("  :%d '%s' proc=%s -> '%s', want %s\n", T[i].port, T[i].title, T[i].proc ? T[i].proc : "-", got, T[i].want);
+        CHECK(!strcmp(got, T[i].want));
+    }
+    probe_res_t r;
+    fake_res(&r, 8097, PR_HTTP, 200, "", "Some other page", NULL);          /* right port, foreign title */
+    CHECK(!m_id(s, &r, NULL, 0, PM_KNOWN)[0] && strcmp(m_id(s, &r, NULL, 0, PM_MAYBE), "kraken-mount"));
+    fake_res(&r, 8097, PR_HTTP, 200, "", "", NULL);                        /* right port, no evidence */
+    CHECK(!m_id(s, &r, NULL, 0, PM_KNOWN)[0] && !strcmp(m_id(s, &r, NULL, 0, PM_MAYBE), "kraken-mount"));
+    fake_res(&r, 2121, PR_BANNER, 0, NULL, NULL, "220-Welcome to ftpsrv.elf running on pid 90");
+    CHECK(!strcmp(m_id(s, &r, NULL, 0, PM_KNOWN), "ftpsrv"));
+    int low = 0, quiet_http = 0;
+    for (const jnode_t *x = s ? s->child : NULL; x; x = x->next) {
+        const jnode_t *m = jp_get(x, "match"), *ts = jp_get(m, "titles");
+        low += !strcmp(jp_str(x, "confidence", ""), "low");
+        quiet_http += jp_bool(x, "quiet", 0) && ts;
+        /* a signature never recognises a bare reply on its port (quiet ports excepted) */
+        fake_res(&r, (int)jp_num(jp_at(jp_get(x, "ports"), 0), "port", 0), PR_HTTP, 200, "", "", NULL);
+        int ok = 0; probe_score(x, &r, NULL, 0, &ok);
+        CHECK(jp_bool(x, "quiet", 0) || ok != PM_KNOWN);
+        /* every title pattern matches its own beginning */
+        for (const jnode_t *t = ts ? ts->child : NULL; t; t = t->next) CHECK(t->t == JN_STR && t->s[0] == '^' && t->slen >= 5);
+    }
+    CHECK(low > 0 && !quiet_http);
+    jp_free(d);
+}
+
+static void t_autoname(void) {
+    static const struct { int kind, status; const char *hdrs, *title, *banner, *body, *want; } T[] = {
+        { PR_HTTP, 200, "", "My Tool", NULL, NULL, "My Tool" },
+        { PR_HTTP, 404, "Server: tinyweb/1.0\r\n", "404 Not Found", NULL, NULL, "tinyweb/1.0" },
+        { PR_HTTP, 401, "WWW-Authenticate: Basic realm=\"NAS box\"\r\n", "", NULL, NULL, "NAS box" },
+        { PR_HTTP, 200, "X-App-Name: Fancy\r\nServer: x/1\r\n", "", NULL, NULL, "Fancy" },
+        { PR_HTTP, 200, "", "", NULL, "{\"name\":\"ps5-thing\",\"version\":\"1.2\"}", "ps5-thing 1.2" },
+        { PR_HTTP, 200, "", "", NULL, "# HELP ps5_soc_temp Temperature\n", "Prometheus metrics (ps5_soc_temp)" },
+        { PR_HTTP, 200, "Content-Type: text/plain\r\n", "", NULL, "ps5-exporter 1.4\n\nGET /metrics", "ps5-exporter 1.4" },
+        { PR_HTTP, 403, "", "", NULL, NULL, "" },
+        { PR_BANNER, 0, NULL, NULL, "220 (vsFTPd 3.0)", NULL, "FTP: (vsFTPd 3.0)" },
+        { PR_BANNER, 0, NULL, NULL, "SSH-2.0-dropbear", NULL, "SSH: 2.0-dropbear" },
+        { PR_TCP, 0, NULL, NULL, NULL, NULL, "" },
+    };
+    for (size_t i = 0; i < sizeof T / sizeof *T; i++) {
+        probe_res_t r; char nm[128];
+        fake_res(&r, 1234, T[i].kind, T[i].status, T[i].hdrs, T[i].title, T[i].banner);
+        probe_header(&r, "WWW-Authenticate", r.auth, sizeof r.auth);
+        char body[256] = ""; if (T[i].body) { snprintf(body, sizeof body, "%s", T[i].body); r.body = body; r.blen = strlen(body); }
+        probe_autoname(&r, nm, sizeof nm);
+        if (strcmp(nm, T[i].want)) printf("  autoname %zu: '%s' want '%s'\n", i, nm, T[i].want);
+        CHECK(!strcmp(nm, T[i].want));
+    }
+}
+
+/* parent + child port = one tile with a link; only the child open = the tile points at the child; a nameless service
+   is asked for /api etc. once; LiveShell's stop port is never connected to */
+static void t_child_net(void) {
+    char ip[48];
+    if (!netif_ip(ip, sizeof ip)) return;
+    in_addr_t a = netif_addr();
+    fake_t pa, ch, anon;
+    CHECK(!fake_start(&pa, F_HTTP, a, HTTP_TR));
+    CHECK(!fake_start(&ch, F_HTTP, a, "HTTP/1.0 200 OK\r\n\r\n<title>Transmission for PS5: settings</title>"));
+    CHECK(!fake_start(&anon, F_HTTP, a, "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"app\":\"thing\",\"version\":\"7\"}"));
+    char buf[1024];
+    snprintf(buf, sizeof buf, "{\"signatures\":[{\"id\":\"tr\",\"name\":{\"en\":\"Transmission\"},\"kind\":\"http\",\"url\":\"http://{host}:%d/\","
+        "\"ports\":[{\"port\":%d},{\"port\":%d,\"path\":\"/s\",\"name\":{\"en\":\"Settings\"}}],\"match\":{\"titles\":[\"^Transmission for PS5\"],"
+        "\"http\":{\"path\":\"/\",\"status\":409,\"headers\":{\"X-Transmission-Session-Id\":\".+\"},\"strong\":true}}}]}", pa.port, pa.port, ch.port);
+    jnode_t *d = jp_parse(buf, strlen(buf), NULL, 0);
+    char dir[] = "/tmp/ps5dash-m2-cXXXXXX"; CHECK(mkdtemp(dir) != NULL);
+    disc_init(dir, jp_get(d, "signatures"));
+    cfg_t *c = calloc(1, sizeof *c); cfg_defaults(c);
+    c->s.extra_ports[0] = anon.port; c->s.extra_ports[1] = 9049; c->s.nextra = 2;
+    disc_set_user(c, 10000);
+    static cfg_tile_t t[DISC_MAX]; static disc_meta_t m[DISC_MAX];
+    CHECK(disc_scan_now(0) == 3);
+    int n = disc_tiles(c, t, m, DISC_MAX), k = -1;
+    CHECK(n == 2);
+    for (int i = 0; i < n; i++) if (!strcmp(t[i].id, "sig:tr")) k = i;
+    CHECK(k >= 0 && m[k].port == pa.port && !t[k].url[0]);
+    jbuf_t j; jb_init(&j); disc_links_json(&j, "tr", pa.port);
+    char want[64]; snprintf(want, sizeof want, "http://{host}:%d/s", ch.port);
+    CHECK(strstr(j.buf, want) && strstr(j.buf, "Settings")); jb_free(&j);
+    char un[16]; snprintf(un, sizeof un, "unk:%d", anon.port);
+    CHECK(disc_get(c, un, &t[0], &m[0]) && !strcmp(m[0].title, "thing 7") && strstr(t[0].name, "thing 7"));
+    int conns = anon.conns;
+    disc_scan_now(0); usleep(200000);
+    CHECK(anon.conns - conns <= 2);                          /* connect scan + "/": no second round of /api ... */
+    fake_stop(&pa);
+    disc_scan_now(0);
+    CHECK(disc_get(c, "sig:tr", &t[0], &m[0]) && m[0].present && m[0].port == ch.port && !strcmp(t[0].url, want));
+    CHECK(probe_port_is_never(9049) && !probe_port_is_never(9050));
+    probe_res_t r; CHECK(probe_port(9049, 0, "/", 300, &r) == PR_CLOSED); probe_free(&r);
+    fake_stop(&ch); fake_stop(&anon); free(c); disc_init(dir, NULL); jp_free(d);
 }
 
 static void t_shortcut(void) {
@@ -324,14 +450,12 @@ static void t_net(void) {
 }
 
 /* process names from the S1 list on a real PS5 12.60 (docs/probe-12.60.json) against the embedded signatures */
-extern const unsigned char g_signatures_json[];
-extern const unsigned int g_signatures_json_len;
 static void t_proc_names_1260(void) {
     static const char *const ps[] = { "payload.elf", "web-file-mgr.elf", "transmission_d.elf", "leonida-webui",
         "kraken-mount.elf", "Transmission.elf", "HomeScreenManager", "kstuff.elf", "pldmgr.elf", "elfldr.elf", "SceShellUI" };
     static const struct { const char *id, *proc; } want[] = { { "transmission", "Transmission.elf" },
         { "transmission", "transmission_d.elf" }, { "leonida-ee", "leonida-webui" }, { "home-screen-manager", "HomeScreenManager" },
-        { "pldmgr", "pldmgr.elf" }, { "ps5-web-file-manager", "web-file-mgr.elf" }, { "elfldr", "elfldr.elf" } };
+        { "pldmgr", "pldmgr.elf" }, { "ps5-web-file-manager", "web-file-mgr.elf" }, { "elfldr", "elfldr.elf" }, { "kraken-mount", "kraken-mount.elf" } };
     jnode_t *d = jp_parse((const char *)g_signatures_json, g_signatures_json_len, NULL, 0);
     const jnode_t *sigs = jp_get(d, "signatures");
     CHECK(sigs != NULL);
@@ -353,6 +477,9 @@ int main(void) {
     t_minire();
     t_match();
     t_proc_names_1260();
+    t_known_services();
+    t_autoname();
+    t_child_net();
     t_shortcut();
     t_net();
     printf("test_m2: %d checks, %d failed\n", g_n, g_fail);

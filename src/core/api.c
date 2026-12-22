@@ -93,6 +93,7 @@ static void tile_runtime_json(jbuf_t *j, const cfg_tile_t *raw, const disc_meta_
     jb_arr_end(j); jb_obj_end(j);
     jb_kv_bool(j, "pinned", t.pinned); jb_kv_bool(j, "hidden", t.hidden); jb_kv_int(j, "order", t.order);
     jb_kv_str(j, "groupId", t.group[0] ? t.group : NULL);
+    jb_key(j, "links"); disc_links_json(j, raw->sig, t.check_port);
     if (dm) disc_meta_json(j, dm);
     jb_key(j, "actions"); jb_obj_begin(j);
     jb_kv_bool(j, "open", t.url[0] != 0); jb_kv_bool(j, "launch", pm_launch);
