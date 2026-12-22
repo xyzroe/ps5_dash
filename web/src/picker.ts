@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// File picker on the console's disks (docs/M4-NOTES.md, ux3): the PS5 browser has no working <input type=file> and no
+// File picker on the console's disks (docs/archive/M4-NOTES.md, ux3): the PS5 browser has no working <input type=file> and no
 // downloads, so the server lists the disks (GET /api/v1/fs) for every file the app needs: background and own icon
 // (open picture), config import (open .json) and export (save: folder + name). One component for all of them.
 // Every row is a real <button> (Cross only produces a native click, no keydown); the focused picture gets a preview

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Payload Manager client (docs/PLAN.md §3.5, PM's PAYLOAD_API.md, API level 1). The browser cannot call PM (it
+/* Payload Manager client (docs/archive/PLAN.md §3.5, PM's PAYLOAD_API.md, API level 1). The browser cannot call PM (it
    rejects foreign Origin/Referer), so ps5-dash does it: UI -> POST /api/v1/tiles/{id}/launch -> here ->
    http://<console LAN IP>:8084/api/v1/... with X-PLDMGR-Request: 1 and no Origin.
    One background thread: GET info at start and every 10 min, GET status?id= for every pm_id of the config (cache),

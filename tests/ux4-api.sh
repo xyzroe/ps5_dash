@@ -135,4 +135,5 @@ waitfor offline "st 'T[\"$HSM\"][\"state\"],T[\"$HSM\"][\"actions\"][\"launch\"]
 curl -fs "$U/api/v1/config" | python3 -c "import json,sys; d=json.load(sys.stdin); d['tiles']=[]; print(json.dumps(d))" > c.json
 [ "$(code -X PUT -H "$H" --data-binary @c.json "$U/api/v1/config")" = 200 ] || fail reset-tiles
 [ "$(st "'$HSM' in T and T['$HSM']['icon']!='glyph:film' and not any(t['edited'] or t['hidden'] for t in d['tiles'])")" = True ] || fail reset-tiles-found
+curl -fs "$U/api/v1/state" | python3 "$ROOT/tests/state_schema.py" || fail "state schema"
 echo "UX4-API OK"

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Icons and backgrounds (docs/PLAN.md §5.4, API §4.3): built-in SVG patterns (own), uploads with validation,
+/* Icons and backgrounds (docs/archive/PLAN.md §5.4, API §4.3): built-in SVG patterns (own), uploads with validation,
    pictures imported from the console's disks (fspick.c), static serving under /bg/ and /icon/.
-   (Built-in photos were removed after the M4 console test, docs/M4-NOTES.md.)
+   (Built-in photos were removed after the M4 console test, docs/archive/M4-NOTES.md.)
      /bg/p/<name>.svg   built-in pattern (always embedded)
      /bg/u/<name>       uploaded background <data>/backgrounds/b<N>.jpg|png (JPEG/PNG, <= 4 MB)
      /icon/<name>       uploaded icon <data>/icons/u<N>.png|svg (PNG/SVG, <= 256 KB; SVG without scripts)

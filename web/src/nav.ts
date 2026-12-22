@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Spatial navigation for the D-pad / gamepad / keyboard (docs/PLAN.md §5.3): Arrow* moves focus to the nearest
+// Spatial navigation for the D-pad / gamepad / keyboard (docs/archive/PLAN.md §5.3): Arrow* moves focus to the nearest
 // focusable element in that direction (projection distance + lateral deviation), Enter = activate, Escape = back,
 // F2 / "m" = tile menu, F5/F6 (L1/R1) = previous/next group; key map in keys.ts (probe S4, 12.60).
 // Cross sends no key on the PS5, only a native click: move mode takes that click as "ok". Elements take part with the attribute data-nav;
