@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Node mock of the ps5-dash REST/SSE API (docs/API.md) for UI development without a console and for tests.
 //   node web/test/mock-server.mjs [--port 3000] [--scenario normal|flaky|empty]   serves web/dist + /api/v1
-// Scenarios: pm (Payload Manager tiles: launch with SSE task progress, stop, PM icon + catalog), pmoff (API off),
+// Scenarios: demo (everything for screenshots), pm (Payload Manager tiles: launch with SSE task progress, stop, PM icon + catalog), pmoff (API off),
 // normal (3 tiles, one goes offline/online every 10 s), flaky (SSE refused: UI must fall back to
 // polling), empty (no tiles). Mutations require X-PS5Dash-Request: 1 or same Origin, like the real server.
 import http from 'node:http';
@@ -12,9 +12,9 @@ const here = path.dirname(new URL(import.meta.url).pathname);
 
 export function makeState(scenario = 'normal') {
   const tile = (id, name, port, state) => ({
-    id, name, icon: null, url: `http://{host}:${port}/`, state, rttMs: state === 'online' ? 3 : null, lastStatus: null,
-    source: 'manual', signatureId: null, check: { type: 'http', port, path: '/', expect: [] }, pinned: true, hidden: false,
-    order: 0, groupId: null, actions: { open: true, launch: false, stop: false, edit: true, pin: false, unpin: false }, pm_icon: null,
+    id, name, icon: null, url: `http://{host}:${port}/`, state, lastStatus: null,
+    kind: 'manual', edited: false, signatureId: null, check: { type: 'http', port, path: '/', expect: [] }, hidden: false,
+    order: 0, groupId: null, actions: { open: true, launch: false, stop: false, hide: false, delete: true }, pm_id: null, pm: null, pm_icon: null,
   });
   const tiles = scenario === 'empty' ? [] : [
     tile('man:u1', { en: 'Payload Manager', ru: 'Payload Manager' }, 8084, 'online'),
@@ -22,28 +22,40 @@ export function makeState(scenario = 'normal') {
     tile('man:u3', { en: 'FTP server', ru: 'FTP-сервер' }, 2121, 'offline'),
   ];
   if (scenario === 'discovery' || scenario === 'merged') {
-    const d = (id, name, port, extra) => ({ ...tile(id, name, port, 'online'), source: 'discovered', pinned: false, order: 1000 + port,
-      actions: { open: true, launch: false, stop: false, edit: true, pin: true, unpin: false },
-      discovery: { port, kind: 'http', unknown: !name, new: true, inactive: false, present: true, title: null, firstSeen: 1, lastSeen: 1, ...extra } });
+    const d = (id, name, port, extra) => ({ ...tile(id, name, port, 'online'), kind: name ? 'service' : 'unknown', order: 1000 + port,
+      actions: { open: true, launch: false, stop: false, hide: true, delete: false },
+      discovery: { port, kind: 'http', inactive: false, present: true, title: null, ...extra } });
     tiles.push(d('unk:8123', null, 8123, {}));
-    tiles.push(d('sig:ftpsrv', { en: 'ftpsrv' }, 2122, { new: false }));
-    tiles.push(d('sig:old', { en: 'Old one' }, 7000, { new: false, inactive: true, present: false }));
+    tiles.push(d('sig:ftpsrv', { en: 'ftpsrv' }, 2122, {}));
+    tiles.push(d('sig:old', { en: 'Old one' }, 7000, { inactive: true, present: false }));
   }
   if (scenario === 'pm' || scenario === 'pmoff' || scenario === 'merged') {
     const on = scenario !== 'pmoff';
     const pm = (id) => ({ id, known: true, installed: true, error: null, task: null, slots: [{ slot: `repo/${id}@1a2b3c4d`, kind: 'repo' }] });
     tiles[2].pm_id = 'ftpsrv'; tiles[2].pm = pm('ftpsrv'); tiles[2].actions.launch = on; tiles[2].icon = 'glyph:folder';
-    tiles[1].pm_id = 'transmission-ps5'; tiles[1].pm = pm('transmission-ps5'); tiles[1].signatureId = 'transmission'; tiles[1].source = 'signature';
-    tiles[1].actions.stop = on; tiles[1].actions.unpin = true; tiles[1].pm_icon = '/icon/pm/k1.png';
+    tiles[1].pm_id = 'transmission-ps5'; tiles[1].pm = pm('transmission-ps5'); tiles[1].signatureId = 'transmission'; tiles[1].id = 'sig:transmission'; tiles[1].kind = 'service';
+    tiles[1].actions = { open: true, launch: false, stop: on, hide: true, delete: false }; tiles[1].pm_icon = '/icon/pm/k1.png';
+  }
+  if (scenario === 'demo') {
+    tiles.length = 0;
+    const add = (id, name, port, state, o = {}) => { const man = id.startsWith('man:'); const t = { ...tile(id, name, port, state), kind: man ? 'manual' : name ? 'service' : 'unknown', ...o,
+      actions: { open: true, launch: state === 'offline', stop: false, hide: !man, delete: man, ...(o.actions || {}) }, order: tiles.length }; t.discovery = { port, kind: 'http', inactive: false, present: true, title: null }; tiles.push(t); };
+    add('sig:pldmgr', { en: 'Payload Manager' }, 8084, 'online'); add('sig:transmission', { en: 'Transmission' }, 9091, 'online', { actions: { stop: true }, pm_icon: '/icon/pm/k1.png' });
+    add('sig:ftpsrv', { en: 'FTP server', ru: 'FTP-сервер' }, 2121, 'offline'); add('sig:wfm', { en: 'PS5 Web File Manager with a long name' }, 8080, 'online', { actions: { stop: true } });
+    add('sig:hsm', { en: 'Home Screen Manager' }, 8888, 'offline', { pm_icon: '/icon/pm/k1.png' }); add('sig:elfldr', { en: 'elfldr' }, 9021, 'online');
+    add('sig:garlic', { en: 'Garlic SaveMgr' }, 8082, 'online', { actions: { stop: true } }); add('man:u1', { en: 'NAS', ru: 'Хранилище' }, 5000, 'online', { groupId: 'g1' });
+    add('sig:jelly', { en: 'Jellyfin' }, 8096, 'checking', { groupId: 'g1' });
+    add('unk:9050', null, 9050, 'online'); add('unk:8123', null, 8123, 'online');
+    add('sig:klog', { en: 'klogsrv' }, 3232, 'online', { hidden: true }); add('unk:7000', null, 7000, 'online', { hidden: true });
   }
   tiles.forEach((t, i) => { if (!t.discovery) t.order = i; });
   return {
     etag: 'W/"s1-c1"', config_rev: 1,
     server: { app: 'ps5-dash', version: 'mock', platform: 'host', port: 10000, base_port: 10000, fallback_port: false, took_over: false, uptime: 1, dev_mode: false, config_readonly: false, signatures: 73, host_ip: '192.168.1.50', network: true, repo: 'https://github.com/xyzroe/ps5-dash' },
-    settings: { port: 10000, lang: 'auto', theme: 'dark', accent: '#4f8cff', tile_size: 'm', background: { kind: 'color', value: '', fit: 'cover', dim: 0.4, scale: 100 }, header_color: 'auto', icon_source: 'pm', health_interval_s: 5, scan_interval_s: 60, show_offline: true, show_unknown: false, scan: { extra_ports: [], exclude_ports: [] } },
-    groups: [], tiles, scan: { available: true, status: 'idle', mode: null, done: 0, total: 0, found: 0, new: 0 }, shortcut: { titleId: 'DASH10000', state: 'installed', present: true, port: 10000, ip: '192.168.1.50', deeplink: 'http://192.168.1.50:10000/', error: null, hung: false, at: 1 },
-    pldmgr: scenario === 'pm' || scenario === 'merged' ? { checked: true, available: true, reachable: true, enabled: true, api: 1, version: '0.6.5', error: null, catalog: 3, tasks: [] }
-      : { checked: true, available: false, reachable: scenario === 'pmoff', enabled: false, api: 1, error: scenario === 'pmoff' ? 'pm_api_disabled' : 'pm_unavailable', tasks: [] },
+    settings: { port: 10000, lang: 'auto', theme: 'dark', accent: '#4f8cff', tile_size: 'm', background: { kind: 'color', value: '', fit: 'cover', dim: 0.4, scale: 100 }, header_color: 'auto', icon_source: 'pm', health_interval_s: 5, scan_interval_s: 60, show_offline: true, scan: { extra_ports: [], exclude_ports: [] } },
+    groups: scenario === 'demo' ? [{ id: 'g1', name: { en: 'Media', ru: 'Медиа' }, order: 0, collapsed: false }] : [], tiles, scan: { available: true, status: 'idle', mode: null, done: 0, total: 0, found: 0, new: 0 }, shortcut: { titleId: 'DASH10000', state: 'installed', present: true, port: 10000, ip: '192.168.1.50', deeplink: 'http://192.168.1.50:10000/', error: null, hung: false, at: 1 },
+    pldmgr: ['pm', 'merged', 'demo'].includes(scenario) ? { checked: true, available: true, error: null, tasks: [] }
+      : { checked: true, available: false, error: scenario === 'pmoff' ? 'pm_api_disabled' : 'pm_unavailable', tasks: [] },
     media: { patterns: [['dots', 24], ['grid', 40], ['hex', 56]].map(([n, z]) => ({ name: n, url: `/bg/p/${n}.svg`, w: z, h: z })), backgrounds: [], icons: [],
       limits: { icon_bytes: 262144, background_bytes: 4194304, icons: 64, backgrounds: 12 } },
     notices: [],
@@ -63,7 +75,7 @@ export function startMock({ port = 0, scenario = 'normal', dist = path.join(here
   const timer = scenario === 'normal' ? setInterval(() => {
     const t = st.tiles.find((x) => x.id === 'man:u2');
     if (!t) return;
-    t.state = t.state === 'online' ? 'offline' : 'online'; t.rttMs = t.state === 'online' ? 4 : null;
+    t.state = t.state === 'online' ? 'offline' : 'online';
     bump(); send('state', { etag: st.etag, tiles: [t] });
   }, 10000) : null;
 
@@ -160,20 +172,23 @@ export function startMock({ port = 0, scenario = 'normal', dist = path.join(here
       }
       if (p === '/api/v1/tiles' && req.method === 'POST') {
         if (!b || !b.url || !b.name) return err(res, 422, 'invalid', !b || !b.name ? 'name: required' : 'url: required');
-        const t = { ...makeState().tiles[0], id: `man:u${next++}`, name: typeof b.name === 'string' ? { en: b.name } : b.name, url: b.url, state: 'checking', rttMs: null, order: st.tiles.length };
+        const t = { ...makeState().tiles[0], id: `man:u${next++}`, name: typeof b.name === 'string' ? { en: b.name } : b.name, url: b.url, state: 'checking', order: st.tiles.length };
         st.tiles.push(t); commit(); return json(res, 201, { rev: st.config_rev, tile: t });
       }
       if (m && req.method === 'PATCH') {
         const t = st.tiles.find((x) => x.id === decodeURIComponent(m[1]));
         if (!t) return err(res, 404, 'no_such_tile', m[1]);
         if (b.name) t.name = b.name; if (b.url) t.url = b.url; if (b.check) Object.assign(t.check, b.check); if ('pm_id' in b) t.pm_id = b.pm_id;
-        if ('icon' in b) t.icon = b.icon; if ('groupId' in b) t.groupId = b.groupId; st.log.push({ m: 'PATCH', id: t.id, b });
+        if ('icon' in b) t.icon = b.icon; if ('groupId' in b) t.groupId = b.groupId; if ('hidden' in b) t.hidden = b.hidden;
+        if (t.kind !== 'manual' && (b.name || b.url || b.icon || b.check || b.pm_id)) t.edited = true;
+        if (t.kind === 'unknown' && (b.name || b.groupId)) t.kind = 'service';
+        st.log.push({ m: 'PATCH', id: t.id, b });
         commit(); return json(res, 200, { rev: st.config_rev, tile: t });
       }
       if (m && req.method === 'DELETE') {
         const i = st.tiles.findIndex((x) => x.id === decodeURIComponent(m[1]));
         if (i < 0) return err(res, 404, 'no_such_tile', m[1]);
-        st.tiles.splice(i, 1); commit(); return json(res, 200, { ok: true, rev: st.config_rev });
+        st.log.push({ m: 'DELETE', id: st.tiles[i].id }); if (st.tiles[i].kind === 'manual') st.tiles.splice(i, 1); else st.tiles[i].edited = false; commit(); return json(res, 200, { ok: true, rev: st.config_rev });
       }
       if (m && req.method === 'POST') {
         const t = st.tiles.find((x) => x.id === decodeURIComponent(m[1]));
@@ -204,21 +219,19 @@ export function startMock({ port = 0, scenario = 'normal', dist = path.join(here
         if (b.rev !== st.config_rev) return err(res, 409, 'rev_conflict');
         st.log.push({ m: 'PUT config', b });
         st.groups = b.groups || [];
+        if (!(b.tiles || []).length) st.tiles = st.tiles.filter((t) => t.kind !== 'manual');
+        commit(); return json(res, 200, { ok: true, rev: st.config_rev });
+      }
+      if (p === '/api/v1/layout' && req.method === 'PUT') {
+        st.log.push({ m: 'PUT layout', b });
+        if (b.groups) st.groups = b.groups;
         for (const c of b.tiles || []) { const t = st.tiles.find((x) => x.id === c.id); if (t) { t.order = c.order; t.groupId = c.groupId; } }
+        for (const t of st.tiles) if (!st.groups.some((g) => g.id === t.groupId)) t.groupId = null;
         commit(); return json(res, 200, { ok: true, rev: st.config_rev });
       }
       if (p === '/api/v1/scan' && req.method === 'POST') {
         st.scans = (st.scans || 0) + 1; st.lastScanMode = b && b.mode;
         return json(res, 202, { ok: true, started: true, mode: b && b.mode, scan: { ...st.scan, status: 'running', mode: b && b.mode, done: 10, total: 100 } });
-      }
-      const dm = p.match(/^\/api\/v1\/discovered\/([^/]+)\/pin$/);
-      if (dm && req.method === 'POST') {
-        const t = st.tiles.find((x) => x.id === decodeURIComponent(dm[1]) && x.discovery);
-        if (!t) return err(res, 404, 'no_such_tile', dm[1]);
-        delete t.discovery; t.source = t.signatureId ? 'signature' : 'manual'; t.pinned = true;
-        t.actions = { open: true, launch: false, stop: false, edit: true, pin: false, unpin: !!t.signatureId };
-        st.pinned = (st.pinned || []).concat([t.id]);
-        commit(); return json(res, 201, { rev: st.config_rev, tile: t });
       }
       if (p === '/api/v1/shortcut' && req.method === 'POST') { st.shortcutAction = b && b.action; return json(res, 202, st.shortcut); }
       err(res, 404, 'not_found');

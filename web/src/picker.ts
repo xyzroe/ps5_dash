@@ -54,7 +54,7 @@ export function pickConsole(o: PickOpts): void {
   const where = h('p.picker-path');
   const list = h('div.picker-list', { role: 'listbox' });
   const prevImg = h('img.picker-img', { alt: '' }) as HTMLImageElement;
-  const prevCap = h('p.hint.picker-cap', { text: t('picker.preview_hint') });
+  const prevCap = h('p.hint.picker-cap');
   const pics = o.kind === 'picture';
   const nameIn = o.save ? h('input', { type: 'text', 'data-nav': '', maxlength: '60', value: o.save.name, id: 'picker-name' }) as HTMLInputElement : null;
   const saveBtn = o.save ? h('button.btn.primary', { type: 'button', 'data-nav': '', id: 'picker-save', disabled: 'disabled' }, icon('download'), h('span', { text: t('picker.save_here') })) : null;
@@ -101,25 +101,24 @@ export function pickConsole(o: PickOpts): void {
     const rows = pickerRows(l, maxBytes);
     if (l.roots && !rows.length) list.appendChild(h('p.hint', { text: t('picker.no_disks') }));
     rows.forEach(function (r) {
-      const ic = r.kind === 'up' ? 'back' : r.kind === 'file' ? (pics ? 'image' : 'edit') : 'folder';
+      const ic = r.kind === 'up' ? 'back' : r.kind === 'file' ? (pics ? 'image' : 'file') : 'folder';
       const b = h('button.btn.picker-row', { type: 'button', 'data-nav': '', 'data-kind': r.kind, 'data-path': r.path, 'aria-disabled': r.tooBig ? 'true' : null,
         onClick: function () {
           if (r.kind !== 'file') { load(r.path); return; }
           if (nameIn) { nameIn.value = r.label; focusEl(nameIn); return; }     /* save: an existing file = its name */
           if (r.tooBig) { toast(t('upload.too_large', { kb: Math.round(maxBytes / 1024) }), 'error'); return; }
           if (busy || !o.onPick) return;
-          toast(t('picker.importing'));
           run(o.onPick(r.path));
         } }, icon(ic), h('span.picker-name', { text: r.kind === 'up' ? t('picker.up') : r.label }),
         r.kind === 'file' ? h('span.picker-size', { text: fmtSize(r.size || 0) + (r.tooBig ? ' · ' + t('picker.too_big') : '') }) : null);
       if (r.kind === 'file' && pics) b.addEventListener('focus', function () { preview(r.path, r.label + ' · ' + fmtSize(r.size || 0)); });
       list.appendChild(b);
     });
-    if (l.entries && !l.entries.length) list.appendChild(h('p.hint', { text: t('picker.empty') }));
+    if (l.entries && !l.entries.length) list.appendChild(h('p.hint', { text: pics ? t('picker.empty') : t('picker.empty_file') }));
     if (l.truncated) list.appendChild(h('p.hint', { text: t('picker.truncated') }));
     focusFirst();
   }
-  const dlg = openModal(o.save ? t('picker.title_save') : t('picker.title'), body, [h('button.btn.ghost', { type: 'button', 'data-nav': '', text: t('common.close'), onClick: function () { closeModal(); } })]);
+  const dlg = openModal(o.save ? t('picker.title_save') : pics ? t('picker.title') : t('picker.title_file'), body, [h('button.btn.ghost', { type: 'button', 'data-nav': '', text: t('common.close'), onClick: function () { closeModal(); } })]);
   const card = dlg.querySelector('.modal-card');
   if (card) card.className += ' modal-wide';
   prevImg.style.visibility = 'hidden';

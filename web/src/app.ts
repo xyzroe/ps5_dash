@@ -9,7 +9,8 @@ import { State } from './types';
 export const app = {
   state: null as State | null,
   mode: 'offline' as LiveMode,
-  editMode: false,
+  /** the "Unrecognised" group is open */
+  unknownOpen: false,
   route: 'home' as 'home' | 'settings',
   refresh: function () { /* set by main */ },
   render: function () { /* set by main */ },

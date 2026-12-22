@@ -45,7 +45,6 @@ test('visibleTiles: hidden never, offline only with show_offline, sorted by orde
   assert.deepEqual(U.visibleTiles(s).map((t) => t.id), ['man:u3', 'man:u1']);
   s.settings.show_offline = false;
   assert.deepEqual(U.visibleTiles(s).map((t) => t.id), ['man:u1']);
-  assert.deepEqual(U.countByState(s.tiles), { online: 2, offline: 1 });
 });
 
 test('{host} substitution', () => {
@@ -55,14 +54,12 @@ test('{host} substitution', () => {
 test('i18n: plural rules and fallbacks', () => {
   assert.deepEqual([1, 2, 5, 11, 21, 22, 25, 111].map((n) => U.pluralForm('ru', n)), ['one', 'few', 'many', 'many', 'one', 'few', 'many', 'many']);
   U.setLang('ru');
-  assert.equal(U.t('summary.online', { n: 3 }), '3 работают');
-  assert.equal(U.t('summary.online', { n: 1 }), '1 работает');
+  assert.equal(U.t('scan.found_new', { n: 3 }), 'Найдено новых сервисов: 3');
   assert.equal(U.t('no.such.key'), 'no.such.key');
   assert.equal(U.pickName({ en: 'A', ru: 'Б' }, 'x'), 'Б');
   assert.equal(U.pickName({ de: 'C' }, 'x'), 'C');
   U.setLang('en');
-  assert.equal(U.t('summary.online', { n: 2 }), '2 online');
-  assert.equal(U.t('state.online_rtt', { ms: 7 }), 'Online · 7 ms');
+  assert.equal(U.t('disc.unknown', { port: 7 }), 'Service :7');
   assert.equal(U.resolveLang('auto', 'ru-RU'), 'ru');
   assert.equal(U.resolveLang('auto', 'de-DE'), 'en');
   assert.equal(U.resolveLang('ru', 'en-US'), 'ru');
@@ -75,12 +72,19 @@ test('linkHost: always the console interface address; page host only without net
   assert.equal(U.linkHost('127.0.0.1', undefined), '127.0.0.1');
 });
 
-test('discovered tiles: inactive ones only in the inactive group', () => {
+test('found services: with the other tiles; unrecognised ones apart; gone ones only while they can be launched', () => {
   const s = makeState('discovery');
   const vis = U.visibleTiles(s).map((t) => t.id);
-  assert.ok(vis.includes('unk:8123') && vis.includes('sig:ftpsrv') && !vis.includes('sig:old'));
-  assert.deepEqual(U.inactiveTiles(s).map((t) => t.id), ['sig:old']);
-  assert.ok(vis.indexOf('unk:8123') > vis.indexOf('man:u3'));   // found tiles after the config ones
+  assert.deepEqual(vis, ['man:u1', 'man:u2', 'man:u3', 'sig:ftpsrv']);
+  assert.deepEqual(U.unknownTiles(s).map((t) => t.id), ['unk:8123']);
+  assert.equal(U.tileName(U.unknownTiles(s)[0]), 'Service :8123');
+  const by = (id) => s.tiles.find((t) => t.id === id);
+  by('sig:old').actions.launch = true;
+  assert.ok(U.visibleTiles(s).some((t) => t.id === 'sig:old'));
+  by('unk:8123').state = 'offline';
+  assert.deepEqual(U.unknownTiles(s), [], 'an unrecognised service that stopped answering is not shown');
+  by('sig:ftpsrv').hidden = true;
+  assert.deepEqual(U.hiddenTiles(s).map((t) => t.id), ['sig:ftpsrv']);
 });
 
 test('order: stepMove swaps inside a group and joins the neighbour group at an edge', () => {

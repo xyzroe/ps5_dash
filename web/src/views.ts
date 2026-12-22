@@ -1,21 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Views: header, notices, tile grid (incremental tile updates by id), settings page.
+// Views: header, notices, tile grid (incremental tile updates by id), settings page (docs/UX-AUDIT.md: what is shown
+// and why).
 import { api } from './api';
 import { app, errText, isConsole, toast } from './app';
-import { closeModal as closeModalTop, confirmDialog, segmented, tileEditor, tileMenu, unpinTile } from './dialog';
+import { closeModal as closeModalTop, confirmDialog, segmented, tileEditor, tileMenu } from './dialog';
 import { clear, h, icon } from './h';
 import { tileIcon } from './icons';
-import { moving } from './order';
-import { pmCard, tileActions } from './pm';
-import { accentRow, backgroundCard, fileButton, groupName, groupsCard, headerCard, save } from './custom';
-import { getLang, has, pickName, t } from './i18n';
-import { focusEl } from './nav';
+import { moveBar, moving } from './order';
+import { mainAction, pmStatusText } from './pm';
+import { accentRow, alphaStepper, backgroundCard, fileButton, groupName, groupsCard, headerCard, save } from './custom';
+import { has, t } from './i18n';
+import { focusFirst } from './nav';
 import { pickConsole } from './picker';
-import { countByState, inactiveTiles, resolveUrl, visibleTiles } from './store';
-import { discoverySettings, isFound, newBadge, pageLinkHost, pinTile, scanButton, tileName } from './discovery';
+import { hiddenTiles, resolveUrl, tileName, unknownTiles, visibleTiles } from './store';
+import { fullScanButton, pageLinkHost, scanButton, scanLabel } from './discovery';
 import { Group, Settings, Tile } from './types';
 
-// i18n-dynamic: state. live. notice.
+// i18n-dynamic: state. notice. shortcut.state.
 
 export function openTile(tile: Tile): void {
   if (!tile.actions.open) return;
@@ -24,58 +25,32 @@ export function openTile(tile: Tile): void {
   else window.open(url, '_blank', 'noopener');
 }
 
-
-function stateLabel(tile: Tile): string {
-  if (tile.state === 'online') return tile.rttMs !== null ? t('state.online_rtt', { ms: tile.rttMs }) : t('state.online');
-  return t('state.' + tile.state);
-}
-
-function hostPort(tile: Tile): string {
-  const u = resolveUrl(tile.url, pageLinkHost()).replace(/^https?:\/\//, '');
-  const end = u.search(/[/?#]/);
-  return end < 0 ? u : u.slice(0, end);
-}
-
-/** a pinned tile from a signature (would be found anyway): small pin mark next to the badges, never over them */
-function flags(tile: Tile): HTMLElement | null {
-  const pin = tile.actions.unpin ? h('span.flag-pin', { title: t('disc.pinned_mark'), 'aria-label': t('disc.pinned_mark') }, icon('pin')) : null;
-  const nb = newBadge(tile);
-  return pin || nb ? h('span.tile-flags', null, nb, pin) : null;
-}
-
-/** edit mode: the tile's actions as separate buttons under it (D-pad reachable, nothing drawn over the tile) */
-function editActions(tile: Tile): HTMLElement {
-  const b = function (act: string, ic: string, label: string, fn: () => void) {
-    return h('button.btn.small', { type: 'button', 'data-nav': '', 'data-act': act, 'data-for': tile.id, title: label, 'aria-label': label, onClick: fn }, icon(ic), h('span', { text: label }));
-  };
-  return h('div.tile-actions.edit-acts', null,
-    b('edit', 'edit', t('tile.edit'), function () { tileEditor(tile); }),
-    tile.actions.pin ? b('pin', 'pin', t('disc.pin'), function () { pinTile(tile); }) : null,
-    tile.actions.unpin ? b('unpin', 'pin', t('disc.unpin'), function () { unpinTile(tile); }) : null);
-}
-
 export function tileIconOf(tile: Tile, name: string): HTMLElement {
   return tileIcon(tile.icon, name, tile.signatureId, tile.pm_icon, app.state ? app.state.settings.icon_source : 'pm');
 }
 
-/** tile = wrapper (data-wrap) with the tile button and the action buttons under it (PM launch/stop, or edit mode) */
+/** One look for every tile: icon, name, status; under it the main action (launch / stop) and "More" (all actions). */
 export function tileEl(tile: Tile): HTMLElement {
   const name = tileName(tile);
+  const menu = function () { tileMenu(tile, function () { openTile(tile); }); };
   const el = h('button.tile', { type: 'button', 'data-nav': '', 'data-tile': tile.id, 'data-state': tile.state, title: name,
-    'data-found': isFound(tile) ? (tile.discovery!.unknown ? 'unknown' : 'sig') : null,
     'data-moving': moving.id === tile.id ? '1' : null },
-    h('span.tile-head', null, tileIconOf(tile, name), flags(tile),
-      moving.id === tile.id ? h('span.tile-edit', { 'aria-hidden': 'true' }, icon('move')) : null),
-    h('span.tile-body', null,
-      h('span.tile-name', { text: name }),
-      h('span.tile-host', { text: hostPort(tile) })),
-    h('span.tile-status', null, h('span.dot', { 'aria-hidden': 'true' }), h('span.tile-state', { text: stateLabel(tile) })));
+    tileIconOf(tile, name),
+    h('span.tile-name', { text: name }),
+    h('span.tile-status', null, h('span.dot', { 'aria-hidden': 'true' }), h('span.tile-state', { text: t('state.' + tile.state) })));
   el.addEventListener('click', function () {
     if (moving.id) return;
-    if (app.editMode) tileEditor(tile); else openTile(tile);
+    if (tile.actions.open) openTile(tile); else menu();
   });
-  el.addEventListener('contextmenu', function (e) { e.preventDefault(); tileMenu(tile, function () { openTile(tile); }); });
-  return h('div.tile-wrap', { 'data-wrap': tile.id, 'data-off': tile.state === 'offline' ? '1' : null }, el, app.editMode ? editActions(tile) : tileActions(tile));
+  const wrap = h('div.tile-wrap', { 'data-wrap': tile.id }, el,
+    h('div.tile-actions', null, mainAction(tile),
+      h('button.btn.small.more', { type: 'button', 'data-nav': '', 'data-act': 'more', 'data-for': tile.id, 'aria-label': t('tile.menu', { name: name }), onClick: menu },
+        h('span.lbl', { text: t('tile.more_btn') }), h('span.dots', { 'aria-hidden': 'true', text: '\u2022\u2022\u2022' }))));
+  wrap.addEventListener('contextmenu', function (e) {
+    e.preventDefault();
+    if (!/is-dragging/.test(document.documentElement.className)) menu();
+  });
+  return wrap;
 }
 
 /** SSE patch: replace only the changed tile elements, keep focus */
@@ -89,28 +64,21 @@ export function updateTiles(tiles: Tile[]): void {
     old.parentNode.replaceChild(nu, old);
     if (focusSel) { const f = (nu.querySelector(focusSel) || nu.querySelector('[data-tile]')) as HTMLElement; f.focus(); }
   });
-  renderSummary();
-}
-
-function renderSummary(): void {
-  const el = document.getElementById('summary');
-  if (!el || !app.state) return;
-  const c = countByState(app.state.tiles);
-  el.textContent = t('summary.online', { n: c.online }) + (c.offline ? ' · ' + t('summary.offline', { n: c.offline }) : '');
 }
 
 function header(): HTMLElement {
+  const b = function (id: string, ic: string, label: string, fn: () => void) {
+    return h('button.btn.icon-btn', { type: 'button', 'data-nav': '', id: id, onClick: fn }, icon(ic), h('span.lbl', { text: label }));
+  };
   return h('header.top', null,
-    h('div.brand', null, h('span.logo', { 'aria-hidden': 'true' }), h('h1', { text: 'ps5-dash' }),
-      h('span#live.live', { 'data-mode': app.mode, title: t('live.' + app.mode) }, h('span.dot'), h('span.live-text', { text: t('live.' + app.mode) }))),
-    h('span#summary.summary'),
+    h('div.brand', null, h('span.logo', { 'aria-hidden': 'true' }), h('h1', { text: app.route === 'home' ? 'ps5-dash' : t('settings.title') }),
+      h('span#live.live', { 'data-mode': app.mode, role: 'status', text: app.mode === 'offline' && app.state ? t('live.offline') : '' })),
     h('nav.actions', null,
       app.route === 'home' ? [
         scanButton(),
-        h('button.btn.icon-btn', { type: 'button', 'data-nav': '', id: 'btn-add', 'aria-label': t('tile.add_title'), title: t('tile.add_title'), onClick: function () { tileEditor(null); } }, icon('plus'), h('span.lbl', { text: t('tile.add') })),
-        h('button.btn.icon-btn', { type: 'button', 'data-nav': '', id: 'btn-edit', 'aria-pressed': String(app.editMode), title: t('edit.toggle'), onClick: function () { app.editMode = !app.editMode; app.render(); focusEl(document.getElementById('btn-edit')); } }, icon('edit'), h('span.lbl', { text: app.editMode ? t('edit.done') : t('edit.toggle') })),
-        h('button.btn.icon-btn', { type: 'button', 'data-nav': '', id: 'btn-settings', title: t('settings.title'), onClick: function () { app.go('settings'); } }, icon('gear'), h('span.lbl', { text: t('settings.title') })),
-      ] : h('button.btn.icon-btn', { type: 'button', 'data-nav': '', id: 'btn-back', onClick: function () { app.go('home'); } }, icon('back'), h('span.lbl', { text: t('common.back') }))));
+        b('btn-add', 'plus', t('tile.add'), function () { tileEditor(null); }),
+        b('btn-settings', 'gear', t('settings.title'), function () { app.go('settings'); }),
+      ] : b('btn-back', 'back', t('common.back'), function () { app.go('home'); })));
 }
 
 function notices(): HTMLElement | null {
@@ -118,38 +86,32 @@ function notices(): HTMLElement | null {
   if (!s || !s.notices.length) return null;
   return h('div.notices', { role: 'status' }, s.notices.map(function (n) {
     const k = 'notice.' + n.code;
-    return h('div.notice', { 'data-code': n.code }, h('strong', { text: has(k) ? t(k) : n.code }), n.detail ? h('span', { text: ' — ' + n.detail }) : null);
+    return h('div.notice', { 'data-code': n.code, text: has(k) ? t(k, { port: s.server.port, base: s.server.base_port }) : n.detail || n.code });
   }));
 }
 
 function home(): HTMLElement {
   const s = app.state!;
-  const tiles = visibleTiles(s);
-  if (!tiles.length) {
-    return h('section.empty', null, h('p', { text: s.tiles.length ? t('home.all_hidden') : t('home.empty') }),
-      h('button.btn.primary', { type: 'button', 'data-nav': '', onClick: function () { tileEditor(null); } }, icon('plus'), h('span', { text: t('tile.add_title') })));
-  }
+  const tiles = visibleTiles(s), unk = unknownTiles(s);
   const groups = (s.groups || []).slice().sort(function (a, b) { return a.order - b.order; });
   const known: { [id: string]: Group } = {};
   groups.forEach(function (g) { known[g.id] = g; });
   const loose = tiles.filter(function (x) { return !x.groupId || !known[x.groupId]; });
   const grid = function (list: Tile[], gid: string | null) {
-    return h('div.grid', { 'data-size': s.settings.tile_size, 'data-group-grid': gid || '', 'aria-label': t('home.tiles') }, list.map(tileEl));
+    return h('div.grid', { 'data-size': s.settings.tile_size, 'data-group-grid': gid, 'aria-label': t('home.tiles') }, list.map(tileEl));
   };
-  const inact = inactiveTiles(s);
-  const inactEl = inact.length ? h('details.inactive', null, h('summary', { 'data-nav': '', text: t('disc.inactive', { n: inact.length }) }),
-    h('div.grid', { 'data-size': s.settings.tile_size }, inact.map(tileEl))) : null;
-  if (!groups.length) return h('section.tiles', null, grid(tiles, null), inactEl);
   return h('section.tiles', null,
-    loose.length || app.editMode ? grid(loose, null) : null,
+    tiles.length ? null : h('div.empty', null, h('p', { text: s.tiles.length > unk.length ? t('home.all_hidden') : t('home.empty', { scan: t('scan.button') }) })),
+    loose.length ? grid(loose, '') : null,
     groups.map(function (g) {
       const list = tiles.filter(function (x) { return x.groupId === g.id; });
-      if (!list.length && !app.editMode) return null;
-      return h('section.group', { 'data-group': g.id }, h('h2.group-title', { text: groupName(g) }), grid(list, g.id));
+      return list.length ? h('section.group', { 'data-group': g.id }, h('h2.group-title', { text: groupName(g) }), grid(list, g.id)) : null;
     }),
-    inactEl);
+    unk.length ? h('section.group.unknown', null,
+      h('button.btn.ghost.group-toggle', { type: 'button', 'data-nav': '', id: 'btn-unknown', 'aria-expanded': String(app.unknownOpen),
+        onClick: function () { app.unknownOpen = !app.unknownOpen; app.render(); } }, h('span', { text: t('disc.unknown_group', { count: unk.length }) }), icon('down')),
+      app.unknownOpen ? grid(unk, null) : null) : null);
 }
-
 
 /** export of the settings: console disks (folder + name) everywhere, a browser download only off the console */
 function exportRow(): HTMLElement {
@@ -157,9 +119,9 @@ function exportRow(): HTMLElement {
     pickConsole({ kind: 'json', save: { name: 'ps5-dash-config.json', onSave: function (dir, name) {
       return api.exportFs(dir, name).then(function (r) { closeModalTop(); toast(t('settings.exported', { path: r.data.path })); });
     } } });
-  } }, icon('folder'), h('span', { text: t('settings.to_console') }));
+  } }, h('span', { text: t('settings.to_console') }));
   return h('span.row-btns', null, toDisk,
-    isConsole ? null : h('a.btn', { href: '/api/v1/export', download: 'ps5-dash-config.json', 'data-nav': '', id: 'set-export' }, icon('download'), h('span', { text: t('settings.download') })));
+    isConsole ? null : h('a.btn', { href: '/api/v1/export', download: 'ps5-dash-config.json', 'data-nav': '', id: 'set-export' }, h('span', { text: t('settings.download') })));
 }
 
 function importRow(): HTMLElement {
@@ -168,7 +130,7 @@ function importRow(): HTMLElement {
     pickConsole({ kind: 'json', onPick: function (path) {
       return api.importFs(path).then(function () { closeModalTop(); done(); });
     } });
-  } }, icon('folder'), h('span', { text: t('settings.from_console') }));
+  } }, h('span', { text: t('settings.from_console') }));
   const file = isConsole ? null : fileButton(t('settings.from_device'), 'application/json,.json', 512 * 1024, function (f) {
     const r = new FileReader();
     r.onload = function () {
@@ -186,73 +148,104 @@ function resetRow(): HTMLElement {
     h('button.btn', { type: 'button', 'data-nav': '', id: 'set-reset', onClick: function () {
       confirmDialog(t('settings.reset_q'), t('settings.reset'), function () {
         api.resetSettings().then(function () { toast(t('settings.reset_done')); app.refresh(); }, function (e) { toast(errText(e), 'error'); });
-      });
-    } }, icon('refresh'), h('span', { text: t('settings.reset') })),
-    h('button.btn.danger-text', { type: 'button', 'data-nav': '', id: 'set-delete-tiles', onClick: function () {
+      }, true);
+    } }, h('span', { text: t('settings.reset') })),
+    h('button.btn', { type: 'button', 'data-nav': '', id: 'set-delete-tiles', onClick: function () {
       confirmDialog(t('settings.delete_tiles_q'), t('settings.delete_tiles'), function () {
         api.getConfig().then(function (r) {
           const cfg = r.data; cfg.tiles = [];
           return api.putConfig(cfg);
         }).then(function () { toast(t('settings.tiles_deleted')); app.refresh(); }, function (e) { toast(errText(e), 'error'); });
-      });
-    } }, icon('trash'), h('span', { text: t('settings.delete_tiles') })));
+      }, true);
+    } }, h('span', { text: t('settings.delete_tiles') })));
+}
+
+/** home-screen icon: a button like the others of the card, its state in the hint under the label */
+function shortcutButton(): HTMLElement {
+  return h('button.btn', { type: 'button', 'data-nav': '', id: 'btn-shortcut', onClick: function () {
+    api.shortcut('reinstall').then(function () { toast(t('shortcut.requested')); setTimeout(app.refresh, 1500); },
+      function (e) { toast(errText(e), 'error'); });
+  } }, h('span', { text: t('shortcut.reinstall') }));
+}
+
+function hiddenList(): HTMLElement {
+  const list = hiddenTiles(app.state!);
+  return h('div#card-hidden', null, h('h3', { text: t('hidden.title') }),
+    list.length ? list.map(function (x) {
+      return h('div.set-row', null, h('span.set-label', { text: tileName(x) }),
+        h('button.btn', { type: 'button', 'data-nav': '', 'data-act': 'unhide', 'data-for': x.id, 'aria-label': t('hidden.show') + ': ' + tileName(x),
+          onClick: function () { api.patchTile(x.id, { hidden: false }).then(function () { app.refresh(); }, function (e) { toast(errText(e), 'error'); }); } },
+          h('span', { text: t('hidden.show') })));
+    }) : h('p.hint', { text: t('hidden.none') }));
 }
 
 function settingsPage(): HTMLElement {
-  const s = app.state!, st = s.settings, srv = s.server;
-  const card = function (title: string, ...rows: HTMLElement[]) { return h('section.card', null, h('h2', { text: title }), rows); };
-  const row = function (label: string, ctl: HTMLElement) { return h('div.set-row', null, h('span.set-label', { text: label }), ctl); };
-  const iv = h('input', { type: 'number', 'data-nav': '', min: '2', max: '300', value: String(st.health_interval_s), id: 'set-interval' }) as HTMLInputElement;
-  iv.addEventListener('change', function () { const v = parseInt(iv.value, 10); if (v >= 2 && v <= 300) save({ health_interval_s: v }); });
-  const yesNo = function (name: string, on: boolean, cb: (v: boolean) => void) {
-    return segmented(name, [{ value: '1', label: t('common.yes') }, { value: '0', label: t('common.no') }], on ? '1' : '0', function (v) { cb(v === '1'); });
+  const s = app.state!, st = s.settings, srv = s.server, sc = s.shortcut;
+  type C = HTMLElement | null;
+  const card = function (id: string, title: string, ...rows: C[]) { return h('section.card', { id: id }, h('h2', { text: title }), rows); };
+  const row = function (label: string, ctl: HTMLElement, hint?: string, hintId?: string) {
+    return h('div.set-row', null, h('span.set-label', null, label, hint ? h('span.set-hint', { id: hintId || null, text: hint }) : null), ctl);
   };
+  const pick = function (name: string, opts: [string, string][], cur: string, cb: (v: string) => void) {
+    return segmented(name, opts.map(function (o) { return { value: o[0], label: o[1] }; }), cur, cb);
+  };
+  const running = s.scan.status === 'running';
   return h('div.settings', null,
-    card(t('settings.appearance'),
-      row(t('settings.lang'), segmented('lang', [{ value: 'auto', label: t('settings.auto') }, { value: 'en', label: 'English' }, { value: 'ru', label: 'Русский' }], st.lang, function (v) { save({ lang: v as Settings['lang'] }); })),
-      row(t('settings.theme'), segmented('theme', [{ value: 'dark', label: t('settings.dark') }, { value: 'light', label: t('settings.light') }, { value: 'auto', label: t('settings.auto') }], st.theme, function (v) { save({ theme: v as Settings['theme'] }); })),
-      row(t('settings.accent'), accentRow(st)),
-      row(t('settings.tile_size'), segmented('size', [{ value: 's', label: 'S' }, { value: 'm', label: 'M' }, { value: 'l', label: 'L' }], st.tile_size, function (v) { save({ tile_size: v as Settings['tile_size'] }); }))),
-    backgroundCard(),
-    headerCard(),
-    card(t('settings.tiles'),
-      row(t('settings.show_offline'), yesNo('offline', st.show_offline, function (v) { save({ show_offline: v }); })),
-      row(t('settings.icon_source'), segmented('icon-source', [{ value: 'pm', label: t('settings.icon_pm') }, { value: 'builtin', label: t('settings.icon_builtin') }],
-        st.icon_source || 'pm', function (v) { save({ icon_source: v as Settings['icon_source'] }); })),
-      h('p.hint', { text: t('settings.icon_source_hint') }),
-      row(t('settings.interval'), iv)),
-    discoverySettings(row, yesNo, save),
-    groupsCard(),
-    pmCard(),
-    card(t('settings.system'),
-      row(t('settings.export'), exportRow()),
-      row(t('settings.import'), importRow()),
-      row(t('settings.defaults'), resetRow()),
-      row(t('settings.diag'), isConsole ? h('span.muted', { text: '/api/v1/diag' }) : h('a.btn', { href: '/api/v1/diag', download: 'ps5-dash-diag.json', 'data-nav': '' }, h('span', { text: t('settings.download') })))),
-    card(t('settings.about'),
-      h('dl.about', null,
-        h('dt', { text: t('about.version') }), h('dd', { text: srv.version }),
-        h('dt', { text: t('about.port') }), h('dd', { text: String(srv.port) + (srv.fallback_port ? ' (' + t('about.fallback', { port: srv.base_port }) + ')' : '') }),
-        h('dt', { text: t('about.platform') }), h('dd', { text: srv.platform }),
-        h('dt', { text: t('about.signatures') }), h('dd', { text: String(srv.signatures) }),
-        h('dt', { text: t('about.lang') }), h('dd', { text: getLang() }))));
+    h('div.set-col', null,
+      card('card-look', t('settings.appearance'),
+        row(t('settings.lang'), pick('lang', [['auto', t('settings.auto')], ['en', 'English'], ['ru', 'Русский']], st.lang, function (v) { save({ lang: v as Settings['lang'] }); })),
+        row(t('settings.theme'), pick('theme', [['auto', t('settings.auto')], ['dark', t('settings.dark')], ['light', t('settings.light')]], st.theme, function (v) { save({ theme: v as Settings['theme'] }); })),
+        row(t('settings.accent'), accentRow(st)),
+        row(t('settings.tile_size'), pick('size', [['s', t('settings.size_s')], ['m', t('settings.size_m')], ['l', t('settings.size_l')]], st.tile_size, function (v) { save({ tile_size: v as Settings['tile_size'] }); })),
+        row(t('custom.tile_alpha'), alphaStepper(st)),
+        backgroundCard(),
+        headerCard())),
+    h('div.set-col', null,
+      card('card-tiles', t('settings.tiles'),
+        row(t('settings.show_offline'), pick('offline', [['1', t('common.yes')], ['0', t('common.no')]], st.show_offline ? '1' : '0', function (v) { save({ show_offline: v === '1' }); })),
+        row(t('settings.icon_source'), pick('icon-source', [['pm', 'Payload Manager'], ['builtin', t('settings.icon_builtin')]], st.icon_source || 'pm', function (v) { save({ icon_source: v as Settings['icon_source'] }); })),
+        row(t('scan.full_label'), fullScanButton(), running ? scanLabel(s.scan) : t('scan.full_hint'), 'scan-full-state'),
+        groupsCard(),
+        hiddenList()),
+      card('card-data', t('settings.data'),
+        row(t('settings.export'), exportRow()),
+        row(t('settings.import'), importRow()),
+        row(t('settings.defaults'), resetRow()),
+        sc ? row(t('shortcut.label'), h('span.row-btns', null, shortcutButton()), t('shortcut.state.' + sc.state), 'shortcut-state') : null,
+        isConsole ? null : row(t('settings.diag'), h('span.row-btns', null, h('a.btn', { href: '/api/v1/diag', download: 'ps5-dash-diag.json', 'data-nav': '' }, h('span', { text: t('settings.download') }))))),
+      card('card-about', t('settings.about'),
+        h('dl.about', null,
+          h('dt', { text: t('about.version') }), h('dd', { text: srv.version }),
+          h('dt', { text: t('about.address') }), h('dd', { text: srv.network === false ? t('about.no_network') : 'http://' + srv.host_ip + ':' + srv.port + '/' }),
+          h('dt', { text: 'Payload Manager' }), h('dd#pm-state', { text: pmStatusText() })))));
 }
 
-/** footer (home and settings): name, version, author, licence, repository / README link. Text only, the link is a
- *  real link (focusable, not required for D-pad). Kept in the normal flow: never over the tiles or the safe area. */
+/** footer (home and settings), in the normal flow. The heart is an SVG: the console has no emoji font. */
 function footer(): HTMLElement {
-  const srv = app.state ? app.state.server : null;
-  const repo = srv && srv.repo ? srv.repo : '';
+  const repo = app.state ? app.state.server.repo : '';
   return h('footer.foot', null,
-    h('span', { text: 'ps5-dash' + (srv ? ' ' + srv.version : '') }), h('span.sep', { text: '·' }),
-    h('span', { text: '© xyzroe' }), h('span.sep', { text: '·' }),
-    h('span', { text: 'GPL-3.0-or-later' }),
-    repo ? [h('span.sep', { text: '·' }), h('a.foot-link', { href: repo, target: '_blank', rel: 'noopener', text: t('footer.repo') }),
-      h('span.sep', { text: '·' }), h('a.foot-link', { href: repo + '#readme', target: '_blank', rel: 'noopener', text: t('footer.about') })] : null);
+    h('span', null, 'Created with ', h('span.heart', { role: 'img', 'aria-label': 'love' }, icon('heart')), ' by xyzroe \u00a9 2026 GPL-3.0'),
+    repo ? h('a.foot-link', { href: repo, target: '_blank', rel: 'noopener', text: 'GitHub' }) : null);
+}
+
+/** selector that finds the focused control again after a re-render, '' if nothing of the page has the focus */
+function focusKey(el: Element | null): string {
+  if (!el || !el.hasAttribute('data-nav') || !document.getElementById('app')!.contains(el)) return '';
+  const q = function (n: string, e?: Element) { const v = (e || el).getAttribute(n); return v === null ? '' : '[' + n + '="' + v.replace(/["\\\\]/g, '') + '"]'; };
+  if (el.id) return '#' + el.id;
+  if (el.hasAttribute('data-tile')) return q('data-tile');
+  if (el.hasAttribute('data-act')) return q('data-act') + q('data-for');
+  if (el.hasAttribute('data-bg-value')) return q('data-bg-kind') + q('data-bg-value');
+  const seg = (el as HTMLElement).closest('.seg');
+  if (seg && el.hasAttribute('data-value')) return q('data-name', seg) + ' ' + q('data-value');
+  const box = (el as HTMLElement).closest('[id]');
+  if (box && el.getAttribute('role') === 'slider') return '#' + box.id + ' [role="slider"]';
+  if (box && box.id !== 'app') return '#' + box.id + ' ' + (el.hasAttribute('aria-label') ? q('aria-label') : '[data-nav]');
+  return '[data-nav]';
 }
 
 export function renderApp(root: HTMLElement): void {
-  const focusedId = document.activeElement ? (document.activeElement as HTMLElement).id || (document.activeElement as HTMLElement).getAttribute('data-tile') : null;
+  const back = focusKey(document.activeElement);
   clear(root);
   root.appendChild(header());
   const n = notices();
@@ -260,10 +253,12 @@ export function renderApp(root: HTMLElement): void {
   if (!app.state) { root.appendChild(h('p.loading', { text: t('home.loading') })); return; }
   root.appendChild(h('main', null, app.route === 'settings' ? settingsPage() : home()));
   root.appendChild(footer());
-  renderSummary();
-  if (focusedId) {
-    const el = document.getElementById(focusedId) || document.querySelector('[data-tile="' + focusedId.replace(/"/g, '') + '"]');
-    if (el) (el as HTMLElement).focus();
+  const bar = moveBar();
+  if (bar) root.appendChild(bar);
+  if (back) {
+    const el = document.querySelector(back) as HTMLElement | null;
+    if (el) el.focus();
+    else if (!document.querySelector('.modal')) focusFirst();      // the focused thing is gone: never lose the focus
   }
 }
 
@@ -271,7 +266,5 @@ export function setLiveMode(m: string): void {
   const el = document.getElementById('live');
   if (!el) return;
   el.setAttribute('data-mode', m);
-  el.title = t('live.' + m);
-  const tx = el.querySelector('.live-text');
-  if (tx) tx.textContent = t('live.' + m);
+  el.textContent = m === 'offline' ? t('live.offline') : '';      // only trouble is worth a word
 }
