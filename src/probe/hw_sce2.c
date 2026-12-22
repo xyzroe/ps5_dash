@@ -106,15 +106,15 @@ static const hw_sensor_ops_t g_real = { l_cpu_temp, l_soc_temp, l_fan, l_power, 
                                         l_cpu_usage, l_thread_name, l_flips };
 #else
 /* ---- host mock sensors: plausible, slowly varying values (fixtures from upstream docs: GPU 900/2150 MHz,
-   rail 0 1.4..96 W, duty 0..1024, idle threads SceIdleCpuN / SceIdleCpuRv) ---- */
+   rail 0 1.4..96 W, rails 2/3 = highest rails 0/1 so far, duty 0..1024, idle threads SceIdleCpuN / SceIdleCpuRv) ---- */
 static double ph(void) { return (double)time(NULL) / 20.0; }
 static int m_cpu_temp(int *c) { *c = 50 + (int)(8 * sin(ph())); return 0; }
 static int m_soc_temp(int i, int *c) { if (i > 5) return 0x80020016; *c = 45 + i * 2 + (int)(6 * sin(ph() + i)); return 0; }
 static int m_fan(uint16_t *d) { *d = (uint16_t)(400 + 200 * sin(ph())); return 0; }
 static int m_power(uint32_t *w) {
-    static const uint32_t base[24] = { 48000, 875, 54857, 3200, 1100, 2909, 21000, 900, 23333, 2100, 1200, 1750,
-                                       3100, 1350, 2296, 3000, 1350, 2222, 3050, 1350, 2259, 2950, 1350, 2185 };
-    memset(w, 0, 128); memcpy(w, base, sizeof base); w[24] = 0xdeadbeef; return 0;
+    static const uint32_t base[12] = { 48000, 875, 54857, 9000, 1050, 8571, 61000, 950, 64211, 10500, 1050, 10000 };
+    memset(w, 0, 128); memcpy(w, base, sizeof base);
+    w[24] = 0x3a3c; w[25] = 55500; w[26] = 71500; w[27] = 60; return 0;
 }
 static int m_soc_clock(uint32_t *m) { memset(m, 0, 256); m[0] = 1600; m[HW_SOC_GPU] = 2150; m[HW_SOC_MEM] = 1750; m[HW_SOC_FABRIC] = 1600; return 0; }
 static int m_core_clock(int *m) { memset(m, 0, 128); for (int i = 0; i < 8; i++) m[i] = 3500; return 0; }
@@ -205,11 +205,14 @@ int hw_step_power(jbuf_t *j) {
             }
             jb_arr_end(j);
             kv_f(j, "total_w", p.total_w, "%.3f");
+            if (p.peak_w >= 0) kv_f(j, "peak_w", p.peak_w, "%.3f");
+            if (p.die_c > -1000) kv_f(j, "die_c", p.die_c, "%.1f");
+            if (p.peak_c > -1000) kv_f(j, "peak_c", p.peak_c, "%.0f");
         }
         jb_key(j, "u32"); jb_arr_begin(j);
         for (int i = 0; i < 28; i++) { jb_val_comma(j); jb_printf(j, "%u", w[i]); }
         jb_arr_end(j);
-        jb_kv_str(j, "note", "8 rails {mW,mV,mA}; words 24..27 auxiliary (unknown); rail names are community guesses except rail 0");
+        jb_kv_str(j, "note", "total = rails 0+1; rails 2/3 = highest rails 0/1 since boot (word 26 = their sum), not part of the total; word 25 = die temperature, m degC; word 27 = highest temperature");
     } else if (r < 0) jb_kv_bool(j, "missing", 1);
     jb_obj_end(j);
     return p.rails ? HW_PASS : r == 1 ? HW_SKIP : HW_FAIL;
@@ -393,11 +396,21 @@ int hw_step_icc(jbuf_t *j) {
     for (int i = 0; i < 2; i++) { G_BEGIN(st8[i], int (*)(uint8_t *), f) {
         uint8_t *o = TAIL(5, 1, 64); memset(o, 0xff, 64);
         int rc = f(o); hw_call_end(); jb_kv_int(j, "rc", rc); if (!rc && *o <= 1) { jb_kv_int(j, "on", *o); any++; } } G_END(); }
-    static const char *c64[] = { "sceKernelIccGetPowerOperatingTime", "sceKernelIccGetPowerNumberOfBootShutdown" };
-    for (int i = 0; i < 2; i++) { G_BEGIN(c64[i], int (*)(uint64_t *), f) {
-        uint64_t *o = (uint64_t *)TAIL(5, 1, 64); memset(o, 0, 64);
+    static const char *cnt[] = { "sceKernelIccGetPowerOperatingTime", "sceKernelIccGetPowerNumberOfBootShutdown",
+                                 "sceKernelIccGetCountTime" };
+    for (int i = 0; i < 3; i++) { G_BEGIN(cnt[i], int (*)(void *), f) {
+        uint32_t *o = (uint32_t *)TAIL(5, 1, 128); memset(o, 0, 128);
         int rc = f(o); hw_call_end(); jb_kv_int(j, "rc", rc);
-        if (!rc) { jb_kv_int(j, i ? "count" : "seconds", (long long)*o); any++; } } G_END(); }
+        uint64_t s; uint32_t b, d; hw_icc_count_t c; int ok = 0;
+        if (!rc && i == 0 && !hw_icc_optime(o, 16, &s)) { jb_kv_int(j, "seconds", (long long)s); ok = 1; }
+        if (!rc && i == 1 && !hw_icc_boots(o, 16, &b, &d)) { jb_kv_int(j, "boots", b); jb_kv_int(j, "shutdowns", d); ok = 1; }
+        if (!rc && i == 2 && !hw_icc_count(o, 16, &c)) {
+            jb_kv_int(j, "boots", c.boots); jb_kv_int(j, "shutdowns", c.shutdowns);
+            jb_kv_int(j, "rest_in", c.rest_in); jb_kv_int(j, "rest_out", c.rest_out);
+            jb_kv_int(j, "on_s", (long long)c.on_s); jb_kv_int(j, "rest_s", (long long)c.rest_s); ok = 1;
+        }
+        if (!rc && !ok) raw_words(j, "unexpected_u32", (unsigned char *)o, 16);
+        any += ok; } G_END(); }
     pthread_mutex_unlock(&g_opmu);
     jb_obj_end(j);
     return any ? HW_PASS : HW_FAIL;
@@ -478,6 +491,8 @@ int hw_dce_flips(uint64_t *count) {
     size_t sz = 0; unsigned char *b = procs_buf(&sz);
     char title[10]; int pid;
     if (!b || fg_title(b, sz, title, &pid)) return -1;
+    /* fg_title's own marker removed the caller's: set it again, or a crash in the ioctl would leave no trace */
+    if (hw_call_begin("dce_flip_counter")) return -1;
     static unsigned long req = 0x80308217UL;
     unsigned char *blk = gmap(7, 1); if (!blk) return -3;
     int fd = open("/dev/dce", O_RDWR);

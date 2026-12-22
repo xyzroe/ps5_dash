@@ -2,6 +2,7 @@
 /* Portable collectors (sysctl, statvfs/getfsstat, getifaddrs): H2 sysctl dump, H3 CPU, H4 memory, H5 disks,
    H6 network, H7 sensor-like sysctl names. Values of sensitive names are masked, MAC/IPv4 text is masked. */
 #include "hw.h"
+#include "hw_live.h"
 #include "../core/log.h"
 #include <dirent.h>
 #include <errno.h>
@@ -159,6 +160,7 @@ int hw_step_cpu(jbuf_t *j) {
 #ifdef __FreeBSD__
     static pr_t pa[1024], pb[1024];
     int npa = procs(pa, 1024);
+    struct timespec w0, w1; clock_gettime(CLOCK_MONOTONIC, &w0);
 #endif
     int have = !cp_times(a, &na);
     usleep(1000000);
@@ -173,6 +175,9 @@ int hw_step_cpu(jbuf_t *j) {
     } else jb_kv_str(j, "cores_pct", "kern.cp_times not available");
 #ifdef __FreeBSD__
     int npb = procs(pb, 1024);
+    clock_gettime(CLOCK_MONOTONIC, &w1);
+    double wall = (double)(w1.tv_sec - w0.tv_sec) + (double)(w1.tv_nsec - w0.tv_nsec) / 1e9;
+    long long ncpu = 16; hw_sysctl_num("hw.ncpu", &ncpu);
     if (npa > 0 && npb > 0) {
         /* cpu% over the 1 s window from ki_runtime deltas; top 20 */
         static int ord[1024]; static long d[1024];
@@ -188,6 +193,8 @@ int hw_step_cpu(jbuf_t *j) {
             pr_t *p = &pb[ord[i]];
             jb_val_comma(j);
             jb_printf(j, "{\"pid\":%d,\"name\":", p->pid); jb_str(j, p->comm);
+            jb_printf(j, ",\"idle\":%s,\"cpu_total_pct\":%.1f", hw_proc_is_idle(p->comm) ? "true" : "false",
+                      hw_cpu_share(d[ord[i]] / 1e6, wall, (int)ncpu));   /* share of the whole CPU, as the UI shows it */
             jb_printf(j, ",\"cpu_pct\":%.1f,\"pctcpu\":%.1f,\"rss_kb\":%ld,\"vsz_kb\":%ld,\"runtime_s\":%llu}",
                       d[ord[i]] / 10000.0, p->pct / 10.0, p->rss_kb, p->vsz_kb, (unsigned long long)(p->rt / 1000000));
         }
@@ -267,13 +274,17 @@ int hw_step_disks(jbuf_t *j) {
     getfsstat_fn gf = get_getfsstat();
     jb_key(j, "mounts");
     if (gf && !hw_call_begin("getfsstat")) {
-        static struct statfs m[128];
-        int n = gf(m, (long)sizeof m, 2 /* MNT_NOWAIT */);
+        /* a console with a running app has > 128 mounts, nearly all nullfs of the sandboxes: size first, then filter */
+        int cap = gf(NULL, 0, 2 /* MNT_NOWAIT */);
+        cap = (cap < 0 ? 0 : cap > 2000 ? 2000 : cap) + 32;
+        struct statfs *m = calloc((size_t)cap, sizeof *m);
+        int n = m ? gf(m, (long)((size_t)cap * sizeof *m), 2) : -1, hidden = 0;
         hw_call_end();
         if (n < 0) jb_printf(j, "\"getfsstat errno %d\"", errno);
         else {
             jb_arr_begin(j);
-            for (int i = 0; i < n && i < 128; i++) {
+            for (int i = 0; i < n && i < cap; i++) {
+                if (!hw_mount_useful(m[i].f_mntonname, m[i].f_fstypename)) { hidden++; continue; }
                 char from[96]; snprintf(from, sizeof from, "%s", m[i].f_mntfromname); hw_mask_text(from);
                 jb_val_comma(j); jb_obj_begin(j);
                 jb_kv_str(j, "on", m[i].f_mntonname); jb_kv_str(j, "from", from); jb_kv_str(j, "fs", m[i].f_fstypename);
@@ -282,7 +293,9 @@ int hw_step_disks(jbuf_t *j) {
                 jb_obj_end(j);
             }
             jb_arr_end(j); ok = 1;
+            jb_kv_int(j, "mounts_total", n); jb_kv_int(j, "mounts_hidden", hidden);
         }
+        free(m);
     } else jb_puts(j, "\"getfsstat not resolved\"");
     /* /dev entries that look like disks */
     jb_key(j, "dev"); jb_arr_begin(j);
@@ -348,10 +361,23 @@ int hw_step_net(jbuf_t *j) {
             jb_kv_int(j, "link_state", (long long)d->ifi_link_state);
 #endif
             jb_kv_int(j, "baudrate", (long long)d->ifi_baudrate);
+#ifdef __PROSPERO__
+            hw_ifcnt_t c;   /* the SDK's field offsets are wrong for the counters */
+            if (!hw_ifdata_decode(d, sizeof *d, &c)) {
+                jb_kv_int(j, "rx_bytes", (long long)c.rx_bytes); jb_kv_int(j, "tx_bytes", (long long)c.tx_bytes);
+                jb_kv_int(j, "rx_packets", (long long)c.rx_packets); jb_kv_int(j, "tx_packets", (long long)c.tx_packets);
+                jb_kv_int(j, "rx_errors", (long long)c.rx_errors); jb_kv_int(j, "tx_errors", (long long)c.tx_errors);
+            }
+            uint64_t q[sizeof *d / 8]; memcpy(q, d, sizeof q);   /* raw words, to confirm the layout (no addresses in it) */
+            jb_key(j, "raw_u64"); jb_arr_begin(j);
+            for (size_t i = 0; i < sizeof q / sizeof *q; i++) { jb_val_comma(j); jb_printf(j, "%llu", (unsigned long long)q[i]); }
+            jb_arr_end(j);
+#else
             jb_kv_int(j, "rx_bytes", (long long)d->ifi_ibytes); jb_kv_int(j, "tx_bytes", (long long)d->ifi_obytes);
             jb_kv_int(j, "rx_packets", (long long)d->ifi_ipackets); jb_kv_int(j, "tx_packets", (long long)d->ifi_opackets);
             jb_kv_int(j, "rx_errors", (long long)d->ifi_ierrors); jb_kv_int(j, "tx_errors", (long long)d->ifi_oerrors);
             jb_kv_int(j, "rx_drops", (long long)d->ifi_iqdrops); jb_kv_int(j, "collisions", (long long)d->ifi_collisions);
+#endif
         }
         jb_obj_end(j);
         n++;
