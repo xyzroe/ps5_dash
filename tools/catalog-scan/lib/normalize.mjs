@@ -50,6 +50,7 @@ export function dedup(records) {
       for (const f of RECORD_FIELDS) if (!hit[f] && r[f]) hit[f] = r[f];
       if (!hit.repo && r.repo) hit.repo = r.repo;
       if (r.pm_id && !hit.pm_id) hit.pm_id = r.pm_id;
+      if (r.extra?.known_ports) hit.extra = { ...r.extra, ...hit.extra };
     } else {
       out.push(r);
     }

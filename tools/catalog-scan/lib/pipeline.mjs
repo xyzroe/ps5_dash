@@ -3,7 +3,7 @@
 
 import { normalizeRecord, dedup, prefilter } from './normalize.mjs';
 import { summarize } from './confidence.mjs';
-import { autoSignature, applyOverride, PROCESS_BY_ID, SCHEMA_VERSION, validate } from './signature.mjs';
+import { autoSignature, applyOverride, PROCESS_BY_ID, SCHEMA_VERSION, validate, mergeForks, urlFor } from './signature.mjs';
 import { makeShards, shardKey } from './shards.mjs';
 import { scanKey } from './cache.mjs';
 
@@ -37,8 +37,11 @@ export async function scanRecords(recs, { scanner, cache, concurrency = 4, log =
         try { res = await scanner(rec); } catch (e) { res = { rows: [], error: String(e.message || e) }; }
         if (!res.error) cache?.set(key, res);
       }
-      const summary = summarize(res.rows || [], { hasServerApi: res.hasServerApi, isLoader: isLoader(rec), isDns: /dns/i.test(rec.name), ownPorts: OWN_PORTS[rec.pm_id] || [], fromArtifact: res.fromArtifact });
-      results.push({ rec, rows: res.rows || [], summary, meta: { ref: res.ref, error: res.error, fromArtifact: !!res.fromArtifact, serverFiles: res.serverFiles } });
+      const rows = [...(res.rows || [])];
+      // hand-kept list (ps5elfs): counts as documentation of the port
+      (rec.extra?.known_ports || []).slice(0, 2).forEach((port) => rows.push({ port, proto: 'tcp', svc: 'http', file: 'PS5-elfs/known_payloads.json:1', snippet: `${rec.name}: ${port}`, rule: 'known-list', strength: 2, where: 'readme', server_file: false }));
+      const summary = summarize(rows, { hasServerApi: res.hasServerApi, isLoader: isLoader(rec), isDns: /dns/i.test(rec.name), ownPorts: OWN_PORTS[rec.pm_id] || [], fromArtifact: res.fromArtifact });
+      results.push({ rec, rows, titles: res.titles || [], procs: res.procs || [], summary, meta: { ref: res.ref, error: res.error, fromArtifact: !!res.fromArtifact, serverFiles: res.serverFiles } });
       done++;
       if (done % 10 === 0 || done === todo.length) log(`scanned ${done}/${todo.length}`);
     }
@@ -74,16 +77,25 @@ export function build(results, { overrides = {}, extra = [], sources = [], gener
   for (const x of results) {
     const key = shardKey(x.rec);
     const ov = overrides[key];
-    let sig = x.summary.cls === 'service' ? autoSignature(x.rec, x.summary) : null;
-    if (ov) sig = applyOverride(sig, ov, x.rec);
+    let sig = x.summary.cls === 'service' ? autoSignature(x.rec, x.summary, 'medium', x) : null;
+    if (ov) sig = applyOverride(sig, ov, x.rec, x);
     if (!sig) continue;
+    if (sig.kind === 'tcp' && sig.match.titles?.length && !sig.quiet) {   // it serves pages: the guess "tcp" was too careful
+      sig.kind = 'http'; sig.url = urlFor('http', sig.ports[0].port); sig.match.http = { path: '/' };
+    }
     const ports = new Set(sig.ports.map((p) => p.port));
     sig.evidence = evidenceRows([x]).filter((e) => ports.has(e.port)).slice(0, 12)
       .map(({ file, snippet, rule, confidence, port }) => ({ port, file, snippet, rule, confidence }));
+    const tf = (x.titles || []).filter((t) => (sig.match.titles || []).some((r) => new RegExp(r, 'i').test(t.title)));
+    if (tf.length) sig.title_evidence = tf.slice(0, 3);
     if (ov?.note) sig.note = ov.note;
     sigs.push(sig);
   }
   for (const s of extra) sigs.push({ verified: false, ...s, reviewed: true });
+  // stores and Payload Manager before a GitHub search hit; reviewed and verified first
+  const rank = (s) => (s.verified ? 8 : 0) + (s.pm_id ? 4 : 0) + (s.reviewed ? 2 : 0) + ((s.sources || []).some((x) => x !== 'github') ? 1 : 0);
+  const kept = mergeForks(sigs, rank);
+  sigs.length = 0; sigs.push(...kept);
   // unique ids
   const seen = new Map();
   for (const s of sigs) {

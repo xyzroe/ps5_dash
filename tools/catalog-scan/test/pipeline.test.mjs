@@ -46,8 +46,8 @@ test('mock pipeline: build with overrides, compact, review', async () => {
   assert.ok(web.evidence.length >= 2);
   assert.equal(src.signatures.find((s) => s.id === 'mock-ftpd').url, 'ftp://{host}:2121/');
   const c = compact(src);
-  assert.equal(c.signatures.length, 2, 'low excluded');
-  assert.ok(c.signatures.every((s) => !('evidence' in s)));
+  assert.equal(c.signatures.length, 3, 'low included: the matcher needs evidence anyway');
+  assert.ok(c.signatures.every((s) => !('evidence' in s) && !Object.values(s.match).includes(null)));
   const md = reviewMarkdown(src, results, overrides);
   assert.match(md, /mock-companion/);
   assert.match(md, /Неразобранные неоднозначные записи \(этап C\): 0/);
