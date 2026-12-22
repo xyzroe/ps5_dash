@@ -17,7 +17,7 @@ import { Group, Settings } from './types';
 type Bg = Settings['background'];
 
 export function save(part: Partial<Settings>): void {
-  api.putSettings(part).then(function () { toast(t('settings.saved')); app.refresh(); }, function (e) { toast(errText(e), 'error'); });
+  api.putSettings(part).then(function () { app.refresh(); }, function (e) { toast(errText(e), 'error'); });
 }
 
 /** − value + ; D-pad: focus a button, press Cross */
@@ -76,7 +76,7 @@ export function fileButton(label: string, accept: string, maxBytes: number, onFi
     onFile(f);
   });
   return h('span.file-btn', null, input,
-    h('button.btn', { type: 'button', 'data-nav': '', onClick: function () { input.click(); } }, icon('folder'), h('span', { text: label })));
+    h('button.btn', { type: 'button', 'data-nav': '', onClick: function () { input.click(); } }, h('span', { text: label })));
 }
 
 function swatch(color: string, current: string, label: string, onPick: () => void): HTMLElement {
@@ -126,15 +126,15 @@ export function backgroundCard(): HTMLElement {
       const del = h('button.btn.small.bg-del', { type: 'button', 'data-nav': '', 'aria-label': t('bg.delete'), title: t('bg.delete'),
         onClick: function () {
           confirmDialog(t('bg.delete_q'), t('bg.delete'), function () {
-            api.deleteBackground(p.name).then(function () { toast(t('bg.deleted')); app.refresh(); }, function (e) { toast(errText(e), 'error'); });
-          });
+            api.deleteBackground(p.name).then(function () { app.refresh(); }, function (e) { toast(errText(e), 'error'); });
+          }, true);
         } }, icon('trash'));
       return bgThumb({ kind: 'upload', value: p.name, fit: cur.fit, dim: 0 }, cur, p.name, del);
     }), ups.length ? null : h('p.hint', { text: t('bg.none_uploaded') }));
-    const picked = function (name: string) { toast(t('picker.imported')); save({ background: { kind: 'upload', value: name } as Bg }); };
+    const picked = function (name: string) { save({ background: { kind: 'upload', value: name } as Bg }); };
     grid = h('div', null, grid, h('div.row-btns.bg-src', null,
       h('button.btn.primary', { type: 'button', 'data-nav': '', id: 'bg-pick-console', onClick: function () { pickConsole({ kind: 'picture', maxBytes: lim, onPick: function (path) { return api.importBackground(path).then(function (r) { closeModal(); picked(r.data.name); }); } }); } },
-        icon('folder'), h('span', { text: t('bg.pick_console') })),
+        h('span', { text: t('bg.pick_console') })),
       // the console's native file input does not work (probe: file_dialog=false): server picker only there
       isConsole ? null : fileButton(t('bg.upload'), 'image/jpeg,image/png', lim, function (f) {
         toast(t('upload.uploading'));
@@ -144,16 +144,19 @@ export function backgroundCard(): HTMLElement {
   }
   const img = cur.kind === 'upload';
   const row = function (label: string, ctl: HTMLElement) { return h('div.set-row', null, h('span.set-label', { text: label }), ctl); };
-  return h('section.card#card-bg', null, h('h2', { text: t('bg.title') }), tabs, grid,
+  return h('div#card-bg', null, h('h3', { text: t('bg.title') }), tabs, grid,
     cur.kind === 'pattern' ? row(t('bg.scale'), slider('sl-scale', scale, 50, 300, 10, function (v) { return v + '%'; },
       function (v) { const ns = JSON.parse(JSON.stringify(st)); ns.background.scale = v; applyAppearance(ns, m ? m.patterns : null); },
       function (v) { save({ background: { scale: v } as Bg }); })) : null,
     img ? row(t('bg.fit'), segmented('fit', [{ value: 'cover', label: t('bg.cover') }, { value: 'contain', label: t('bg.contain') }, { value: 'tile', label: t('bg.tile') }],
       cur.fit, function (v) { save({ background: { fit: v } as Bg }); })) : null,
     img ? row(t('bg.dim'), stepper('st-dim', Math.round(cur.dim * 100), 0, 90, 10, function (v) { return v + '%'; }, function (v) { save({ background: { dim: v / 100 } as Bg }); })) : null,
-    img ? row(t('bg.blur'), stepper('st-blur', cur.blur || 0, 0, 20, 2, function (v) { return v + ' px'; }, function (v) { save({ background: { blur: v } as Bg }); })) : null,
-    row(t('custom.tile_alpha'), stepper('st-alpha', typeof st.tile_alpha === 'number' ? st.tile_alpha : 92, 40, 100, 10, function (v) { return v + '%'; },
-      function (v) { save({ tile_alpha: v }); })));
+    img ? row(t('bg.blur'), stepper('st-blur', cur.blur || 0, 0, 20, 2, function (v) { return v + ' px'; }, function (v) { save({ background: { blur: v } as Bg }); })) : null);
+}
+
+export function alphaStepper(st: Settings): HTMLElement {
+  return stepper('st-alpha', typeof st.tile_alpha === 'number' ? st.tile_alpha : 92, 40, 100, 10, function (v) { return v + '%'; },
+    function (v) { save({ tile_alpha: v }); });
 }
 
 /** header text colour: Auto (WCAG contrast against the background) / preset swatches / own #rrggbb */
@@ -172,11 +175,10 @@ export function headerCard(): HTMLElement {
   const ratio = eb && parseHex(shown) ? contrast(parseHex(shown)!, eb) : 0;
   const auto = h('button.btn.small.head-auto', { type: 'button', 'data-nav': '', role: 'radio', 'aria-checked': String(cur === 'auto'), id: 'head-auto',
     onClick: function () { pick('auto'); } }, h('span', { text: t('head.auto') }));
-  return h('section.card#card-head', null, h('h2', { text: t('head.title') }),
+  return h('div#card-head', null, h('h3', { text: t('head.title') }),
     h('div.swatches', { role: 'radiogroup' }, auto,
       HEADER_COLORS.map(function (c) { return swatch(c, cur, c, function () { pick(c); }); }), hex),
-    h('p.hint#head-contrast', { 'data-low': ratio && ratio < 4.5 ? '1' : null,
-      text: ratio ? t('head.contrast', { r: (Math.round(ratio * 10) / 10).toFixed(1) }) + (ratio < 4.5 ? ' · ' + t('head.low') : '') : t('head.hint') }));
+    ratio && ratio < 4.5 ? h('p.hint#head-contrast', { 'data-low': '1', text: t('head.low') }) : null);
 }
 
 /* ---- groups ---- */
@@ -198,45 +200,31 @@ export function editGroup(g: Group | null): void {
       gs.push({ id: 'g' + k, name: n, order: gs.length, collapsed: false });
     }
     closeModal();
-    saveLayout(null, gs).then(function () { toast(t('settings.saved')); }, function () { /* shown */ });
+    saveLayout(null, gs).catch(function () { /* shown */ });
   }
-  openModal(g ? t('group.rename') : t('group.add'), h('label.field', null, h('span.field-label', { text: t('group.name') }), input), [
+  openModal(g ? t('group.rename_title') : t('group.add'), h('label.field', null, h('span.field-label', { text: t('group.name') }), input), [
     h('button.btn.ghost', { type: 'button', 'data-nav': '', text: t('common.cancel'), onClick: function () { closeModal(); } }),
     h('button.btn.primary', { type: 'button', 'data-nav': '', text: t('common.save'), onClick: ok })]);
 }
 
 export function groupsCard(): HTMLElement {
   const gs = groupsCopy().sort(function (a, b) { return a.order - b.order; });
-  return h('section.card#card-groups', null, h('h2', { text: t('group.title') }),
-    gs.length ? null : h('p.hint', { text: t('group.none') }),
+  return h('div#card-groups', null, h('h3', { text: t('group.title') }),
     gs.map(function (g, i) {
       return h('div.set-row.group-row', null, h('span.set-label', { text: groupName(g) }),
         h('span.row-btns', null,
-          h('button.btn.small', { type: 'button', 'data-nav': '', title: t('group.up'), 'aria-label': t('group.up'), disabled: i ? null : 'disabled', text: '↑',
+          i === 0 ? null : h('button.btn.small', { type: 'button', 'data-nav': '', text: t('group.up'),
             onClick: function () { const a = gs[i - 1]; gs[i - 1] = gs[i]; gs[i] = a; gs.forEach(function (x, k) { x.order = k; }); saveLayout(null, gs).catch(function () { /* shown */ }); } }),
-          h('button.btn.small', { type: 'button', 'data-nav': '', title: t('group.rename'), 'aria-label': t('group.rename'), onClick: function () { editGroup(g); } }, icon('edit')),
-          h('button.btn.small', { type: 'button', 'data-nav': '', title: t('group.delete'), 'aria-label': t('group.delete'),
+          h('button.btn.small', { type: 'button', 'data-nav': '', text: t('group.rename'), onClick: function () { editGroup(g); } }),
+          h('button.btn.small', { type: 'button', 'data-nav': '', text: t('tile.delete'),
             onClick: function () {
               confirmDialog(t('group.delete_q', { name: groupName(g) }), t('group.delete'), function () {
                 saveLayout(null, gs.filter(function (x) { return x.id !== g.id; })).catch(function () { /* shown */ });
-              });
-            } }, icon('trash'))));
+              }, true);
+            } })));
     }),
-    h('button.btn', { type: 'button', 'data-nav': '', id: 'group-add', onClick: function () { editGroup(null); } }, icon('plus'), h('span', { text: t('group.add') })));
-}
-
-/** tile -> group chooser */
-export function chooseGroup(tileId: string): void {
-  const gs = groupsCopy().sort(function (a, b) { return a.order - b.order; });
-  const pick = function (gid: string | null) {
-    closeModal();
-    api.patchTile(tileId, { groupId: gid }).then(function () { app.refresh(); }, function (e) { toast(errText(e), 'error'); });
-  };
-  openModal(t('group.choose'), h('div.menu', null,
-    h('button.btn.menu-item', { type: 'button', 'data-nav': '', text: t('group.ungrouped'), onClick: function () { pick(null); } }),
-    gs.map(function (g) { return h('button.btn.menu-item', { type: 'button', 'data-nav': '', text: groupName(g), onClick: function () { pick(g.id); } }); }),
-    h('button.btn.menu-item', { type: 'button', 'data-nav': '', onClick: function () { closeModal(); editGroup(null); } }, icon('plus'), h('span', { text: t('group.add') }))),
-    [h('button.btn.ghost', { type: 'button', 'data-nav': '', text: t('common.close'), onClick: function () { closeModal(); } })]);
+    h('div.set-row', null, h('span.set-label.muted', { text: t('group.hint') }),
+      h('button.btn', { type: 'button', 'data-nav': '', id: 'group-add', onClick: function () { editGroup(null); } }, h('span', { text: t('group.add') }))));
 }
 
 /* ---- icon picker ---- */
@@ -257,11 +245,11 @@ export function iconPicker(current: string | null, onPick: (v: string | null) =>
     h('div.row-btns.icon-src', null,
       h('button.btn', { type: 'button', 'data-nav': '', id: 'icon-pick-console', onClick: function () {
         pickConsole({ kind: 'picture', maxBytes: m ? m.limits.icon_bytes : 262144, onPick: function (path) {
-          return api.importIcon(path).then(function (res) { closeModal(); onPick(res.data.icon); toast(t('icon.uploaded')); app.refresh(); });
+          return api.importIcon(path).then(function (res) { closeModal(); onPick(res.data.icon); app.refresh(); });
         } });
-      } }, icon('folder'), h('span', { text: t('bg.pick_console') })),
+      } }, h('span', { text: t('bg.pick_console') })),
       isConsole ? null : fileButton(t('icon.upload'), 'image/png,image/svg+xml', m ? m.limits.icon_bytes : 262144, function (f) {
-        api.uploadIcon(f).then(function (r) { closeModal(); onPick(r.data.icon); toast(t('icon.uploaded')); app.refresh(); }, function (e) { toast(errText(e), 'error'); });
+        api.uploadIcon(f).then(function (r) { closeModal(); onPick(r.data.icon); app.refresh(); }, function (e) { toast(errText(e), 'error'); });
       })),
     h('p.hint', { text: t('icon.upload_hint') }));
   openModal(t('icon.title'), body, [h('button.btn.ghost', { type: 'button', 'data-nav': '', text: t('common.close'), onClick: function () { closeModal(); } })]);

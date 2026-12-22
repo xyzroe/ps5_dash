@@ -1,38 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// M2 UI: scan button + progress (SSE "scan"), found tiles (new badge, "Unknown service :port", pin), links through
-// the console interface address, settings card (show unknown, full scan, home-screen shortcut).
+// Search for services: header button + progress (SSE "scan"), full scan from the settings; links through the console
+// interface address.
 import { api } from './api';
 import { app, errText, toast } from './app';
 import { confirmDialog } from './dialog';
 import { h, icon } from './h';
-import { pickName, t } from './i18n';
+import { t } from './i18n';
 import { linkHost } from './store';
-import { ScanStatus, Tile } from './types';
-
-// i18n-dynamic: shortcut.state.
+import { ScanStatus } from './types';
 
 export function pageLinkHost(): string {
   const ip = app.state ? app.state.server.host_ip : undefined;
   return linkHost(location.hostname, app.state && app.state.server.network === false ? undefined : ip);
 }
 
-export function tileName(tile: Tile): string {
-  if (!tile.name && tile.discovery && tile.discovery.unknown) return t('disc.unknown', { port: tile.discovery.port });
-  return pickName(tile.name, tile.id);
-}
-
-export function isFound(tile: Tile): boolean { return !!tile.discovery; }
-
-export function newBadge(tile: Tile): HTMLElement | null {
-  return tile.discovery && tile.discovery.new ? h('span.badge-new', { text: t('disc.new') }) : null;
-}
-
-export function pinTile(tile: Tile): void {
-  api.pin(tile.id).then(function () { toast(t('disc.pinned', { name: tileName(tile) })); app.refresh(); },
-    function (e) { toast(errText(e), 'error'); });
-}
-
-function scanLabel(s: ScanStatus | undefined): string {
+export function scanLabel(s: ScanStatus | undefined): string {
   if (s && s.status === 'running') {
     const pct = s.total ? Math.floor(((s.done || 0) * 100) / s.total) : 0;
     return s.mode === 'full' ? t('scan.full_progress', { pct: pct, found: s.found || 0 }) : t('scan.running');
@@ -69,29 +51,14 @@ export function onScan(s: ScanStatus): void {
     if (l) l.textContent = scanLabel(s);
   }
   const p = document.getElementById('scan-full-state');
-  if (p) p.textContent = scanLabel(s);
-  if (lastStatus === 'running' && s.status === 'idle' && s.new) toast(t('scan.found_new', { n: s.new }));
+  if (p) p.textContent = s.status === 'running' ? scanLabel(s) : t('scan.full_hint');
+  if (lastStatus === 'running' && s.status === 'idle' && s.new && s.mode === 'full') toast(t('scan.found_new', { n: s.new }));
   lastStatus = s.status;
 }
 
-/** settings card: show unknown services, full scan (with confirmation), home-screen shortcut */
-export function discoverySettings(row: (label: string, ctl: HTMLElement) => HTMLElement,
-                                  toggle: (name: string, on: boolean, cb: (v: boolean) => void) => HTMLElement,
-                                  save: (part: { show_unknown: boolean }) => void): HTMLElement {
-  const s = app.state!;
-  const sc = s.shortcut;
-  const st = s.scan;
-  const fullBtn = h('button.btn', { type: 'button', 'data-nav': '', id: 'btn-scan-full', onClick: function () {
+/** settings: look at every port of the console (asks first) */
+export function fullScanButton(): HTMLElement {
+  return h('button.btn', { type: 'button', 'data-nav': '', id: 'btn-scan-full', onClick: function () {
     confirmDialog(t('scan.full_q'), t('scan.full'), function () { startScan('full'); });
   } }, h('span', { text: t('scan.full') }));
-  const reBtn = h('button.btn', { type: 'button', 'data-nav': '', id: 'btn-shortcut', onClick: function () {
-    api.shortcut('reinstall').then(function () { toast(t('shortcut.requested')); setTimeout(app.refresh, 1500); },
-      function (e) { toast(errText(e), 'error'); });
-  } }, h('span', { text: t('shortcut.reinstall') }));
-  const scText = sc ? t('shortcut.state.' + sc.state) + (sc.deeplink ? ' — ' + sc.deeplink : '') + (sc.error ? ' (' + sc.error + ')' : '') : '';
-  return h('section.card', { id: 'card-discovery' }, h('h2', { text: t('disc.title') }),
-    row(t('disc.show_unknown'), toggle('unknown', s.settings.show_unknown, function (v) { save({ show_unknown: v }); })),
-    row(t('scan.full_label'), h('span.set-inline', null, fullBtn, h('span#scan-full-state.muted', { text: scanLabel(st) }))),
-    row(t('disc.address'), h('span', { text: s.server.network === false ? t('disc.no_network') : (s.server.host_ip || '') })),
-    row(t('shortcut.label'), h('span.set-inline', null, reBtn, h('span#shortcut-state.muted', { text: scText }))));
 }

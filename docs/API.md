@@ -1,4 +1,4 @@
-# ps5-dash REST API `/api/v1` (contract, M1 + M2 + M4 + ux3)
+# ps5-dash REST API `/api/v1` (contract, M1 + M2 + M4 + ux3 + ux4)
 
 Changed only in `main`. Types: `web/src/types.ts` (UI + mock server), JSON schemas: `docs/schemas/`.
 Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009 only while a foreign service holds 10000, see `server.fallback_port`; the copy moves back to 10000 by itself when it is free, the `fallback_port` notice disappears and the shortcut is rewritten).
@@ -46,8 +46,9 @@ Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009 o
 | `POST import/fs` | `{"path": "/mnt/usb0/x.json"}` — config file on the console's disks (rules of `GET fs`, ≤ 512 KB) | like `POST import` · 400 `bad_path` · 403 `outside` · 404 · 413 · 415 |
 | `POST export/fs` | `{"dir": "/mnt/usb0/backup", "name": "ps5-dash-config.json"}` — name `[A-Za-z0-9._-]{1,64}` ending `.json`, no leading dot; existing whitelisted folder; written via a temp file + rename, never through a symlink | 200 `{ok, path}` · 400 `bad_path` · 403 `outside` · 404 · 415 (target is not a regular file) |
 | `POST tiles` | `TileInput` (or `{tile: TileInput, rev?}`); manual: `name` + `url` required | 201 `{rev, tile}`; id `man:u<N>` (or `sig:<signatureId>`) |
-| `PATCH tiles/{id}` | partial `TileInput`; `id` URL-encoded (`man%3Au1` or `man:u1`) | 200 `{rev, tile}` · 404 · 422 |
-| `DELETE tiles/{id}` | — | 200 `{ok, rev}` · 404 |
+| `PATCH tiles/{id}` | partial `TileInput`; any tile of `GET state`, also a found service (`sig:…`, `unk:9050`); `id` URL-encoded | 200 `{rev, tile}` · 404 · 409 `too_many_tiles` · 422. For a found service only the given fields are stored, the rest keeps following the service; the id does not change |
+| `DELETE tiles/{id}` | — | 200 `{ok, rev}` · 404. A tile added by hand is deleted; for a found service the stored changes are dropped (it is shown as found again) |
+| `PUT layout` | `{tiles?: [{id, order, groupId}], groups?: Group[], rev?}` | 200 `{ok, rev}` · 409 · 422. Places of any tiles (unknown ids are skipped) and, if given, the whole group list, in one save |
 | `POST tiles/{id}/launch` | optional `?slot=<slot key>` (URL-encoded, from `tile.pm.slots`) | 202 `{ok, task}` — result via SSE `task`; 503 `pm_unavailable`/`pm_api_disabled`/`pm_too_old`; 409 `not_installed`/`already_running`/`busy`/`ambiguous_slot`/`pm_status_unknown`/`no_pm_id`; 400 `bad_slot`; 404 `no_such_tile` |
 | `POST tiles/{id}/stop` | — | 200 `{ok, stopped, stuck, already}` · 202 `{ok, stopping: true}` when it takes longer than 2.5 s (result: SSE `task` with `action: "stop"` + tile state) — see “Stop” below · 409 `not_stoppable`/`busy`/`no_process`/`stop_unavailable`/`stop_refused` · 500 `stop_failed` · 404 |
 | `GET pm/catalog` | — | 200 `{payloads: [{id, name, installed}]}` — Payload Manager's catalog (binding a tile to a payload) |
@@ -61,7 +62,6 @@ Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009 o
 | `DELETE backgrounds/{name}` | — | 200 (if it was the current background, settings fall back to the default colour) · 400 `bad_name` · 404 |
 | `GET diag` | — | attachment `ps5-dash-diag.json`: server, notices, tile count, SSE clients, `lifecycle` (last 32 events `{at, tile, event, text}`), log tail |
 | `POST scan` | `{mode: "quick"\|"full"}` (empty body = quick) | 202 `{ok, started, mode, scan: Scan}`; `started: false` = a scan is already running · 422 bad mode. Progress/result in SSE `scan` |
-| `POST discovered/{id}/pin` | optional `{signatureId}` ("this is …" for an unknown port) | 201 `{rev, tile}`: the found tile becomes a pinned config tile (`sig:<id>`, or `man:u<N>` "Service :port" for an unknown one) · 404 `no_such_tile` · 409 `duplicate`/`too_many_tiles` · 422 unknown signatureId |
 | `GET shortcut` | — | 200 `Shortcut` |
 | `POST shortcut` | `{action: "reinstall"\|"remove"}` | 202 `Shortcut` (work runs in its own thread; result in the next `GET shortcut`/`state`) · 422 |
 | `POST shutdown` | — | 202; used by a newer copy to take the port over (single instance). A newer copy also finds older ones by process name (`ps5-dash.elf` / `ps5-dash-probe.elf`) and sends SIGTERM (same graceful quit), SIGKILL after 3 s |
@@ -84,9 +84,8 @@ script/handlers/external refs) and cached as `<data>/cache/icons/<icon_key>.<ext
 deleted); the tile gets `pm_icon: "/icon/pm/<file>"`. No update checking at all (owner, ux3).
 Buttons (`tile.actions`, decided by the server): `launch` = API usable && installed && tile **not online** (hidden
 while it runs, starts or stops; without a check: for 20 s after a launch). Timeouts: launch 30 s, status 20 s.
-`state.pldmgr`: `{checked, available, reachable, enabled, api, version, error, detail, host, port, checked_at,
-catalog, watched, tasks: [{id, tile, action}]}`; `error` = `pm_unavailable` (no answer on 8084),
-`pm_api_disabled` (UI: “turn on the API in PM settings”), `pm_too_old` (api < 1).
+`state.pldmgr`: `{checked, available, error, tasks: [{id, tile, action}]}`; `error` = `pm_unavailable` (no answer on 8084),
+`pm_api_disabled` (UI: "turn on the API"), `pm_too_old` (api < 1). The UI shows one line in "About".
 `tile.pm`: `{id, known, installed, error, task, slots: [{slot, kind}]}`.
 
 ### Launch: `starting` → `online` | `failed`
@@ -131,17 +130,17 @@ Details, thresholds, protection: `docs/HW-STATUS-SPEC.md`. Host builds answer wi
               "config_readonly": false, "signatures": 73, "host_ip": "192.168.1.50", "network": true },
   "settings": { …config.settings… }, "groups": [],
   "tiles": [ { "id": "man:u1", "name": {"en": "NAS", "ru": "NAS"}, "icon": null, "url": "http://{host}:8080/",
-               "state": "online", "rttMs": 3, "lastStatus": null, "pm_icon": null, "source": "manual",
+               "state": "online", "lastStatus": null, "pm_icon": null, "kind": "manual", "edited": false,
                "signatureId": null, "check": {"type": "http", "port": 8080, "path": "/", "expect": []},
-               "pinned": true, "hidden": false, "order": 0, "groupId": null,
+               "hidden": false, "order": 0, "groupId": null,
                "pm_id": null, "pm": null,
-               "actions": {"open": true, "launch": false, "stop": false, "edit": true, "pin": false, "unpin": false} } ],
+               "actions": {"open": true, "launch": false, "stop": false, "hide": false, "delete": true} } ],
   "scan": { "available": true, "status": "idle", "mode": "quick", "done": 68, "total": 68, "found": 3, "new": 1,
             "lastAt": 1797731457, "lastMs": 420, "intervalS": 60, "services": 3, "processes": true,
             "hostIp": "192.168.1.50", "network": true },
   "shortcut": { "titleId": "DASH10000", "state": "installed", "present": true, "port": 10000, "ip": "192.168.1.50",
                 "deeplink": "http://192.168.1.50:10000/", "error": null, "hung": false, "at": 1797731457 },
-  "pldmgr": {"available": true, "version": "0.6.5", "…": "…"},
+  "pldmgr": {"checked": true, "available": true, "error": null, "tasks": []},
   "media": {"patterns": [{"name": "hex", "url": "/bg/p/hex.svg", "w": 56, "h": 56}], "backgrounds": [], "icons": [],
             "limits": {"icon_bytes": 262144, "background_bytes": 4194304, "icons": 64, "backgrounds": 12}},
   "notices": [ {"code": "fallback_port", "detail": "port 10000 is busy, using 10001"} ] }
@@ -149,15 +148,18 @@ Details, thresholds, protection: `docs/HW-STATUS-SPEC.md`. Host builds answer wi
 - `host_ip`/`network`: the console interface address (see "Addresses" below); `network: false` = no interface, loopback
   fallback, the UI shows "no network".
 - `server.repo`: project page for the footer (build constant `REPO_URL`, Makefile).
-- Found tiles (discovery layer, M2) come after the config tiles: `source: "discovered"`, `pinned: false`,
-  `actions.pin: true` and
-  `"discovery": {"port", "kind": "http|banner|tcp", "unknown", "new", "inactive", "present", "title", "guess", "firstSeen", "lastSeen"}`
-  (+ `"system": true` for a service of the console itself, e.g. Remote Play :9295; listed with the unknown ones).
-  Ids: `sig:<signatureId>` (recognised) or `unk:<port>` (unknown: `name` = the best name found in
-  the reply - page title, `X-App-Name`, auth realm, JSON `name`, metrics, `Server`, FTP/SSH banner - else "Maybe X (:port)"
-  when only the port fits signature `guess`, else `null`: the client shows "Unknown service :port"; `hidden: true` unless `settings.show_unknown`). A found service that the config already
-  covers (same signature, or a config tile checking the same port) is not repeated. `inactive`: not pinned and not seen
-  for 24 h (the UI puts it in a collapsed "Inactive" group); forgotten after 7 days.
+- **One model for all tiles** (ux4, there is no "pin"): `kind` is `manual` (added by hand, id `man:u<N>`), `service`
+  (recognised, id `sig:<signatureId>`) or `unknown` (an open port no signature fits, id `unk:<port>`, `name: null`; the
+  client shows "Service :port"; also another ps5-dash copy, `self:<port>`). An unknown service the user named or put into a group
+  becomes `service`. Every tile has the Payload Manager icon, launch and stop as soon as its payload is known.
+- config.json keeps for a found service only what the user changed (`edited`), its place and `hidden`; an entry with
+  only a place is not shown while the service is not there. A tile added by hand that points at `{host}` and the port
+  of a recognised service gets its `signatureId` at run time.
+- `discovery` `{port, kind, inactive, present, title, guess}` (+ `"system": true` for a service of the console itself,
+  e.g. Remote Play :9295; such tiles are `kind: unknown`; `name` of an unknown one = the best name found in the reply -
+  page title, `X-App-Name`, auth realm, JSON `name`, metrics, `Server`, FTP/SSH banner - else "Maybe X (:port)" when only
+  the port fits signature `guess`) is present while the scanner knows the service; `inactive`: no
+  edits and not seen for 24 h (the UI shows it only if it can be launched); forgotten after 7 days.
 - `links` (every tile): `[{"port", "url", "name"}]` = other open web ports of the same service ("child ports", signature
   `ports[1..]`), e.g. Transmission: tile :9091, link :9092 "Settings". They get no tile of their own. If only a child
   port is open, the tile itself points at it.
@@ -172,9 +174,8 @@ Details, thresholds, protection: `docs/HW-STATUS-SPEC.md`. Host builds answer wi
   appeared) · `exited` (appeared and ended) · `port_busy` (the port accepts but nobody answers, e.g. a leftover of the
   old copy) · `timeout` (process name not known) · or a Payload Manager task code (`launch_failed`, …).
 - `lastStatus` (offline only): last HTTP status, `-1` refused, `-2` timeout.
-- `actions` (ux3): `edit` is always true — every visible tile is edited directly; for a found tile the UI pins it
-  (`POST discovered/{id}/pin`) and then PATCHes the changes as overrides. `pin` = found tile; `unpin` = config tile
-  from a signature (`DELETE tiles/{id}`: it comes back as a found tile while it runs); `stop`, `launch`: see below.
+- `actions`: what is possible now: `open`, `launch` / `stop` (see "Payload Manager"), `hide` (found services: `PATCH
+  {hidden: true}`; `hidden: false` brings it back) or `delete` (tiles added by hand). Every tile can be edited.
 - `TileInput.icon`: `"pm"` (Payload Manager icon), `"glyph:<name>"`, `"upload:<file>"` or `null` = automatic
   (`settings.icon_source`: `pm` (default) = the payload's PM icon when the server has one, else a glyph; `builtin`).
 - Notice codes: `fallback_port`, `config_from_bak`, `config_broken`, `config_newer`, `dev_mode`,
@@ -184,6 +185,8 @@ Details, thresholds, protection: `docs/HW-STATUS-SPEC.md`. Host builds answer wi
   `header_color` (`"auto"` or `#rrggbb`, default `auto`). Built-in photos were removed: background kind `builtin`
   (schema 1, old UIs, imports) is accepted and turned into the default pattern `dots`; `/bg/b/*` is gone.
   `/data/ps5-dash/bg/` (photos written by M4 builds) is no longer read and may be deleted.
+- ux4 (still schema 2): `tiles[].pinned` and `settings.show_unknown` of older files are ignored and no longer written;
+  `tiles[].check: null` = automatic.
 - ux3 (still schema 2, read leniently): `settings.icon_source` (`pm`|`builtin`, default `pm`); check type `tcp` removed
   (read as `http`, written back as `http` on the next save).
 
@@ -233,7 +236,7 @@ already running. After a stop and during a start a service known to speak HTTP m
 ## SSE (`GET events`)
 `retry: 3000`, then events (one-line JSON data), heartbeat comment `: ping` every 15 s:
 - `hello` `{etag}` — on connect; the client reloads `state` if its etag differs.
-- `state` `{etag, tiles: [Tile]}` — tiles whose status/rtt changed (replace by id).
+- `state` `{etag, tiles: [Tile]}` — tiles whose status changed (replace by id).
 - `config` `{config_rev}` — configuration changed: reload `state`.
 - `resync` `{}` — the client fell more than 64 events behind: reload `state`.
 - `scan` `Scan` — scan started / progress / finished (same object as `state.scan`).

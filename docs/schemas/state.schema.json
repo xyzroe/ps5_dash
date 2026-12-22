@@ -160,9 +160,6 @@
     "show_offline": {
      "type": "boolean"
     },
-    "show_unknown": {
-     "type": "boolean"
-    },
     "hw_enabled": {
      "type": "boolean",
      "description": "PS5 status page and GET /hw (default true)"
@@ -258,12 +255,6 @@
        "unknown"
       ]
      },
-     "rttMs": {
-      "type": [
-       "integer",
-       "null"
-      ]
-     },
      "stateReason": {
       "type": [
        "string",
@@ -274,12 +265,6 @@
       "type": [
        "integer",
        "null"
-      ]
-     },
-     "source": {
-      "enum": [
-       "manual",
-       "signature"
       ]
      },
      "signatureId": {
@@ -319,9 +304,6 @@
        }
       }
      },
-     "pinned": {
-      "type": "boolean"
-     },
      "hidden": {
       "type": "boolean"
      },
@@ -336,23 +318,33 @@
      },
      "actions": {
       "type": "object",
+      "required": [
+       "open",
+       "launch",
+       "stop",
+       "hide",
+       "delete"
+      ],
+      "additionalProperties": false,
       "properties": {
        "open": {
         "type": "boolean"
        },
        "launch": {
-        "type": "boolean"
-       },
-       "edit": {
-        "type": "boolean"
+        "type": "boolean",
+        "description": "installed in Payload Manager and not running"
        },
        "stop": {
         "type": "boolean",
         "description": "running payload with a known process (signature match.process) bound to an installed PM payload"
        },
-       "unpin": {
+       "hide": {
         "type": "boolean",
-        "description": "config tile from a signature: removing it brings the service back as a found tile"
+        "description": "found services: PATCH {hidden: true}"
+       },
+       "delete": {
+        "type": "boolean",
+        "description": "tiles added by hand"
        }
       }
      },
@@ -404,6 +396,53 @@
        "null"
       ],
       "description": "icon of the payload from Payload Manager, cached by the server (/icon/pm/<key>.<png|jpg|svg>)"
+     },
+     "kind": {
+      "enum": [
+       "manual",
+       "service",
+       "unknown"
+      ],
+      "description": "manual: added by hand (id man:u<N>); service: recognised, or an unknown one the user named or grouped; unknown: an open port no signature fits (name null)"
+     },
+     "edited": {
+      "type": "boolean",
+      "description": "a found service with user changes (DELETE drops them)"
+     },
+     "discovery": {
+      "type": "object",
+      "description": "only while the scanner knows the service",
+      "required": [
+       "port",
+       "kind",
+       "inactive",
+       "present"
+      ],
+      "properties": {
+       "port": {
+        "type": "integer"
+       },
+       "kind": {
+        "enum": [
+         "http",
+         "banner",
+         "tcp"
+        ]
+       },
+       "inactive": {
+        "type": "boolean",
+        "description": "no edits and not seen for 24 h"
+       },
+       "present": {
+        "type": "boolean"
+       },
+       "title": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      }
      }
     }
    }
@@ -481,21 +520,6 @@
     "available": {
      "type": "boolean"
     },
-    "reachable": {
-     "type": "boolean"
-    },
-    "enabled": {
-     "type": "boolean"
-    },
-    "api": {
-     "type": "integer"
-    },
-    "version": {
-     "type": [
-      "string",
-      "null"
-     ]
-    },
     "error": {
      "enum": [
       "pm_unavailable",
@@ -504,36 +528,11 @@
       null
      ]
     },
-    "detail": {
-     "type": [
-      "string",
-      "null"
-     ]
-    },
-    "host": {
-     "type": [
-      "string",
-      "null"
-     ]
-    },
-    "port": {
-     "type": "integer"
-    },
-    "checked_at": {
-     "type": "integer"
-    },
-    "watched": {
-     "type": "integer"
-    },
     "tasks": {
      "type": "array",
      "items": {
       "type": "object"
      }
-    },
-    "catalog": {
-     "type": "integer",
-     "description": "number of payloads in the Payload Manager catalog (GET /api/v1/pm/catalog)"
     }
    }
   },
@@ -695,12 +694,6 @@
       "unknown"
      ]
     },
-    "rttMs": {
-     "type": [
-      "integer",
-      "null"
-     ]
-    },
     "stateReason": {
      "type": [
       "string",
@@ -711,13 +704,6 @@
      "type": [
       "integer",
       "null"
-     ]
-    },
-    "source": {
-     "enum": [
-      "manual",
-      "signature",
-      "discovered"
      ]
     },
     "signatureId": {
@@ -757,9 +743,6 @@
       }
      }
     },
-    "pinned": {
-     "type": "boolean"
-    },
     "hidden": {
      "type": "boolean"
     },
@@ -774,36 +757,42 @@
     },
     "actions": {
      "type": "object",
+     "required": [
+      "open",
+      "launch",
+      "stop",
+      "hide",
+      "delete"
+     ],
+     "additionalProperties": false,
      "properties": {
       "open": {
        "type": "boolean"
       },
       "launch": {
-       "type": "boolean"
-      },
-      "edit": {
-       "type": "boolean"
-      },
-      "pin": {
-       "type": "boolean"
+       "type": "boolean",
+       "description": "installed in Payload Manager and not running"
       },
       "stop": {
        "type": "boolean",
        "description": "running payload with a known process (signature match.process) bound to an installed PM payload"
       },
-      "unpin": {
+      "hide": {
        "type": "boolean",
-       "description": "config tile from a signature: removing it brings the service back as a found tile"
+       "description": "found services: PATCH {hidden: true}"
+      },
+      "delete": {
+       "type": "boolean",
+       "description": "tiles added by hand"
       }
      }
     },
     "discovery": {
      "type": "object",
+     "description": "only while the scanner knows the service",
      "required": [
       "port",
       "kind",
-      "unknown",
-      "new",
       "inactive",
       "present"
      ],
@@ -818,18 +807,9 @@
         "tcp"
        ]
       },
-      "unknown": {
-       "type": "boolean"
-      },
-      "self": {
-       "type": "boolean",
-       "description": "another ps5-dash copy (answers with X-PS5Dash); id self:<port>, hidden unless show_unknown"
-      },
-      "new": {
-       "type": "boolean"
-      },
       "inactive": {
-       "type": "boolean"
+       "type": "boolean",
+       "description": "no edits and not seen for 24 h"
       },
       "present": {
        "type": "boolean"
@@ -839,12 +819,6 @@
         "string",
         "null"
        ]
-      },
-      "firstSeen": {
-       "type": "integer"
-      },
-      "lastSeen": {
-       "type": "integer"
       }
      }
     },
@@ -896,6 +870,18 @@
       "null"
      ],
      "description": "icon of the payload from Payload Manager, cached by the server (/icon/pm/<key>.<png|jpg|svg>)"
+    },
+    "kind": {
+     "enum": [
+      "manual",
+      "service",
+      "unknown"
+     ],
+     "description": "manual: added by hand (id man:u<N>); service: recognised, or an unknown one the user named or grouped; unknown: an open port no signature fits (name null)"
+    },
+    "edited": {
+     "type": "boolean",
+     "description": "a found service with user changes (DELETE drops them)"
     }
    }
   },

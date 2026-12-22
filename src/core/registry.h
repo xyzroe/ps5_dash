@@ -56,4 +56,6 @@ const jnode_t *registry_signatures(void);
 /* M2: extra runtime tiles (discovery layer) that also get health entries; fn is called by registry_sync without the
    registry lock held and must fill at most max tiles */
 void registry_set_extra(int (*fn)(const cfg_t *c, cfg_tile_t *out, int max));
+/* config tile -> what is shown (address of the found service etc., discovery.h disc_overlay); < 0 = not shown now */
+void registry_set_overlay(int (*fn)(const cfg_tile_t *raw, cfg_tile_t *out));
 #endif

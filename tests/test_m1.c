@@ -190,6 +190,13 @@ static void t_config(void) {
     CHECK(lr == CFG_REPAIRED && d->ntiles == 4 && d->rev == 3 && strstr(err, "man:u4") && file_exists("config.json.broken"));
     CHECK(cfg_tile_find(d, "man:u3") >= 0 && !strcmp(d->tiles[cfg_tile_find(d, "man:u3")].url, "http://{host}:9050/")
           && d->tiles[cfg_tile_find(d, "man:u3")].check_type == CHECK_HTTP && d->next_id == 6);   /* tcp -> http */
+    /* ux4: "pinned" of old files is dropped; edits of found services may have no name/url, an unset check stays unset */
+    n = P("{\"schema_version\":2,\"settings\":{\"show_unknown\":true},\"tiles\":[{\"id\":\"unk:9050\",\"hidden\":true,\"pinned\":true},"
+          "{\"id\":\"sig:ftpsrv\",\"signatureId\":\"ftpsrv\",\"check\":{\"type\":\"none\",\"port\":2121},\"pinned\":false}]}");
+    CHECK(!cfg_from_json(c, n, err, sizeof err) && c->ntiles == 2 && c->tiles[0].hidden && !cfg_tile_edited(&c->tiles[0]) && cfg_tile_edited(&c->tiles[1])); jp_free(n);
+    CHECK(!cfg_save(g_tmp, c, err, sizeof err) && cfg_load(g_tmp, d, err, sizeof err) == CFG_LOADED && d->ntiles == 2);
+    CHECK(!d->tiles[0].check_port && d->tiles[1].check_type == CHECK_NONE && d->tiles[1].check_port == 2121);
+    jb_init(&a); cfg_write_json(&a, d); CHECK(!strstr(a.buf, "pinned") && !strstr(a.buf, "show_unknown")); jb_free(&a);
     /* the strict parser (PUT config import) still refuses the hopeless tile */
     n = P("{\"schema_version\":2,\"tiles\":[{\"id\":\"man:u4\",\"name\":{\"en\":\"Bad\"}}]}");
     CHECK(cfg_from_json(c, n, err, sizeof err) && strstr(err, "url: required")); jp_free(n);

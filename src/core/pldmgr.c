@@ -179,7 +179,6 @@ static struct {
     int checked;              /* info answered at least once (or failed) */
     int reachable, api, enabled;
     char version[24], error[24], ip[48];
-    time_t checked_at;
 } g_pm;
 static pm_status_t g_cache[PM_CACHE];
 static int g_ncache;
@@ -218,7 +217,7 @@ static void fetch_info(void) {
     int ok = st == 200 && !pldmgr_parse_info(body, ver, sizeof ver, &api, &en);
     pthread_mutex_lock(&g_mu);
     int was = g_pm.reachable * 4 + g_pm.enabled * 2 + (g_pm.api >= 1);
-    g_pm.checked = 1; g_pm.checked_at = time(NULL);
+    g_pm.checked = 1;
     snprintf(g_pm.ip, sizeof g_pm.ip, "%s", ip);
     g_pm.reachable = ok;
     if (ok) { g_pm.api = api; g_pm.enabled = en; snprintf(g_pm.version, sizeof g_pm.version, "%s", ver); g_pm.error[0] = 0; }
@@ -519,16 +518,7 @@ void pldmgr_state_json(jbuf_t *j) {
     jb_obj_begin(j);
     jb_kv_bool(j, "checked", g_pm.checked);
     jb_kv_bool(j, "available", g_pm.checked && !why);
-    jb_kv_bool(j, "reachable", g_pm.reachable);
-    jb_kv_bool(j, "enabled", g_pm.enabled);
-    jb_kv_int(j, "api", g_pm.api);
-    jb_kv_str(j, "version", g_pm.version[0] ? g_pm.version : NULL);
     jb_kv_str(j, "error", g_pm.checked && why ? why : NULL);
-    jb_kv_str(j, "detail", g_pm.error[0] ? g_pm.error : NULL);
-    jb_kv_str(j, "host", g_pm.ip[0] ? g_pm.ip : NULL);
-    jb_kv_int(j, "port", g_port);
-    jb_kv_int(j, "checked_at", (long long)g_pm.checked_at);
-    jb_kv_int(j, "catalog", g_ncat);
     jb_key(j, "tasks"); jb_arr_begin(j);
     for (int i = 0; i < PM_TASKS; i++) {
         if (!g_task[i].used || !g_task[i].running) continue;

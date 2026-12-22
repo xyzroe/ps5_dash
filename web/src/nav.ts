@@ -70,7 +70,11 @@ export function focusEl(el: HTMLElement | null): void {
   if ((el as any).scrollIntoView) { try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' } as any); } catch (e) { el.scrollIntoView(false); } }
 }
 
-export function focusFirst(): void { const f = focusables(); if (f.length) focusEl(f[0]); }
+/** the first tile of the home page, else the first control */
+export function focusFirst(): void {
+  const f = focusables();
+  if (f.length) focusEl(f.filter(function (e) { return e.hasAttribute('data-tile'); })[0] || f[0]);
+}
 
 export interface NavHandlers {
   /** Escape / Circle: close the top overlay; false = nothing to close, the browser keeps the key (history back / exit) */
@@ -166,7 +170,9 @@ export function installNav(handlers: NavHandlers): void {
   document.addEventListener('mousedown', guardPress, true);
   document.addEventListener('click', function (e: MouseEvent) {
     // Cross on the PS5 = a click with no key event: a mode that owns "ok" (tile move) gets it first
-    if (handlers.intercept && handlers.intercept('ok')) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    // (its own buttons work for a real pointer; in pad mode the hidden cursor may sit on them)
+    const bar = inputMode === 'pointer' && (e.target as Element).closest && (e.target as Element).closest('[data-move-bar]');
+    if (!bar && handlers.intercept && handlers.intercept('ok')) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     if (inputMode !== 'pad' || !(e.detail >= 1)) return;
     const f = padFocus();
     if (!f || onFocused(e.target, f)) return;

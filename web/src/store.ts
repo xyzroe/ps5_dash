@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // State reducer (pure, tested with node:test): full state from GET state, per-tile patches from SSE "state".
+import { pickName, t } from './i18n';
 import { State, StatePatch, Tile } from './types';
 
 export function applyPatch(s: State, p: StatePatch): State {
@@ -13,32 +14,32 @@ export function applyPatch(s: State, p: StatePatch): State {
   return out;
 }
 
-/** tiles to show, in order: hidden ones never, offline ones only if settings.show_offline, found tiles not seen
- *  for 24 h (discovery.inactive) only in the "inactive" group (inactiveTiles) */
+/** tiles of the home page, in order: no hidden ones, stopped ones only if settings.show_offline. Services that are gone
+ *  for a day (discovery.inactive) stay only when they can be launched. */
 export function visibleTiles(s: State): Tile[] {
-  return s.tiles
-    .filter(function (t) { return !t.hidden && !(t.discovery && t.discovery.inactive) && (s.settings.show_offline || t.state !== 'offline'); })
-    .sort(function (a, b) { return a.order - b.order || (a.id < b.id ? -1 : 1); });
+  return byOrder(s.tiles.filter(function (t) {
+    return !t.hidden && t.kind !== 'unknown' && !(t.discovery && t.discovery.inactive && !t.actions.launch) &&
+      (s.settings.show_offline || t.state !== 'offline');
+  }));
 }
+
+/** unrecognised services that answer now (collapsed group at the end) */
+export function unknownTiles(s: State): Tile[] {
+  return byOrder(s.tiles.filter(function (t) { return !t.hidden && t.kind === 'unknown' && t.state !== 'offline'; }));
+}
+
+export function hiddenTiles(s: State): Tile[] { return byOrder(s.tiles.filter(function (t) { return t.hidden; })); }
+
+function byOrder(a: Tile[]): Tile[] { return a.sort(function (x, y) { return x.order - y.order || (x.id < y.id ? -1 : 1); }); }
 
 /** {host} in tile URLs = the address this page was opened with (works on the console and from a phone) */
 export function resolveUrl(url: string, host: string): string { return url.split('{host}').join(host); }
-
-export function inactiveTiles(s: State): Tile[] {
-  return s.tiles.filter(function (t) { return !t.hidden && !!t.discovery && t.discovery.inactive; });
-}
 
 /** host for tile links and host:port: always the console interface address from the server (owner rule:
  *  services may listen on the interface only, loopback is not used); the page host only when the server reports
  *  no network (hostIp undefined) */
 export function linkHost(pageHost: string, hostIp: string | undefined): string {
   return hostIp ? hostIp : pageHost;
-}
-
-export function countByState(tiles: Tile[]): { online: number; offline: number } {
-  let on = 0, off = 0;
-  for (let i = 0; i < tiles.length; i++) { if (tiles[i].state === 'online') on++; else if (tiles[i].state === 'offline') off++; }
-  return { online: on, offline: off };
 }
 
 /** pure: "<scheme>://<host>:<port><path>" -> parts (the tile form asks only port + path; host stays {host}) */
@@ -52,4 +53,10 @@ export function splitUrl(url: string): { scheme: string; host: string; port: num
 export function buildUrl(scheme: string, host: string, port: number, path: string): string {
   const p = (path || '/').trim();
   return (scheme || 'http') + '://' + (host || '{host}') + ':' + port + (p.charAt(0) === '/' ? p : '/' + p);
+}
+
+/** display name; an unrecognised service without an own name is called by its port */
+export function tileName(tile: Tile): string {
+  if (!tile.name && tile.kind === 'unknown') return t('disc.unknown', { port: tile.check.port });
+  return pickName(tile.name, tile.id);
 }

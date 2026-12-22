@@ -4,15 +4,14 @@
 
 /* effective tile + health by id; 0 = no such tile */
 static int life_tile(const char *id, cfg_tile_t *t, health_t *h, int *has, char *pat, size_t cap) {
-    static cfg_tile_t dt; static disc_meta_t dm;      /* under g_mu */
+    rtile_t rt;
     pthread_mutex_lock(&g_mu);
-    int idx = cfg_tile_find(g_cfg, id);
-    const cfg_tile_t *raw = idx >= 0 ? &g_cfg->tiles[idx] : disc_get(g_cfg, id, &dt, &dm) ? &dt : NULL;
-    if (raw) { registry_resolve(raw, t); registry_sig_process(raw->sig, pat, cap); }
+    int found = rtile_get(id, &rt);
+    if (found) { *t = rt.t; registry_sig_process(rt.t.sig, pat, cap); }
     pthread_mutex_unlock(&g_mu);
     memset(h, 0, sizeof *h);
-    *has = raw && registry_health(id, h);
-    return raw != NULL;
+    *has = found && registry_health(id, h);
+    return found;
 }
 
 /* POST tiles/{id}/launch [?slot=<slot key>] -> Payload Manager task (pldmgr.c), the tile becomes "starting" */

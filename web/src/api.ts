@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // XHR client (works on every WebKit; fetch is not needed). Mutations carry X-PS5Dash-Request: 1 (CSRF marker).
-import { FsList, HwDoc, PmCatalog, Settings, State, Tile, TileInput, ScanStatus, ShortcutStatus } from './types';
+import { FsList, Group, HwDoc, PmCatalog, Settings, State, Tile, TileInput, ScanStatus, ShortcutStatus } from './types';
 
 export class ApiError extends Error {
   status: number; code: string; detail: string;
@@ -40,7 +40,8 @@ export const api = {
   deleteTile: (id: string) => request<{ ok: boolean; rev: number }>('DELETE', 'tiles/' + encodeURIComponent(id)),
   putSettings: (s: Partial<Settings>) => request<{ rev: number; settings: Settings }>('PUT', 'settings', s),
   scan: (mode: 'quick' | 'full') => request<{ ok: boolean; started: boolean; scan: ScanStatus }>('POST', 'scan', { mode: mode }),
-  pin: (id: string, signatureId?: string) => request<{ rev: number; tile: Tile }>('POST', 'discovered/' + encodeURIComponent(id) + '/pin', signatureId ? { signatureId: signatureId } : {}),
+  /** places of tiles (found services too) and, if given, the group list */
+  putLayout: (l: { tiles?: { id: string; order: number; groupId: string | null }[]; groups?: Group[] }) => request<{ ok: boolean; rev: number }>('PUT', 'layout', l),
   shortcut: (action: 'reinstall' | 'remove') => request<ShortcutStatus>('POST', 'shortcut', { action: action }),
   importConfig: (cfg: unknown) => request<{ ok: boolean; rev: number }>('POST', 'import', cfg),
   getConfig: () => request<any>('GET', 'config'),
