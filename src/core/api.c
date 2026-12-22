@@ -7,6 +7,7 @@
 #include "shortcut.h"
 #include "svcprobe.h"
 #include "health.h"
+#include "life.h"
 #include "pldmgr.h"
 #include "media.h"
 #include "fspick.h"
@@ -62,6 +63,10 @@ static void api_notice_clear(const char *code) {
 
 /* ---- runtime tile (cfg lock held) ---- */
 static void disc_meta_json(jbuf_t *j, const disc_meta_t *m);
+/* for pldmgr: 1 = online or changing (no launch), -1 = not running */
+static int tile_running(const char *id, const health_t *h) {
+    return h->state == HS_ONLINE || h->state == HS_CHECKING || h->phase == HP_STARTING || h->phase == HP_STOPPING || life_stopping(id) ? 1 : -1;
+}
 static void tile_runtime_json(jbuf_t *j, const cfg_tile_t *raw, const disc_meta_t *dm) {
     cfg_tile_t t;
     registry_resolve(raw, &t);
@@ -72,12 +77,13 @@ static void tile_runtime_json(jbuf_t *j, const cfg_tile_t *raw, const disc_meta_
     jb_kv_raw(j, "name", t.name[0] ? t.name : NULL);
     jb_kv_str(j, "icon", t.icon[0] ? t.icon : NULL);
     jb_kv_str(j, "url", t.url);
-    jb_kv_str(j, "state", has ? health_state_name(h.state) : "unknown");
+    jb_kv_str(j, "state", has ? health_view(&h) : "unknown");
+    jb_kv_str(j, "stateReason", has && h.phase == HP_FAILED ? h.reason : NULL);
     if (has && h.rtt_ms >= 0) jb_kv_int(j, "rttMs", h.rtt_ms); else jb_kv_raw(j, "rttMs", NULL);
     if (has && h.state == HS_OFFLINE) jb_kv_int(j, "lastStatus", h.status); else jb_kv_raw(j, "lastStatus", NULL);
     int pm_launch = 0;
     jbuf_t pm; jb_init(&pm);
-    pldmgr_tile_json(&pm, t.pm_id, has && h.state == HS_ONLINE, &pm_launch);
+    pldmgr_tile_json(&pm, t.pm_id, has ? tile_running(t.id, &h) : 0, &pm_launch);
     jb_kv_str(j, "pm_id", t.pm_id[0] ? t.pm_id : NULL);
     char icf[80], icu[96];
     if (pldmgr_icon_file(t.pm_id, icf, sizeof icf)) { snprintf(icu, sizeof icu, "/icon/pm/%s", icf); jb_kv_str(j, "pm_icon", icu); }
@@ -98,7 +104,8 @@ static void tile_runtime_json(jbuf_t *j, const cfg_tile_t *raw, const disc_meta_
     jb_key(j, "actions"); jb_obj_begin(j);
     jb_kv_bool(j, "open", t.url[0] != 0); jb_kv_bool(j, "launch", pm_launch);
     char proc[96];
-    jb_kv_bool(j, "stop", has && h.state == HS_ONLINE && registry_sig_process(raw->sig, proc, sizeof proc) && pldmgr_installed(t.pm_id));
+    jb_kv_bool(j, "stop", has && (h.state == HS_ONLINE || h.phase == HP_STARTING || h.proc == PROC_ALIVE) && !life_stopping(t.id) &&
+               registry_sig_process(raw->sig, proc, sizeof proc) && pstop_allowed(proc));
     jb_kv_bool(j, "edit", 1);
     jb_kv_bool(j, "pin", dm != NULL); jb_kv_bool(j, "unpin", !dm && raw->sig[0]);
     jb_obj_end(j);
@@ -480,63 +487,7 @@ static void h_tile_item(http_conn_t *c, const http_req_t *r) {
     jp_free(b);
 }
 
-/* POST tiles/{id}/launch [?slot=<slot key>] -> Payload Manager task (pldmgr.c) */
-static void tile_pm_launch(http_conn_t *c, const http_req_t *r, const char *id) {
-    char slot[128] = "", pm_id[PM_ID_MAX] = "", task[16] = "";
-    http_query_get(r->query, "slot", slot, sizeof slot);
-    pthread_mutex_lock(&g_mu);
-    int idx = cfg_tile_find(g_cfg, id), online = 0;
-    if (idx >= 0) {
-        cfg_tile_t t; registry_resolve(&g_cfg->tiles[idx], &t);
-        snprintf(pm_id, sizeof pm_id, "%s", t.pm_id);
-        health_t h; online = registry_health(t.id, &h) && h.state == HS_ONLINE;
-    }
-    pthread_mutex_unlock(&g_mu);
-    if (idx < 0) { http_send_error_detail(c->fd, 404, "no_such_tile", id); return; }
-    const char *err = NULL;
-    int code = pldmgr_launch(id, pm_id, online, slot, task, sizeof task, &err);
-    if (code == 202) {
-        char d[96]; snprintf(d, sizeof d, "{\"ok\":true,\"task\":\"%s\"}", task);
-        http_send_json(c->fd, 202, d);
-    } else http_send_error(c->fd, code, err ? err : "internal_error");
-}
-
-
-/* POST tiles/{id}/stop: end the payload's process (pstop.h). Only config tiles from a signature with match.process,
-   bound to an installed Payload Manager payload and online. 200 {"ok":true,"stopped":N}; 409 not_stoppable |
-   not_running | stop_unavailable (no process list) | stop_refused (guards); 500 stop_failed */
-static void tile_stop(http_conn_t *c, const char *id) {
-    char pat[96] = "", pm_id[PM_ID_MAX] = "";
-    int online = 0, idx;
-    pthread_mutex_lock(&g_mu);
-    idx = cfg_tile_find(g_cfg, id);
-    if (idx >= 0) {
-        cfg_tile_t t; registry_resolve(&g_cfg->tiles[idx], &t);
-        registry_sig_process(g_cfg->tiles[idx].sig, pat, sizeof pat);
-        snprintf(pm_id, sizeof pm_id, "%s", t.pm_id);
-        health_t h; online = registry_health(t.id, &h) && h.state == HS_ONLINE;
-    }
-    pthread_mutex_unlock(&g_mu);
-    if (idx < 0) { http_send_error_detail(c->fd, 404, "no_such_tile", id); return; }
-    if (!pat[0] || !pldmgr_installed(pm_id)) { http_send_error(c->fd, 409, "not_stoppable"); return; }
-    if (!online) { http_send_error(c->fd, 409, "not_running"); return; }
-    static int pids[256]; static char names[256][PLAT_COMM_MAX];   /* one stop at a time (g_stop_mu) */
-    static pthread_mutex_t g_stop_mu = PTHREAD_MUTEX_INITIALIZER;
-    pthread_mutex_lock(&g_stop_mu);
-    int n = plat_proc_pids(pids, names, 256), sel[PSTOP_MAX], k = n < 0 ? 0 : pstop_select(pat, pids, names, n, getpid(), sel);
-    int done = k > 0 ? pstop_kill(sel, k, 1500) : 0;
-    pthread_mutex_unlock(&g_stop_mu);
-    lg("tiles: stop %s (%s): %d process(es) matched, %d stopped", id, pat, k, done);
-    if (n < 0) http_send_error(c->fd, 409, "stop_unavailable");
-    else if (k < 0) http_send_error(c->fd, 409, "stop_refused");
-    else if (k == 0) http_send_error(c->fd, 409, "not_running");
-    else if (done < k) http_send_error(c->fd, 500, "stop_failed");
-    else {
-        char d[64]; snprintf(d, sizeof d, "{\"ok\":true,\"stopped\":%d}", done);
-        http_send_json(c->fd, 200, d);
-        registry_recheck(id);
-    }
-}
+#include "api_life.inc"
 
 /* pm_ids of all tiles (signature pm_id or manual binding), deduplicated; called by the pldmgr thread */
 static int api_pm_ids(char (*ids)[PM_ID_MAX], int max) {
@@ -589,6 +540,7 @@ static void h_diag(http_conn_t *c, const http_req_t *r) {
     jb_kv_int(&j, "tiles", g_cfg->ntiles);
     jb_kv_int(&j, "sse_clients", sse_clients());
     pthread_mutex_unlock(&g_mu);
+    jb_key(&j, "lifecycle"); life_events_json(&j);
     if (tail) { log_tail(tail, 8192); jb_kv_str(&j, "log", tail); }
     jb_obj_end(&j);
     free(tail);
@@ -693,6 +645,8 @@ void api_set_server(int port, int base_port, int took_over) {
     g_ctx.port = port; g_ctx.base_port = base_port; g_ctx.took_over = took_over;
     pthread_mutex_unlock(&g_mu);
     pldmgr_on_change(on_pm_change);
+    pldmgr_on_launch(life_launch, life_launch_result);
+    if (life_start(g_ctx.quit)) lg("lifecycle: thread not started");
     char icd[256]; snprintf(icd, sizeof icd, "%s/cache", g_dir); mkdir(icd, 0755);
     snprintf(icd, sizeof icd, "%s/cache/icons", g_dir); mkdir(icd, 0755);
     if (pldmgr_start(g_ctx.quit, api_pm_ids, 0, icd)) api_notice("pldmgr_failed", "Payload Manager thread could not start");

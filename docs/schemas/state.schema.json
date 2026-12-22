@@ -248,12 +248,21 @@
        "online",
        "offline",
        "checking",
+       "starting",
+       "stopping",
+       "failed",
        "unknown"
       ]
      },
      "rttMs": {
       "type": [
        "integer",
+       "null"
+      ]
+     },
+     "stateReason": {
+      "type": [
+       "string",
        "null"
       ]
      },
@@ -676,12 +685,21 @@
       "online",
       "offline",
       "checking",
+      "starting",
+      "stopping",
+      "failed",
       "unknown"
      ]
     },
     "rttMs": {
      "type": [
       "integer",
+      "null"
+     ]
+    },
+    "stateReason": {
+     "type": [
+      "string",
       "null"
      ]
     },

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "netclient.h"
 #include "netif.h"
+#include "svcprobe.h"
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -36,6 +37,7 @@ int net_http_req(const char *method, int port, const char *path, const char *ext
 int net_http_req_at(in_addr_t addr, const char *method, int port, const char *path, const char *extra_headers, int timeout_ms, char *body, size_t cap) {
     if (cap) body[0] = 0;
     long deadline = now_ms() + timeout_ms;
+    if (probe_port_is_never(port)) return -1;   /* LiveShell stop port: never connect */
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);

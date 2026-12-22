@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // API types (contract: docs/API.md, JSON schemas: docs/schemas/). Shared by the UI and the mock server.
 export type LangMap = { [lang: string]: string };
-export type TileState = 'online' | 'offline' | 'checking' | 'unknown';
+export type TileState = 'online' | 'offline' | 'checking' | 'unknown' | 'starting' | 'stopping' | 'failed';
 /** http: GET path; a service that accepts but answers no HTTP counts as online (server health.c); none: off */
 export type CheckType = 'http' | 'none';
 
@@ -49,7 +49,7 @@ export interface MediaState {
 }
 /** SSE "task": progress / result of a launch through Payload Manager */
 export interface TaskEvent {
-  id: string; tile: string; pm_id: string; action: 'launch'; status: 'running' | 'done' | 'error'; elapsed_s: number; code: string | null;
+  id: string; tile: string; pm_id: string; action: 'launch' | 'stop'; status: 'running' | 'done' | 'error'; elapsed_s: number; code: string | null;
 }
 
 export interface Settings {
