@@ -13,6 +13,7 @@ import { focusEl } from './nav';
 import { pickConsole } from './picker';
 import { countByState, inactiveTiles, resolveUrl, visibleTiles } from './store';
 import { discoverySettings, isFound, newBadge, pageLinkHost, pinTile, scanButton, tileName } from './discovery';
+import { statusPage } from './status';
 import { Group, Settings, Tile } from './types';
 
 // i18n-dynamic: state. live. notice.
@@ -109,6 +110,7 @@ function header(): HTMLElement {
         scanButton(),
         h('button.btn.icon-btn', { type: 'button', 'data-nav': '', id: 'btn-add', 'aria-label': t('tile.add_title'), title: t('tile.add_title'), onClick: function () { tileEditor(null); } }, icon('plus'), h('span.lbl', { text: t('tile.add') })),
         h('button.btn.icon-btn', { type: 'button', 'data-nav': '', id: 'btn-edit', 'aria-pressed': String(app.editMode), title: t('edit.toggle'), onClick: function () { app.editMode = !app.editMode; app.render(); focusEl(document.getElementById('btn-edit')); } }, icon('edit'), h('span.lbl', { text: app.editMode ? t('edit.done') : t('edit.toggle') })),
+        app.state && app.state.settings.hw_enabled !== false ? h('button.btn.icon-btn', { type: 'button', 'data-nav': '', id: 'btn-status', title: t('hw.title'), onClick: function () { app.go('status'); } }, icon('chip'), h('span.lbl', { text: t('hw.title') })) : null,
         h('button.btn.icon-btn', { type: 'button', 'data-nav': '', id: 'btn-settings', title: t('settings.title'), onClick: function () { app.go('settings'); } }, icon('gear'), h('span.lbl', { text: t('settings.title') })),
       ] : h('button.btn.icon-btn', { type: 'button', 'data-nav': '', id: 'btn-back', onClick: function () { app.go('home'); } }, icon('back'), h('span.lbl', { text: t('common.back') }))));
 }
@@ -225,6 +227,7 @@ function settingsPage(): HTMLElement {
     groupsCard(),
     pmCard(),
     card(t('settings.system'),
+      row(t('hw.title'), yesNo('hw', st.hw_enabled !== false, function (v) { save({ hw_enabled: v }); })),
       row(t('settings.export'), exportRow()),
       row(t('settings.import'), importRow()),
       row(t('settings.defaults'), resetRow()),
@@ -258,7 +261,7 @@ export function renderApp(root: HTMLElement): void {
   const n = notices();
   if (n) root.appendChild(n);
   if (!app.state) { root.appendChild(h('p.loading', { text: t('home.loading') })); return; }
-  root.appendChild(h('main', null, app.route === 'settings' ? settingsPage() : home()));
+  root.appendChild(h('main', null, app.route === 'settings' ? settingsPage() : app.route === 'status' ? statusPage() : home()));
   root.appendChild(footer());
   renderSummary();
   if (focusedId) {

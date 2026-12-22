@@ -67,6 +67,8 @@ export interface Settings {
   scan_interval_s: number;
   show_offline: boolean;
   show_unknown: boolean;
+  /** "PS5 status" page and its sensors */
+  hw_enabled?: boolean;
   scan: { extra_ports: number[]; exclude_ports: number[] };
 }
 
@@ -109,6 +111,11 @@ export interface State {
   media?: MediaState;
   notices: Notice[];
 }
+
+/** GET hw / SSE "hw" (docs/schemas/hw.schema.json); at = client time of arrival */
+export interface HwGroup { status: 'ok' | 'pending' | 'stale' | 'unavailable'; reason?: string; age_ms?: number; at?: number }
+export interface HwGroups { [group: string]: HwGroup }
+export interface HwDoc { schema: number; groups: HwGroups }
 
 /** SSE "state" event: changed tiles only */
 export interface StatePatch { etag: string; tiles: Tile[] }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // XHR client (works on every WebKit; fetch is not needed). Mutations carry X-PS5Dash-Request: 1 (CSRF marker).
-import { FsList, PmCatalog, Settings, State, Tile, TileInput, ScanStatus, ShortcutStatus } from './types';
+import { FsList, HwDoc, PmCatalog, Settings, State, Tile, TileInput, ScanStatus, ShortcutStatus } from './types';
 
 export class ApiError extends Error {
   status: number; code: string; detail: string;
@@ -48,6 +48,8 @@ export const api = {
   launch: (id: string, slot?: string) =>
     request<{ ok: boolean; task: string }>('POST', 'tiles/' + encodeURIComponent(id) + '/launch' + (slot ? '?slot=' + encodeURIComponent(slot) : '')),
   stop: (id: string) => request<{ ok: boolean; stopped: number }>('POST', 'tiles/' + encodeURIComponent(id) + '/stop'),
+  hw: () => request<HwDoc>('GET', 'hw'),
+  hwReset: () => request<{ ok: boolean }>('POST', 'hw/reset'),
   pmCatalog: () => request<PmCatalog>('GET', 'pm/catalog'),
   resetSettings: () => request<{ rev: number; settings: Settings }>('POST', 'settings/reset'),
   exportFs: (dir: string, name: string) => request<{ ok: boolean; path: string }>('POST', 'export/fs', { dir: dir, name: name }),

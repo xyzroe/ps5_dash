@@ -30,6 +30,7 @@ export function $(sel: string, root?: ParentNode): HTMLElement | null { return (
 // monochrome SVG icons (currentColor), no emoji: the console has no emoji font
 const P: { [k: string]: string } = {
   plus: 'M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z',
+  chip: 'M9 2h2v3h2V2h2v3h2a2 2 0 0 1 2 2v2h3v2h-3v2h3v2h-3v2a2 2 0 0 1-2 2h-2v3h-2v-3h-2v3H9v-3H7a2 2 0 0 1-2-2v-2H2v-2h3v-2H2V9h3V7a2 2 0 0 1 2-2h2zM8 8v8h8V8z',
   gear: 'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.4 4.6-1.9 1.1.2 2.2-2.4 1.4-1.7-1.4-2.6 0-1.7 1.4-2.4-1.4.2-2.2L3.6 13v-2l1.9-1.1-.2-2.2 2.4-1.4 1.7 1.4h2.6l1.7-1.4 2.4 1.4-.2 2.2 1.9 1.1z',
   edit: 'M4 17.2V20h2.8l8.3-8.3-2.8-2.8zm14.7-7.5a1 1 0 0 0 0-1.4l-1.9-1.9a1 1 0 0 0-1.4 0l-1.5 1.5 2.8 2.8z',
   trash: 'M7 6h10l-1 14H8zm2-3h6l1 2h4v2H4V5h4z',
