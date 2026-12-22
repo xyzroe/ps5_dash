@@ -20,14 +20,14 @@ tile() { curl -fs "$U/api/v1/state" | python3 -c "import json,sys; t=[x for x in
 waitfor() { for i in $(seq 100); do [ "$(eval "$2")" = "$3" ] && return 0; sleep 0.1; done; fail "$1: wanted $3 got $(eval "$2")"; }
 
 mkdir -p usb0/cfg data; ln -s /etc usb0/out; touch usb0/cfg/photo.png
-# victims: one "transmission" process (a sleep) and a protected one that must survive
-sleep 300 & VICTIM=$!; PIDS="$PIDS $VICTIM"
+# victims: one "transmission" process (the web server below) and a protected one that must survive
 sleep 300 & GUARD=$!; PIDS="$PIDS $GUARD"
-PROCS="$VICTIM:transmission,$GUARD:SceShellCore,$$:ps5-dash.elf"
-PS5DASH_PORT=$PORT PS5DASH_PM_PORT=$PMPORT PS5DASH_PM_INFO_S=1 PS5DASH_TEST_PROCS="$PROCS" PS5DASH_FS_ROOTS="$DIR/usb0:$DIR/data" "$BIN" 2>>stderr.txt & PIDS="$PIDS $!"
+: > procs
+PS5DASH_PORT=$PORT PS5DASH_PM_PORT=$PMPORT PS5DASH_PM_INFO_S=1 PS5DASH_TEST_PROCS_FILE="$DIR/procs" PS5DASH_FS_ROOTS="$DIR/usb0:$DIR/data" "$BIN" 2>>stderr.txt & PIDS="$PIDS $!"
 for i in $(seq 50); do curl -fs "$U/api/v1/info" >/dev/null 2>&1 && break; sleep 0.1; done
 IP=$(curl -fs "$U/api/v1/info" | jq_ 'd["host_ip"]')
-python3 -m http.server --bind "$IP" $WEB >/dev/null 2>&1 & PIDS="$PIDS $!"
+python3 -m http.server --bind "$IP" $WEB >/dev/null 2>&1 & VICTIM=$!; PIDS="$PIDS $VICTIM"
+echo "$VICTIM:transmission,$GUARD:SceShellCore,$$:ps5-dash.elf" > procs
 # non-HTTP services: FTP-like banner, and a listener that accepts and never answers
 python3 - "$IP" $BAN $SIL <<'P' & PIDS="$PIDS $!"
 import socket,sys,threading,time
@@ -71,8 +71,8 @@ waitfor tr-stop-shown "tile $TR 't[\"actions\"][\"stop\"]'" True
 [ "$(code -X POST -H "$H" "$U/api/v1/tiles/$TR/stop")" = 200 ] || fail stop-200
 kill -0 $VICTIM 2>/dev/null && fail victim-still-alive
 kill -0 $GUARD 2>/dev/null || fail protected-process-killed
-curl -s -X POST -H "$H" "$U/api/v1/tiles/$TR/stop" | grep -q not_running || fail stop-twice-not_running
-grep -q "stop sig:transmission (^transmission): 1 process(es) matched, 1 stopped" run-data/log/ps5-dash.log || fail stop-log
+curl -s -X POST -H "$H" "$U/api/v1/tiles/$TR/stop" | grep -q '"already":true' || fail stop-twice-already
+grep -q "lifecycle: sig:transmission stop: 1 stopped" run-data/log/ps5-dash.log || fail stop-log
 echo "UX3-API stop OK"
 
 # ---- settings reset (tiles stay) ----

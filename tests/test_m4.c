@@ -75,9 +75,9 @@ static void test_pm_catalog(void) {
 }
 
 static void test_pstop(void) {
-    int pids[] = { 1, 50, 51, 52, 60, 61, 62, 63, 64, 65, 66 };
+    int pids[] = { 1, 50, 51, 52, 60, 61, 62, 63, 64, 65, 66, 67 };
     char names[][PLAT_COMM_MAX] = { "init", "SceShellCore", "transmission", "ps5-dash.elf", "pldmgr.elf", "sceSysCore",
-                                    "web-file-mgr", "elfldr.elf", "mini-syscore.elf", "transmission", "foo" };
+                                    "web-file-mgr", "elfldr.elf", "mini-syscore.elf", "transmission", "foo", "bar" };
     int out[PSTOP_MAX];
     CHECK(pstop_select("^transmission", pids, names, 11, 999, out) == 2 && out[0] == 51 && out[1] == 65);
     CHECK(pstop_select("^transmission", pids, names, 11, 51, out) == 1 && out[0] == 65);        /* never self */
@@ -87,7 +87,8 @@ static void test_pstop(void) {
     CHECK(pstop_select("^mini", pids, names, 11, 999, out) == 0 && pstop_select("^init", pids, names, 11, 999, out) == 0);
     CHECK(pstop_select("transmission", pids, names, 11, 999, out) == -1);                      /* not anchored */
     CHECK(pstop_select("^.", pids, names, 11, 999, out) == -1 && pstop_select("", pids, names, 11, 999, out) == -1);
-    CHECK(pstop_select("^.*", pids, names, 11, 999, out) == -1);                                /* > PSTOP_MAX */
+    CHECK(pstop_select("^.*", pids, names, 12, 999, out) == -1);                                /* > PSTOP_MAX */
+    CHECK(pstop_select("^elfldr", pids, names, 12, 999, out) == 0);                            /* the loader is protected */
     CHECK(pstop_select("^nothing", pids, names, 11, 999, out) == 0);
 }
 

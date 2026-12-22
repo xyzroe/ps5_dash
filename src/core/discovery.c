@@ -301,6 +301,7 @@ static int run_scan(int full) {
     pthread_mutex_unlock(&mu);
     lg("discovery: %s scan, %d ports, %d open, %d recognised, %d ignored, %d new, %lld ms", full ? "full" : "quick", n, found, recognised, skipped, nnew, health_now_ms() - t0);
     if (changed) { save_state(); registry_bump(); if (g_cb) g_cb(); }
+    for (int i = 0; i < found; i++) registry_port_open(open_p[i]);   /* offline tiles on open ports: check now */
     publish_scan();
     return found;
 }
@@ -392,8 +393,8 @@ int disc_tiles(const cfg_t *c, cfg_tile_t *out, disc_meta_t *meta, int max) {
     pthread_mutex_lock(&mu);
     for (int i = 0; i < g_nd && n < max; i++) {
         if (covered(c, &g_d[i])) continue;
-        int dup = 0;   /* same signature on two ports: one tile */
-        for (int k = 0; k < i; k++) if (g_d[i].sig[0] && !strcmp(g_d[k].sig, g_d[i].sig) && !covered(c, &g_d[k])) dup = 1;
+        int dup = 0;   /* same signature on two ports: one tile (other ps5-dash copies: one per port) */
+        for (int k = 0; k < i; k++) if (g_d[i].sig[0] && strcmp(g_d[i].sig, DISC_SELF_SIG) && !strcmp(g_d[k].sig, g_d[i].sig) && !covered(c, &g_d[k])) dup = 1;
         if (dup) continue;
         build(c, &g_d[i], &out[n], &meta[n], now);
         n++;

@@ -13,7 +13,7 @@ CORE  := src/core/json.c src/core/http.c src/core/log.c src/core/task.c src/core
          src/core/report.c src/core/instance.c src/core/jsonp.c src/core/config.c src/core/health.c \
          src/core/registry.c src/core/sse.c src/core/static.c src/core/api.c \
          src/core/netif.c src/core/minire.c src/core/scan.c src/core/svcprobe.c src/core/discovery.c src/core/shortcut.c \
-         src/core/pldmgr.c src/core/media.c src/core/fspick.c src/core/pstop.c
+         src/core/pldmgr.c src/core/media.c src/core/fspick.c src/core/pstop.c src/core/life.c
 PROBE := src/probe/probe.c src/probe/hw_core.c src/probe/hw_sysctl.c src/probe/hw_sys.c src/probe/hw_sce.c src/probe/hw_nvme.c src/probe/hw_live.c src/probe/hw_live_ctl.c src/probe/hw_sce2.c $(GEN)/hw_js.c
 ASSETS_C := $(GEN)/hello_html.c $(GEN)/probe_html.c $(GEN)/icon0_png.c $(GEN)/signatures_json.c $(GEN)/web_assets.c $(GEN)/media_builtin.c
 ESBUILD ?= $(shell command -v esbuild 2>/dev/null || echo web/node_modules/.bin/esbuild)
@@ -73,13 +73,16 @@ build/host/test_m4: tests/test_m4.c $(CORE) src/core/platform_host.c $(ASSETS_C)
 build/host/test_ui2: tests/test_ui2.c $(CORE) src/core/platform_host.c $(ASSETS_C) src/core/*.h
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_CFLAGS) -o $@ tests/test_ui2.c $(CORE) src/core/platform_host.c $(ASSETS_C)
+build/host/test_life: tests/test_life.c $(CORE) src/core/platform_host.c $(ASSETS_C) src/core/*.h
+	@mkdir -p build/host
+	$(HOSTCC) $(HOST_CFLAGS) -o $@ tests/test_life.c $(CORE) src/core/platform_host.c $(ASSETS_C)
 build/host/ps5-dash: src/main.c $(CORE) src/core/platform_host.c $(ASSETS_C) src/core/*.h src/core/*.inc
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_CFLAGS) -DPS5DASH_VERSION='"$(VERSION_STR)"' -o $@ src/main.c $(CORE) src/core/platform_host.c $(ASSETS_C)
 build/host/ps5-dash-probe: src/main.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C) src/core/*.h src/core/*.inc
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_CFLAGS) -DPS5DASH_PROBE -DPS5DASH_VERSION='"$(VERSION_STR)"' -o $@ src/main.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C)
-test-c: build/host/test_core build/host/test_hw build/host/test_hw2 build/host/test_m1 build/host/test_m2 build/host/test_m4 build/host/test_ui2 build/host/ps5-dash-probe build/host/ps5-dash
+test-c: build/host/test_core build/host/test_hw build/host/test_hw2 build/host/test_m1 build/host/test_m2 build/host/test_m4 build/host/test_ui2 build/host/test_life build/host/ps5-dash-probe build/host/ps5-dash
 	./build/host/test_core
 	./build/host/test_hw
 	./build/host/test_hw2
@@ -87,6 +90,7 @@ test-c: build/host/test_core build/host/test_hw build/host/test_hw2 build/host/t
 	./build/host/test_m2
 	./build/host/test_m4
 	./build/host/test_ui2
+	./build/host/test_life
 	tests/check-shortcut-dynlib.sh
 	tests/m2-api.sh build/host/ps5-dash
 	tests/smoke.sh build/host/ps5-dash-probe
@@ -95,6 +99,7 @@ test-c: build/host/test_core build/host/test_hw build/host/test_hw2 build/host/t
 	tests/m4-api.sh build/host/ps5-dash
 	tests/ui2-api.sh build/host/ps5-dash
 	tests/ux3-api.sh build/host/ps5-dash
+	tests/life-api.sh build/host/ps5-dash
 	python3 tools/credits-check.py
 	tests/instance.sh build/host/ps5-dash build/host/ps5-dash-probe
 test-web:

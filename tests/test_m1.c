@@ -207,7 +207,7 @@ static void *reply_once(void *a) {   /* accept one connection, read the request,
 }
 
 static void t_health(void) {
-    health_t h = { HS_CHECKING, 0, -1, 0, 0 };
+    health_t h = { .state = HS_CHECKING, .rtt_ms = -1 };
     CHECK(health_step(&h, 1, 3, 200, 1000, 5) && h.state == HS_ONLINE && h.next_ms == 6000 && h.rtt_ms == 3);
     CHECK(!health_step(&h, 0, -1, -1, 6000, 5) && h.state == HS_ONLINE && h.next_ms == 6000 + HEALTH_RETRY_MS);  /* one miss: retry */
     CHECK(!health_step(&h, 1, 4, 200, 7000, 5) && h.state == HS_ONLINE && h.fails == 0);                       /* back: no blink */
@@ -215,7 +215,7 @@ static void t_health(void) {
     CHECK(health_step(&h, 0, -1, -1, 13000, 5) && h.state == HS_OFFLINE && h.next_ms == 13000 + HEALTH_OFFLINE_S * 1000);
     CHECK(!health_step(&h, 0, -1, -2, 43000, 5) && h.state == HS_OFFLINE);
     CHECK(health_step(&h, 1, 2, 200, 73000, 5) && h.state == HS_ONLINE);
-    health_t u = { HS_CHECKING, 0, -1, 0, 0 };
+    health_t u = { .state = HS_CHECKING, .rtt_ms = -1 };
     CHECK(health_step(&u, 0, -1, -1, 0, 5) && u.state == HS_OFFLINE);                                           /* first check fails: offline at once */
     /* real checks against a local listener */
     int fd = http_listen(0);

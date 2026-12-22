@@ -6,6 +6,7 @@
 #define PS5DASH_REGISTRY_H
 #include "config.h"
 #include "health.h"
+#include "platform.h"
 
 typedef struct {
     char id[40];
@@ -19,8 +20,19 @@ void registry_init(void);
 /* parses signatures.json (schema 1); returns the number of signatures or -1 */
 int registry_load_signatures(const char *json, size_t len);
 int registry_sig_count(void);
-/* check this tile as soon as possible (after stop) */
+/* user refresh: check this tile / every tile now, without waiting for its interval and without hysteresis */
 void registry_recheck(const char *id);
+void registry_recheck_all(void);
+/* the scanner saw this port open: offline tiles on it are checked now */
+void registry_port_open(int port);
+/* apply fn to the tile's health under the lock; publishes the tile if its visible state changed. 0 = no such entry */
+int registry_life(const char *id, void (*fn)(health_t *h, void *arg), void *arg);
+/* process list snapshot (life.c): live processes of every tile with match.process; returns the number of tiles
+   that are starting or stopping */
+int registry_procs(const int *pids, char (*names)[PLAT_COMM_MAX], const int *stats, int n, long long now_ms);
+int registry_transitions(void);
+/* publish the tile again (something besides its health changed) */
+void registry_touch(const char *id);
 /* match.process regex of a signature into out; 1 if it has one */
 int registry_sig_process(const char *sig, char *out, size_t cap);
 /* effective tile: signature fields fill what the tile leaves empty (name, url, check, icon, pm_id) */
