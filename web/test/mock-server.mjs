@@ -40,7 +40,7 @@ export function makeState(scenario = 'normal') {
   return {
     etag: 'W/"s1-c1"', config_rev: 1,
     server: { app: 'ps5-dash', version: 'mock', platform: 'host', port: 10000, base_port: 10000, fallback_port: false, took_over: false, uptime: 1, dev_mode: false, config_readonly: false, signatures: 73, host_ip: '192.168.1.50', network: true, repo: 'https://github.com/xyzroe/ps5-dash' },
-    settings: { port: 10000, lang: 'auto', theme: 'dark', accent: '#4f8cff', tile_size: 'm', background: { kind: 'color', value: '', fit: 'cover', dim: 0.4, scale: 100 }, header_color: 'auto', icon_source: 'pm', health_interval_s: 5, scan_interval_s: 60, show_offline: true, show_unknown: false, scan: { extra_ports: [], exclude_ports: [] } },
+    settings: { port: 10000, lang: 'auto', theme: 'dark', accent: '#4f8cff', tile_size: 'm', background: { kind: 'color', value: '', fit: 'cover', dim: 0.4, scale: 100 }, header_color: 'auto', icon_source: 'pm', health_interval_s: 5, scan_interval_s: 60, show_offline: true, show_unknown: false, hw_enabled: true, scan: { extra_ports: [], exclude_ports: [] } },
     groups: [], tiles, scan: { available: true, status: 'idle', mode: null, done: 0, total: 0, found: 0, new: 0 }, shortcut: { titleId: 'DASH10000', state: 'installed', present: true, port: 10000, ip: '192.168.1.50', deeplink: 'http://192.168.1.50:10000/', error: null, hung: false, at: 1 },
     pldmgr: scenario === 'pm' || scenario === 'merged' ? { checked: true, available: true, reachable: true, enabled: true, api: 1, version: '0.6.5', error: null, catalog: 3, tasks: [] }
       : { checked: true, available: false, reachable: scenario === 'pmoff', enabled: false, api: 1, error: scenario === 'pmoff' ? 'pm_api_disabled' : 'pm_unavailable', tasks: [] },
@@ -54,6 +54,7 @@ export function startMock({ port = 0, scenario = 'normal', dist = path.join(here
   const st = makeState(scenario);
   let srev = 1, next = st.tiles.length + 1, taskSeq = 0;
   st.log = [];
+  st.hw = JSON.parse(fs.readFileSync(path.join(here, '..', '..', 'docs', 'hw', 'hw-response.sample.json'), 'utf8'));
   const streams = new Set();
   const bump = () => { srev++; st.etag = `W/"s${srev}-c${st.config_rev}"`; };
   const send = (ev, data) => { for (const r of streams) r.write(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`); };
@@ -100,8 +101,14 @@ export function startMock({ port = 0, scenario = 'normal', dist = path.join(here
         if (scenario === 'flaky') return err(res, 503, 'sse_busy');
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
         res.write(`retry: 3000\n\nevent: hello\ndata: ${JSON.stringify({ etag: st.etag })}\n\n`);
-        streams.add(res); req.on('close', () => streams.delete(res)); return;
+        if (url.searchParams.get('hw') === '1' && st.settings.hw_enabled) {
+          res.hw = true; st.log.push({ m: 'hw stream' });
+          res.write(`event: hw\ndata: ${JSON.stringify(st.hw)}\n\n`);
+        }
+        streams.add(res); res.on('close', () => streams.delete(res)); return;
       }
+      if (p === '/api/v1/hw' && req.method === 'GET') { st.log.push({ m: 'GET hw' }); return st.settings.hw_enabled ? json(res, 200, st.hw) : err(res, 404, 'hw_disabled'); }
+      if (p === '/api/v1/hw/reset' && req.method === 'POST') { st.log.push({ m: 'POST hw/reset' }); return json(res, 200, { ok: true }); }
       if (p === '/api/v1/info') return json(res, 200, st.server);
       // server-side picker (ui-fixes-2): a virtual disk
       if (p === '/api/v1/fs' && req.method === 'GET') {
@@ -226,6 +233,7 @@ export function startMock({ port = 0, scenario = 'normal', dist = path.join(here
   });
   return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve({
     port: server.address().port, state: st, streams,
+    sendHw: (groups) => { Object.assign(st.hw.groups, groups); for (const r of streams) if (r.hw) r.write(`event: hw\ndata: ${JSON.stringify({ schema: 1, groups })}\n\n`); },
     close: () => { if (timer) clearInterval(timer); for (const r of streams) r.end(); server.closeAllConnections(); server.close(); },
   })));
 }
