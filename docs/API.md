@@ -33,6 +33,8 @@ Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009 o
 |---|---|---|
 | `GET state` | `If-None-Match` optional | 200 `State` + `ETag: W/"s<state rev>-c<config rev>"`, or 304 |
 | `GET events` | — | SSE stream (below) |
+| `GET hw` | — | 200 hardware values by groups (`docs/schemas/hw.schema.json`, see “PS5 status”) · 404 `hw_disabled` |
+| `POST hw/reset` | — | 200 `{ok}`: tries sensors again that were switched off after a crash / hang · 404 `hw_disabled` |
 | `GET info` | — | 200 `ServerInfo` |
 | `GET settings` | — | 200 `{rev, settings}` |
 | `PUT settings` | `{settings?: Partial<Settings>, rev?}` or bare `Partial<Settings>` (merged) | 200 `{rev, settings}` · 409 · 422 |
@@ -98,6 +100,17 @@ up to 1.5 s, then SIGKILL; the tile is re-checked at once. Host builds: `PS5DASH
 Task errors (`code` in SSE `task`) are PM's own codes (`busy`, `ambiguous_slot`, `not_installed`, `not_in_catalog`,
 `local_slot`, `source_removed`, `not_allowed`, `launch_failed`, `internal_error`, `bad_request`,
 `forbidden`, `api_disabled`, `not_found`) or `pm_timeout`/`pm_unavailable`/`pm_bad_reply`; the UI has a text for each.
+
+## PS5 status (`GET hw`, SSE `hw`)
+`{schema: 1, groups: {temps, cooling, power, clocks, cpu, memory, storage, game, system}}`; every group has `status`:
+`ok` / `stale` (+ `age_ms` and values), `pending` (not measured yet), `unavailable` (+ `reason`: `missing` / `error` /
+`range` / `skipped` / `hung`). °C, W, MHz, %, bytes, seconds; a missing field inside a working group is `null`;
+`game.title_id: null` = no game running. The answer is the last snapshot; sensors are read (fans, power, clocks, CPU
+every 3 s, SoC sensors 6 s, memory/game 12 s, disks 60 s) only within 10 s after a `GET hw` or while a stream
+`GET events?hw=1` is open. That stream gets `hw` events: first the whole document, then only groups that changed
+(replace the group as a whole; `groups: {}` = nothing changed). Streams without `hw=1` never get them. Setting
+`hw_enabled` (default true) switches all of it off. No serial numbers, addresses, disk names or other identifiers.
+Details, thresholds, protection: `docs/HW-STATUS-SPEC.md`. Host builds answer with mock values.
 
 ## State (`GET state`)
 ```json
@@ -193,6 +206,7 @@ silence until the timeout, close/reset) → ok with status 0: the service is ali
 - `resync` `{}` — the client fell more than 64 events behind: reload `state`.
 - `scan` `Scan` — scan started / progress / finished (same object as `state.scan`).
 - `resync` `{reason: "discovery"|"netif"}` — found services or the interface address changed: reload `state`.
+- `hw` `{schema, groups}` — hardware values, only on streams opened with `?hw=1` (see “PS5 status”).
 - `toast` `{code}` — reserved.
 - `task` `{id, tile, pm_id, action: launch, status: running|done|error, elapsed_s, code}` — Payload Manager task: `running` at start and about every 2 s, then `done`/`error`.
 - `pldmgr` `{}` — PM status/cache changed: reload `state`. `media` `{}` — uploads changed: reload `state`.
