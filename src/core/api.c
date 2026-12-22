@@ -7,6 +7,7 @@
 #include "shortcut.h"
 #include "svcprobe.h"
 #include "health.h"
+#include "hwstat.h"
 #include "pldmgr.h"
 #include "media.h"
 #include "fspick.h"
@@ -221,6 +222,7 @@ static int commit(http_conn_t *c, cfg_t *nc) {
     registry_sync(g_cfg);
     disc_set_user(g_cfg, g_ctx.port);
     pldmgr_kick();
+    hwstat_set_enabled(g_cfg->s.hw_enabled);
     char d[48]; snprintf(d, sizeof d, "{\"config_rev\":%ld}", g_cfg->rev);
     sse_publish("config", d);
     return 0;
@@ -249,7 +251,9 @@ static void h_events(http_conn_t *c, const http_req_t *r) {
     jbuf_t j; jb_init(&j); jb_obj_begin(&j); jb_kv_str(&j, "etag", etag); jb_obj_end(&j);
     snprintf(hello, sizeof hello, "%s", j.oom ? "{}" : j.buf);
     jb_free(&j);
-    if (sse_serve(c->fd, g_ctx.quit, "hello", hello) < 0) http_send_error_detail(c->fd, 503, "sse_busy", "too many event streams; use polling");
+    char v[4]; int hw = http_query_get(r->query, "hw", v, sizeof v) > 0 && v[0] == '1' && hwstat_enabled();
+    if (hw) hwstat_touch();
+    if (sse_serve_topics(c->fd, g_ctx.quit, "hello", hello, hw ? SSE_HW : 0, hwstat_snapshot) < 0) http_send_error_detail(c->fd, 503, "sse_busy", "too many event streams; use polling");
 }
 
 static void h_info(http_conn_t *c, const http_req_t *r) {
@@ -642,6 +646,8 @@ const http_route_t api_routes[] = {
     { "GET",    "/api/v1/fs",            fspick_h_list },
     { "GET",    "/api/v1/fs/file",       fspick_h_file },
     { "DELETE", "/api/v1/backgrounds/*", media_h_bg_delete },
+    { "GET",    "/api/v1/hw",            hwstat_h_get },
+    { "POST",   "/api/v1/hw/reset",      hwstat_h_reset },
     { "GET",    "/api/v1/shortcut",      h_shortcut },
     { "POST",   "/api/v1/shortcut",      h_shortcut },
     { "POST",   "/api/v1/shutdown",      h_shutdown },
@@ -691,6 +697,8 @@ void api_set_server(int port, int base_port, int took_over) {
     pthread_mutex_lock(&g_mu);
     g_ctx.port = port; g_ctx.base_port = base_port; g_ctx.took_over = took_over;
     pthread_mutex_unlock(&g_mu);
+    hwstat_init(g_dir, g_ctx.version, g_ctx.quit);
+    hwstat_set_enabled(g_cfg->s.hw_enabled);
     pldmgr_on_change(on_pm_change);
     char icd[256]; snprintf(icd, sizeof icd, "%s/cache", g_dir); mkdir(icd, 0755);
     snprintf(icd, sizeof icd, "%s/cache/icons", g_dir); mkdir(icd, 0755);

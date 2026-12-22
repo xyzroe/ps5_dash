@@ -8,12 +8,8 @@
 #include <string.h>
 #include <sys/types.h>
 #ifdef __PROSPERO__
-#include "../ps5/ps5util.h"
-static void *ksym(const char *name) {
-    static const char *libs[] = { "libkernel_sys.sprx", "libkernel.sprx", "libkernel_web.sprx", NULL };
-    for (int i = 0; libs[i]; i++) { void *p = ps5_dsym(libs[i], name, 0); if (p) return p; }
-    return NULL;
-}
+#include "../ps5/hwstat_ps5.h"
+#define ksym hw_ksym
 #endif
 
 /* key: {"rc":..,"value":..} / {"missing":true} / {"skipped":"crashed before"} */

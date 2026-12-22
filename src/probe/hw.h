@@ -5,6 +5,7 @@
 #ifndef PS5DASH_HW_H
 #define PS5DASH_HW_H
 #include "../core/http.h"
+#include "../core/hwdec.h"
 #include "../core/json.h"
 #include <stddef.h>
 
@@ -78,9 +79,6 @@ int hw_step_fps(jbuf_t *j);
 int hw_step_pagetables(jbuf_t *j);
 int hw_step_extra(jbuf_t *j);
 void hw_sce_mem(jbuf_t *j);               /* direct/flexible memory object (used by H4) */
-/* sysctl by name via {0,3}; 0 ok */
-int hw_sysctlbyname(const char *name, void *old, size_t *oldlen);
-int hw_sysctl_num(const char *name, long long *v);   /* int/long/u64 by size */
 
 /* ---- HTTP ---- */
 void hw_h_page_js(http_conn_t *c, const http_req_t *r);   /* GET /probe/hw.js */
