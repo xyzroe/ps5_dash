@@ -38,7 +38,7 @@ $(GEN)/icon0_png.c: assets/icon0.png tools/embed.py
 $(GEN)/signatures_json.c: data/signatures.json tools/embed.py
 	@mkdir -p $(GEN); python3 tools/embed.py $< g_signatures_json $@
 
-# built-in backgrounds: the SVG patterns (always embedded; built-in photos were removed, docs/M4-NOTES.md)
+# built-in backgrounds: the SVG patterns (always embedded; built-in photos were removed, docs/archive/M4-NOTES.md)
 $(GEN)/media_builtin.c: tools/embed_media.py $(wildcard assets/patterns/*.svg)
 	@mkdir -p $(GEN); python3 tools/embed_media.py $@
 

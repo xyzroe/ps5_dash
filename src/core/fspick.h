@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Server-side file browser (docs/M4-NOTES.md, ux3): the console browser has no working <input type=file> nor
+/* Server-side file browser (docs/archive/M4-NOTES.md, ux3): the console browser has no working <input type=file> nor
    downloads, so the UI browses the console's disks through the server for every file it needs (background,
    own icon, config import/export; one picker in web/src/picker.ts).
      GET  /api/v1/fs                  {roots:[{path}]}                      existing whitelisted roots

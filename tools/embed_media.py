@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """embed_media.py <out.c>: built-in backgrounds for src/core/media.c -- the SVG patterns (assets/patterns/*.svg,
 own work, GPL). The intrinsic size (width/height of the root <svg>) is exported so the UI can scale a pattern.
-(Built-in photos were removed after the M4 console test: own pictures only, docs/M4-NOTES.md.)"""
+(Built-in photos were removed after the M4 console test: own pictures only, docs/archive/M4-NOTES.md.)"""
 import glob, hashlib, os, re, sys
 
 out = sys.argv[-1]

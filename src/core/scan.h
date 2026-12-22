@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Level B (docs/PLAN.md §3.3): which TCP ports are open on the console interface address (netif.h).
+/* Level B (docs/archive/PLAN.md §3.3): which TCP ports are open on the console interface address (netif.h).
    Non-blocking connect() + poll, at most `conc` (<= SCAN_MAX_CONC) sockets at once, each bounded by timeout_ms;
    a connected socket is closed at once, nothing is sent. */
 #ifndef PS5DASH_SCAN_H

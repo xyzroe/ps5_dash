@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* ps5-dash UI. WebKit rules (docs/PLAN.md §5.2): no flex gap, :is/:has, aspect-ratio, container queries,
+/* ps5-dash UI. WebKit rules (docs/archive/PLAN.md §5.2): no flex gap, :is/:has, aspect-ratio, container queries,
    backdrop-filter; grid-gap is fine (Safari 10.1+). Animations <= 200 ms on transform/opacity only. */
 :root {
   --accent: #4f8cff;
