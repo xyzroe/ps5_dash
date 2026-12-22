@@ -1,0 +1,130 @@
+{
+ "schema": 1,
+ "groups": {
+  "temps": {
+   "status": "ok",
+   "age_ms": 900,
+   "cpu_c": 45,
+   "soc_max_c": 44,
+   "soc_c": [
+    38,
+    41,
+    42,
+    43,
+    43,
+    42,
+    43,
+    44,
+    42,
+    41,
+    42,
+    41,
+    41,
+    42,
+    41,
+    42
+   ]
+  },
+  "cooling": {
+   "status": "ok",
+   "age_ms": 900,
+   "fan_pct": 18.6
+  },
+  "power": {
+   "status": "ok",
+   "age_ms": 900,
+   "soc_w": 29.7,
+   "soc_peak_w": 51.5
+  },
+  "clocks": {
+   "status": "ok",
+   "age_ms": 900,
+   "gpu_mhz": 1800,
+   "cpu_mhz": 3200,
+   "cores_mhz": [
+    3200,
+    3200,
+    3200,
+    3200,
+    3200,
+    3200,
+    3200,
+    3200
+   ]
+  },
+  "cpu": {
+   "status": "ok",
+   "age_ms": 900,
+   "load_pct": 24.7,
+   "lanes_pct": [
+    39.2,
+    21.6,
+    51.4,
+    20.8,
+    41,
+    20.2,
+    29.1,
+    19.9,
+    29.3,
+    18.4,
+    25.1,
+    10.6,
+    34.6,
+    4.3,
+    21.7,
+    7.4
+   ]
+  },
+  "memory": {
+   "status": "ok",
+   "age_ms": 6900,
+   "game_bytes": 6100000000,
+   "swap_used": 0,
+   "swap_total": 11055136768
+  },
+  "storage": {
+   "status": "ok",
+   "age_ms": 30900,
+   "disks": [
+    {
+     "id": "internal",
+     "kind": "internal",
+     "total": 673900000000,
+     "free": 263800000000
+    },
+    {
+     "id": "ext0",
+     "kind": "ext",
+     "total": 3990000000000,
+     "free": 3050000000000
+    }
+   ]
+  },
+  "game": {
+   "status": "ok",
+   "age_ms": 6900,
+   "title_id": "PPSA01234",
+   "cpu_pct": 22.2,
+   "processes": 98,
+   "top": [
+    {
+     "name": "eboot.bin",
+     "cpu_pct": 22.2
+    },
+    {
+     "name": "SceShellUI",
+     "cpu_pct": 1.8
+    }
+   ]
+  },
+  "system": {
+   "status": "ok",
+   "age_ms": 60000,
+   "model": "CFI-1216A",
+   "fw": "12.60",
+   "uptime_s": 1080,
+   "boots": 500,
+   "on_s": 3600000
+  }
+ }
+}

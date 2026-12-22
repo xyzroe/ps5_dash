@@ -15,18 +15,18 @@
 | H3 | загрузка по ядрам (`kern.cp_times`, 2 замера через 1 с), loadavg, аптайм, топ-20 процессов (CPU% по дельте `ki_runtime`, `ki_pctcpu`, RSS, VSZ) | kinfo_proc |
 | H4 | ОЗУ (`hw.physmem`, `vm.stats.vm.*`, swap), direct/flexible память | `sceKernelGetDirectMemorySize`, `sceKernelAvailableFlexibleMemorySize(size_t*)`, `sceKernelAvailableDirectMemorySize(off_t,off_t,size_t,off_t*,size_t*)` (OpenOrbis) |
 | H5 | statvfs известных точек (/data, /user, /system*, /mnt/usb*, /mnt/ext*…), `getfsstat` (через dsym), /dev (nvme/da/pass…), `kern.disks`, `kern.geom.confxml` (только name/descr/mediasize; `<ident>` = серийник отброшен) | |
-| H6 | интерфейсы: up/running, MTU, baudrate, RX/TX байты/пакеты/ошибки/дропы | getifaddrs/if_data |
+| H6 | интерфейсы: up/running, MTU, RX/TX байты/пакеты/ошибки (смещение SDK + 24 Б, проверяется по `raw_u64`) | getifaddrs/if_data |
 | H7 | все OID sysctl с temp/therm/fan/volt/power/freq/clock/usb/bluetooth/battery/sensor/gpu/smu/icc/sce… (≤400) | |
 | X1 ⚠ | SoC-сенсоры 1..7, `sceKernelGetCurrentFanDuty(uint16_t*,uint64_t*)`, `sceKernelGetSocPowerConsumption(void*)`, `sceKernelGetSocClock(uint32_t*)`, `sceKernelGetCpuCoreClock(int*)`, `sceKernelGetCpuUsageAll(int*,int*)`, `sceKernelIccGetPowerOperatingTime`, `sceKernelIccGetPowerNumberOfBootShutdown` — сырые u32-массивы | неофициальные сигнатуры: Marice/ps5-exporter, X1NONs/PrefBar, strongt1me/ps5-cooling-system-center-pro, aloksaurabh/elf-arsenal |
 | X2 ⚠ | NVMe SMART: `open(/dev/nvmeN, O_RDONLY)` + `NVME_PASSTHROUGH_CMD` GET LOG PAGE 0x02 (температура, % износа, часы, записано, unsafe shutdowns, media errors) | SDK `dev/nvme/nvme.h` |
 | H8 | температуры: CPU + SoC-сенсоры 0..15 (у каждого индекса свой маркер) | `sceKernelGetCpuTemperature`, `sceKernelGetSocSensorTemperature(int,int*)` |
 | H9 | вентилятор: duty 0..1024 → % | `sceKernelGetCurrentFanDuty(uint16_t*,uint64_t*)` |
-| H10 | мощность: 8 рельс {мВт,мВ,мА} → Вт/В/А, сумма, проверка P=V·I, сырые 28 слов | `sceKernelGetSocPowerConsumption(void*)` (1 арг., ядро пишет 0x70 Б) |
+| H10 | мощность: рельсы {мВт,мВ,мА} → Вт/В/А; `total_w` = рельсы 0+1, `peak_w` = рельсы 2+3 (максимумы, см. HW-FINDINGS.md), проверка P=V·I, сырые 28 слов | `sceKernelGetSocPowerConsumption(void*)` (1 арг., ядро пишет 0x70 Б) |
 | H11 | частоты: все ненулевые домены SoC (20 = GPU, 23 память, 24 fabric), МГц по ядрам | `sceKernelGetSocClock(uint32_t*)`, `sceKernelGetCpuCoreClock(int*)` |
 | H12 | нагрузка ЦП: 16 линий, 2 замера через 1 с по idle-потокам (`SceIdleCpuN`, 13 = `SceIdleCpuRv`) | `sceKernelGetCpuUsage(buf[3072×40],int*)`, `sceKernelGetThreadName` |
 | H13 | версия ПО (user-space) и ядра (BCD), форма корпуса, модель, время загрузки, аптайм | `sceKernelGetSystemSwVersion`, `kernel_get_fw_version`, `sceKernelGetBasicProductShape`, `kern.boottime` |
 | H14 | память: direct/flexible (+configured), swap, wired vm0/vm10 | `sceKernelConfiguredFlexibleMemorySize`, `vm.swap_*`, `vm.stats.vm{0,10}.v_wire_count` |
-| H15 | ICC: питание USB/BD, наработка (с), число циклов вкл/выкл | `sceKernelIccGet{USB,BD}PowerState(uint8_t*)`, `…PowerOperatingTime`, `…PowerNumberOfBootShutdown(uint64_t*)` |
+| H15 | ICC: питание USB/BD, наработка (с), включения/выключения, `GetCountTime` | `sceKernelIccGet{USB,BD}PowerState(uint8_t*)`, `…PowerOperatingTime`, `…PowerNumberOfBootShutdown(u32[])`, `…GetCountTime(u32[])`; первое слово ответа — 0 |
 | H16 | процессы по имени (CPU-с, RSS, экземпляры, топ-30), игра на переднем плане (title id), количество приложений и скриншотов/видео (без имён) | kinfo_proc, `sceKernelGetAppInfo(pid,buf)` +0x10 |
 | X3 ⚠ | FPS: 2 чтения счётчика флипов через 1 с, только если игра на переднем плане | `ioctl(/dev/dce, 0x80308217, {0x10000000A, 0x8000000000, out})` +8 |
 | X4 ⚠ | page tables CPU/GPU | `get_page_table_stats(0, 1/2, &total, &free)` |

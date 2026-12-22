@@ -1,5 +1,7 @@
 # HW sources: что и как читают ps-export-bridge / ps5-exporter и что из этого у нас (probe, раунд 2)
 
+> После прогона на 12.60 часть трактовок ниже уточнена: сумма рельс, раскладка ICC, `if_data` — см. `docs/HW-FINDINGS.md`.
+
 Изучено (клоны вне репо, 2026-12-21):
 - **PEB** = [corgan2222/ps-export-bridge](https://github.com/corgan2222/ps-export-bridge), `src/collect/*.c`, `src/main.c`.
 - **PE** = [Marice/ps5-exporter](https://github.com/Marice/ps5-exporter) — предшественник PEB (тот же автор, PEB README:418),
