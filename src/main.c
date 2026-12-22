@@ -16,6 +16,7 @@
 #else
 #include "core/api.h"
 #include "core/health.h"
+#include "core/hwstat.h"
 #include "core/registry.h"
 #include "core/sse.h"
 #include "core/static.h"
@@ -111,6 +112,9 @@ static void on_term(int sig) {   /* a newer copy asks us to quit */
 }
 static void on_crash(int sig) {
     release_port();
+#ifndef PS5DASH_PROBE
+    hwstat_crash_note();
+#endif
     _exit(128 + sig);
 }
 static void install_handlers(void) {

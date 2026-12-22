@@ -13,8 +13,9 @@ CORE  := src/core/json.c src/core/http.c src/core/log.c src/core/task.c src/core
          src/core/report.c src/core/instance.c src/core/jsonp.c src/core/config.c src/core/health.c \
          src/core/registry.c src/core/sse.c src/core/static.c src/core/api.c \
          src/core/netif.c src/core/minire.c src/core/scan.c src/core/svcprobe.c src/core/discovery.c src/core/shortcut.c \
-         src/core/pldmgr.c src/core/media.c src/core/fspick.c src/core/pstop.c src/core/life.c
-PROBE := src/probe/probe.c src/probe/hw_core.c src/probe/hw_sysctl.c src/probe/hw_sys.c src/probe/hw_sce.c src/probe/hw_nvme.c src/probe/hw_live.c src/probe/hw_live_ctl.c src/probe/hw_sce2.c $(GEN)/hw_js.c
+         src/core/pldmgr.c src/core/media.c src/core/fspick.c src/core/pstop.c src/core/life.c \
+         src/core/hwdec.c src/core/hwstat.c src/core/hwstat_host.c
+PROBE := src/probe/probe.c src/probe/hw_core.c src/probe/hw_sysctl.c src/probe/hw_sys.c src/probe/hw_sce.c src/probe/hw_nvme.c src/probe/hw_live.c src/probe/hw_live_ctl.c src/probe/hw_sce2.c src/core/hwsysctl.c $(GEN)/hw_js.c
 ASSETS_C := $(GEN)/hello_html.c $(GEN)/probe_html.c $(GEN)/icon0_png.c $(GEN)/signatures_json.c $(GEN)/web_assets.c $(GEN)/media_builtin.c
 ESBUILD ?= $(shell command -v esbuild 2>/dev/null || echo web/node_modules/.bin/esbuild)
 WEB_SRC := $(wildcard web/src/*.ts web/src/*.css web/locales/*.json) web/index.html
@@ -76,13 +77,16 @@ build/host/test_ui2: tests/test_ui2.c $(CORE) src/core/platform_host.c $(ASSETS_
 build/host/test_life: tests/test_life.c $(CORE) src/core/platform_host.c $(ASSETS_C) src/core/*.h
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_CFLAGS) -o $@ tests/test_life.c $(CORE) src/core/platform_host.c $(ASSETS_C)
+build/host/test_hwstat: tests/test_hwstat.c $(CORE) src/core/platform_host.c $(ASSETS_C) src/core/*.h src/core/*.inc
+	@mkdir -p build/host
+	$(HOSTCC) $(HOST_CFLAGS) -o $@ tests/test_hwstat.c $(CORE) src/core/platform_host.c $(ASSETS_C)
 build/host/ps5-dash: src/main.c $(CORE) src/core/platform_host.c $(ASSETS_C) src/core/*.h src/core/*.inc
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_CFLAGS) -DPS5DASH_VERSION='"$(VERSION_STR)"' -o $@ src/main.c $(CORE) src/core/platform_host.c $(ASSETS_C)
 build/host/ps5-dash-probe: src/main.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C) src/core/*.h src/core/*.inc
 	@mkdir -p build/host
 	$(HOSTCC) $(HOST_CFLAGS) -DPS5DASH_PROBE -DPS5DASH_VERSION='"$(VERSION_STR)"' -o $@ src/main.c $(CORE) $(PROBE) src/core/platform_host.c $(ASSETS_C)
-test-c: build/host/test_core build/host/test_hw build/host/test_hw2 build/host/test_m1 build/host/test_m2 build/host/test_m4 build/host/test_ui2 build/host/test_life build/host/ps5-dash-probe build/host/ps5-dash
+test-c: build/host/test_core build/host/test_hw build/host/test_hw2 build/host/test_m1 build/host/test_m2 build/host/test_m4 build/host/test_ui2 build/host/test_life build/host/test_hwstat build/host/ps5-dash-probe build/host/ps5-dash
 	./build/host/test_core
 	./build/host/test_hw
 	./build/host/test_hw2
@@ -91,6 +95,7 @@ test-c: build/host/test_core build/host/test_hw build/host/test_hw2 build/host/t
 	./build/host/test_m4
 	./build/host/test_ui2
 	./build/host/test_life
+	./build/host/test_hwstat
 	tests/check-shortcut-dynlib.sh
 	tests/m2-api.sh build/host/ps5-dash
 	tests/smoke.sh build/host/ps5-dash-probe
@@ -100,6 +105,7 @@ test-c: build/host/test_core build/host/test_hw build/host/test_hw2 build/host/t
 	tests/ui2-api.sh build/host/ps5-dash
 	tests/ux3-api.sh build/host/ps5-dash
 	tests/life-api.sh build/host/ps5-dash
+	tests/hwstat-api.sh build/host/ps5-dash
 	python3 tools/credits-check.py
 	tests/instance.sh build/host/ps5-dash build/host/ps5-dash-probe
 test-web:
@@ -112,11 +118,11 @@ host: build/host/ps5-dash build/host/ps5-dash-probe
 ifdef PS5_PAYLOAD_SDK
 include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
 PS5_CFLAGS := -std=c11 -O2 $(WARN) -DPS5DASH_VERSION='"$(VERSION_STR)"' -DPS5DASH_REPO_URL='"$(REPO_URL)"'
-PS5_SRC := src/main.c $(CORE) src/ps5/platform_ps5.c src/ps5/shortcut.c $(ASSETS_C)
+PS5_SRC := src/main.c $(CORE) src/ps5/platform_ps5.c src/ps5/shortcut.c src/ps5/hwstat_ps5.c src/core/hwsysctl.c $(ASSETS_C)
 build/ps5-dash.elf: $(PS5_SRC) src/core/*.h src/core/*.inc
 	$(CC) $(PS5_CFLAGS) -o $@ $(PS5_SRC) -lpthread
 build/ps5-dash-probe.elf: $(PS5_SRC) $(PROBE) src/core/*.h src/core/*.inc src/probe/*.h
-	$(CC) $(PS5_CFLAGS) -DPS5DASH_PROBE -o $@ $(PS5_SRC) $(PROBE) -lpthread
+	$(CC) $(PS5_CFLAGS) -DPS5DASH_PROBE -o $@ $(PS5_SRC) $(filter-out $(PS5_SRC),$(PROBE)) -lpthread
 elf: build/ps5-dash.elf build/ps5-dash-probe.elf
 else
 elf:

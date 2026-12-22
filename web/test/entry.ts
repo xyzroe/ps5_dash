@@ -8,3 +8,4 @@ export { stepMove, sequence, renumber } from '../src/order';
 export { bgUrl, bgStyle, clampScale, parseHex, luminance, contrast, autoHeaderColor, effectiveBg } from '../src/theme';
 export { pickerRows, fmtSize, exportNameOk } from '../src/picker';
 export { glyphFor } from '../src/icons';
+export { mergeHw, nextLevel, fmtNum, fmtBytes, fmtUptime } from '../src/status';
