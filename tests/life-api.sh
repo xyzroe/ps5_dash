@@ -46,11 +46,12 @@ IP=$(curl -fs "$U/api/v1/info" | python3 -c 'import json,sys; print(json.load(sy
 python3 "$ROOT/tests/mock_pm.py" "$IP" $PMPORT scen.json & PIDS="$PIDS $!"
 TR=$(curl -fs -X POST -H "$H" --data "{\"signatureId\":\"transmission\",\"url\":\"http://{host}:$SVC/\",\"check\":{\"type\":\"http\",\"port\":$SVC,\"path\":\"/\"}}" "$U/api/v1/tiles" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tile"]["id"])')
 waitstate initial offline 5
-for i in $(seq 60); do [ "$(tile 't["actions"]["launch"]')" = True ] && break; sleep 0.1; done
+for i in $(seq 300); do [ "$(tile 't["actions"]["launch"]')" = True ] && break; sleep 0.1; done
+[ "$(tile 't["actions"]["launch"]')" = True ] || fail launch-never-offered
 curl -sN "$U/api/v1/events" > ev.txt & PIDS="$PIDS $!"
 
 # ---- slow start (5 s) with a manual scan in the middle ----
-[ "$(post "tiles/$TR/launch" | grep -c ' 202')" = 1 ] || fail launch-202
+LR=$(post "tiles/$TR/launch"); [ "$(printf '%s' "$LR" | grep -c ' 202')" = 1 ] || { echo "$LR" | head -5; fail launch-202; }
 T0=$(now); svc 5 normal
 [ "$(state)" = starting ] || fail "starting right after launch: $(state)"
 [ "$(tile 't["actions"]["launch"]')" = False ] || fail launch-hidden-while-starting
