@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/stat.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -224,9 +225,35 @@ static void t_server(void) {
     close(fd2); close(fd3);
 }
 
+static void t_log(void) {
+    char dir[] = "/tmp/ps5dash-logXXXXXX", p[300], q[310];
+    CHECK(mkdtemp(dir));
+    snprintf(p, sizeof p, "%s/x.log", dir); snprintf(q, sizeof q, "%s.prev", p);
+    FILE *f = fopen(p, "w"); fputs("old run\n", f); fclose(f);
+    f = fopen(q, "w"); fputs("older run\n", f); fclose(f);
+    snprintf(q, sizeof q, "%s.1", p); f = fopen(q, "w"); fclose(f);
+    log_open(p);                                  /* old current -> .prev, the older .prev is gone */
+    size_t n; char *prev = log_file_read(1, &n);
+    CHECK(prev && !strcmp(prev, "old run\n")); free(prev);
+    CHECK(access(q, F_OK) != 0);                  /* legacy .1 removed */
+    for (int i = 0; i < 6000; i++) lg("line %05d ................................................................", i);
+    struct stat st; CHECK(stat(p, &st) == 0 && st.st_size <= 520 * 1024);
+    char *cur = log_file_read(0, &n);
+    CHECK(cur && strstr(cur, "line 00000") && strstr(cur, "line 00199") && !strstr(cur, "line 00300"));
+    CHECK(cur && strstr(cur, "line 05999") && strstr(cur, "older log dropped"));
+    free(cur);
+    for (int i = 0; i < 10; i++) lg_limited("k", 2, 3600, "flap %d", i);
+    cur = log_file_read(0, &n);
+    CHECK(cur && strstr(cur, "flap 1") && !strstr(cur, "flap 2")); free(cur);
+    log_open(p);                                  /* next run: the file above becomes .prev */
+    prev = log_file_read(1, &n); CHECK(prev && strstr(prev, "flap 1")); free(prev);
+    cur = log_file_read(0, &n); CHECK(cur && n == 0); free(cur);
+    log_open(NULL);
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
-    t_json(); t_parse(); t_csrf(); t_router(); t_report(); t_task(); t_server();
+    t_json(); t_parse(); t_csrf(); t_router(); t_report(); t_task(); t_server(); t_log();
     printf("%s: %d checks, %d failed\n", g_fail ? "FAIL" : "OK", g_n, g_fail);
     return g_fail != 0;
 }
