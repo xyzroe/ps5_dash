@@ -50,7 +50,7 @@ test('mock pipeline: build with overrides, compact, review', async () => {
   assert.ok(c.signatures.every((s) => !('evidence' in s) && !Object.values(s.match).includes(null)));
   const md = reviewMarkdown(src, results, overrides);
   assert.match(md, /mock-companion/);
-  assert.match(md, /Неразобранные неоднозначные записи \(этап C\): 0/);
+  assert.match(md, /Unresolved ambiguous entries \(stage C\): 0/);
 });
 
 test('committed data/signatures*.json are valid and consistent', () => {
