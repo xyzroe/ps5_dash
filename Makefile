@@ -110,7 +110,7 @@ test-c: build/host/test_core build/host/test_hw build/host/test_hw2 build/host/t
 	python3 tools/credits-check.py
 	tests/instance.sh build/host/ps5-dash build/host/ps5-dash-probe
 test-web:
-	cd web && npx tsc --noEmit -p . && node --test --test-force-exit --test-timeout=30000 test/
+	cd web && npx tsc --noEmit -p . && node --test --test-force-exit --test-timeout=30000 test/*.test.mjs
 	node tools/i18n-check.mjs web
 	node --test tests/*.test.mjs
 test: test-c test-web
