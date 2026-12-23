@@ -72,7 +72,7 @@ post "tiles/$TR/stop" | grep -q '"already":true} 200' || fail stop-idempotent
 post "tiles/$TR/launch" | grep -q ' 202' || fail relaunch; svc 0 stubborn
 waitstate relaunch online 5
 # ---- ignores SIGTERM: 202, "stopping", SIGKILL after the grace time, result by SSE ----
-post "tiles/$TR/stop" | grep -q '"stopping":true} 202' || fail slow-stop-202
+SR=$(post "tiles/$TR/stop"); printf '%s' "$SR" | grep -q '"stopping":true} 202' || { echo "stop response: $SR"; grep -E "stubborn|stop" log.txt 2>/dev/null | tail -5; fail slow-stop-202; }
 [ "$(state)" = stopping ] || fail "stopping: $(state)"
 post "tiles/$TR/stop" | grep -q '"busy".* 409' || fail stop-busy
 waitstate slow-stop offline 6
