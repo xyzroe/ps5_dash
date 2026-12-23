@@ -20,7 +20,6 @@ A tile for every web service running on the console (homebrew payloads such as T
 Web File Manager, Payload Manager, ...) with live online/offline status, launch/stop through Payload Manager and a
 "PS5 status" page with temperatures, fan, power, clocks, CPU, memory and storage. Open it in the PS5 browser
 (home-screen shortcut) or on a phone. Works on the firmwares supported by the ps5-payload-sdk it is built with (v0.50: 1.00 to 14.22, kernel offset tables in `crt/kernel.c`); tested on 12.60 (FAT console). License: GPL-3.0-or-later ([LICENSE](LICENSE)).
-Russian summary: [README.ru.md](README.ru.md).
 
 <div align="center"><img src="assets/screenshot-status.png" alt="PS5 status page" width="720"></div>
 

@@ -1,86 +1,86 @@
-# Решения владельца по открытым вопросам (2026-12-19)
+# Owner decisions on open questions (2026-12-19)
 
-1. Порт по умолчанию: **10000**.
-2. Сканирование: по списку известных портов. Первичный список составить так: просканировать каталоги с софтом для PS5 (локальные проекты/релизы), затем изучить их репозитории (порты, сигнатуры). Дальше список пополняется вручную. Полный скан 1–65535 — только по отдельной команде.
-3. Сканируем только саму консоль (LAN-устройства не нужны).
-4. Payload Manager: плитки с кнопками (запустить/обновить и т.п.), не только показ версий.
-5. Иконка/ярлык на главном экране PS5 — в v1 да. Иконку взять любую временную.
-6. Обязательные сервисы в базе сигнатур — см. п.2 (составляется по результатам изучения).
-7. PIN на изменение настроек не нужен.
-8. Лицензия: GPL (GPL-3.0-or-later).
-9. Тестовая консоль не нужна агентам: владелец тестирует сам (как другие приложения/SDK). Целевая прошивка: **12.60**.
-10. Мультиязычность: заложить механизм; пока ru + en.
-11. Фон: загрузка своей картинки + встроенные варианты (не просто градиенты — нормальные картинки/паттерны).
+1. Default port: **10000**.
+2. Scanning: by a list of known ports. Build the initial list as follows: scan the PS5 software catalogs (local projects/releases), then study their repositories (ports, signatures). After that the list is extended manually. A full 1–65535 scan only on a separate command.
+3. We scan only the console itself (LAN devices are not needed).
+4. Payload Manager: tiles with buttons (launch/update, etc.), not just a display of versions.
+5. Icon/shortcut on the PS5 home screen — yes in v1. Use any temporary icon.
+6. Required services in the signature database — see item 2 (compiled from the results of the study).
+7. No PIN is needed to change settings.
+8. License: GPL (GPL-3.0-or-later).
+9. Agents do not need a test console: the owner tests personally (like other apps/SDKs). Target firmware: **12.60**.
+10. Multilingual: build in the mechanism; for now ru + en.
+11. Background: upload your own picture + built-in options (not just gradients — proper pictures/patterns).
 
-## Уточнение к п.2 (2026-12-19): источник стартовой базы сигнатур — СТОРЫ
-Не локальные каталоги, а каталоги приложений PS5. Первый пример: https://github.com/darkxex/ps5-homebrew-catalog (ProsperoStore, ~309 записей `apps/<TITLEID>.json`: source_repo, artifact_url, sha256, category, description; агрегат: https://prosperostore.net/api/v1/index.json). Источники подключаемые (другие сторы, payloads.json Payload Manager, локальные ~/ps5work как дополнение).
+## Clarification to item 2 (2026-12-19): the source of the initial signature database is STORES
+Not local catalogs, but PS5 app catalogs. First example: https://github.com/darkxex/ps5-homebrew-catalog (ProsperoStore, ~309 `apps/<TITLEID>.json` entries: source_repo, artifact_url, sha256, category, description; aggregate: https://prosperostore.net/api/v1/index.json). Sources are pluggable (other stores, Payload Manager's payloads.json, local ~/ps5work as a supplement).
 
-Конвейер `tools/catalog-scan/` (запускает агент/CI, не консоль), этап M3a:
-- A. Ingest: каталог + index.json; фильтр по kind/category/description — нужны приложения с сетевым сервисом; остальные (без сетевого сервиса) отбрасываем — отдельного списка не ведём (ps5-dash не Payload Manager).
-- B. Скрипты без LLM: README, дерево, topics (gh); скачать артефакт (проверка sha256, распаковка во временный каталог вне репо); grep исходников и `strings` бинарников на порты (bind/listen/htons/`:\d{4,5}`/`http://`/README «port»), sce_sys/param.json; вывод — evidence JSONL (app, порт, протокол, файл:строка, уверенность).
-- C. LLM только для неоднозначных: шарды по 15–20 записей, дешёвые модели параллельно (collect=true + outputSchema), затем сведение конфликтов -> `signatures.json` (id, name, ports, probe{path,expect}, icon, confidence, evidence, source, titleid, version).
-- D. Кэш/инкрементальность по titleid+version+sha256; rate-limit GitHub (токен github-pat/gh), ретраи; артефакты не коммитим.
-- E. Список low-confidence — владельцу на проверку на 12.60.
+The `tools/catalog-scan/` pipeline (run by an agent/CI, not the console), stage M3a:
+- A. Ingest: catalog + index.json; filter by kind/category/description — we need apps with a network service; the rest (without a network service) are discarded — no separate list is kept (ps5-dash is not a Payload Manager).
+- B. Scripts without an LLM: README, tree, topics (gh); download the artifact (sha256 check, unpack into a temporary directory outside the repo); grep the sources and `strings` of the binaries for ports (bind/listen/htons/`:\d{4,5}`/`http://`/README "port"), sce_sys/param.json; output — evidence JSONL (app, port, protocol, file:line, confidence).
+- C. LLM only for ambiguous cases: shards of 15–20 entries, cheap models in parallel (collect=true + outputSchema), then conflict resolution -> `signatures.json` (id, name, ports, probe{path,expect}, icon, confidence, evidence, source, titleid, version).
+- D. Cache/incrementality by titleid+version+sha256; GitHub rate limiting (token github-pat/gh), retries; artifacts are not committed.
+- E. The low-confidence list goes to the owner for a check on 12.60.
 
-## Ответы на вторую порцию вопросов (2026-12-19)
-1. Сторы: подключаем те, что найдёт агент при изучении (ProsperoStore — первый). Сканирование: **исходники в приоритете**; бинарники/артефакты — только фолбэк, если исходников нет.
-2. ID тайтла для ярлыка: придумывает агент после изучения сторов (формат/занятые ID; без коллизий с каталогом).
-3. Фоновые картинки: Unsplash/Pexels допустимы (лицензии и источники в CREDITS.md). Временная иконка — любая.
-4. «Запустить» у уже работающей плитки — **скрывать**.
-5. Ярлык на главном экране — **создаётся при запуске** payload'а.
+## Answers to the second batch of questions (2026-12-19)
+1. Stores: we plug in the ones the agent finds during the study (ProsperoStore is the first). Scanning: **sources take priority**; binaries/artifacts only as a fallback when there are no sources.
+2. Title ID for the shortcut: the agent invents it after studying the stores (format/used IDs; no collisions with the catalog).
+3. Background pictures: Unsplash/Pexels are acceptable (licenses and sources in CREDITS.md). Temporary icon — any.
+4. "Launch" on an already running tile — **hide**.
+5. The home-screen shortcut is **created when the payload is launched**.
 
-## Процесс разработки
-- До первого релиза разработка **локальная**: локальный репозиторий ~/ps5-dash, без GitHub-remote/PR/CI до решения владельца.
-- Сборка в Docker, как для Leonida: `~/ps5work/leonida-enhanced-edition/build/{Dockerfile,build.sh}` (образ с тегом по хэшу Dockerfile, checkout монтируется в /src, `make` внутри контейнера). Берём за основу.
-- SDK: **самый свежий** ps5-payload-sdk (на 2026-12-19 — v0.50, релиз 2026-11-19; в Dockerfile Leonida v0.42 — устарел). Версию и sha256 пинить в Dockerfile; перед сборкой проверять `gh api repos/ps5-payload-dev/sdk/releases/latest`.
+## Development process
+- Until the first release, development is **local**: local repository ~/ps5-dash, no GitHub remote/PR/CI until the owner decides.
+- Docker build, as for Leonida: `~/ps5work/leonida-enhanced-edition/build/{Dockerfile,build.sh}` (image tagged by the Dockerfile hash, checkout mounted at /src, `make` inside the container). Taken as the basis.
+- SDK: the **latest** ps5-payload-sdk (as of 2026-12-19 — v0.50, released 2026-11-19; Leonida's Dockerfile has v0.42 — outdated). Pin the version and sha256 in the Dockerfile; before building, check `gh api repos/ps5-payload-dev/sdk/releases/latest`.
 
-## Ответы по плану v3 (2026-12-19)
-1. ID ярлыка DASH10000 — да. 2. Неизвестные порты по умолчанию скрывать — да. 3. Запуск ELF через elfldr :9021 вне v1 — да. 4. Формат M0 (probe ELF + /probe + JSON-отчёт) — да.
-Фронтенд без фреймворка (TS + esbuild). Ярлык создаётся внутри процесса (S6 решает, нужен ли helper). Реализация начата; агенты Opus, аккаунт выбирается по свободным лимитам перед каждым запуском.
+## Answers on plan v3 (2026-12-19)
+1. Shortcut ID DASH10000 — yes. 2. Hide unknown ports by default — yes. 3. Launching an ELF via elfldr :9021 is out of v1 — yes. 4. M0 format (probe ELF + /probe + JSON report) — yes.
+Frontend without a framework (TS + esbuild). The shortcut is created inside the process (S6 decides whether a helper is needed). Implementation has started; Opus agents, the account is chosen by free limits before each launch.
 
-## Адрес сервисов (2026-12-20, владелец)
-127.0.0.1/loopback не используем нигде (ни health, ни скан/проба, ни ссылки плиток, ни deeplinkUri ярлыка, ни клиент Payload Manager). Только адрес сетевого интерфейса консоли (LAN IP); loopback — лишь аварийный фолбэк «нет сети». UI показывает ссылки из `host_ip` сервера. Причина: сервис может слушать только на интерфейсе, и все остальные PS5-приложения так и делают.
+## Service address (2026-12-20, owner)
+We use 127.0.0.1/loopback nowhere (not for health, not for scan/probe, not for tile links, not for the shortcut's deeplinkUri, not for the Payload Manager client). Only the address of the console's network interface (LAN IP); loopback is only an emergency fallback for "no network". The UI shows links from the server's `host_ip`. Reason: a service may listen only on the interface, and all other PS5 apps do it that way.
 
-## После теста M4 на консоли (2026-12-20, владелец)
-Встроенные фото фона убрать полностью (заменяет п.3 выше в части фото); остаются SVG-узоры (с масштабом), «свой
-файл» (выбор на дисках консоли через сервер + загрузка с телефона) и цвет. Добавить цвет текста шапки
-(авто по контрасту / свотчи / HEX). Подробности: docs/archive/M4-NOTES.md.
+## After the M4 console test (2026-12-20, owner)
+Remove the built-in background photos entirely (replaces item 3 above regarding photos); what remains are SVG patterns (with scale), "own
+file" (chosen on the console's drives via the server + upload from a phone) and a color. Add a header text color
+(auto by contrast / swatches / HEX). Details: docs/archive/M4-NOTES.md.
 
-## Статус проверок на консоли (2026-12-20, владелец)
-- S5 SSE: 15 минут без проблем (189170e) — PASS. Длительный тест продолжается.
-- Rest mode: НЕ проверен (консоль не вышла из rest mode; бывает) — повторить позже; относится к M5 (rest mode, watchdog).
-- S2 (сокеты процессов) FAIL, S7 удалён, ярлык и single-instance (189170e) — PASS.
+## Console check status (2026-12-20, owner)
+- S5 SSE: 15 minutes without problems (189170e) — PASS. The long-running test continues.
+- Rest mode: NOT checked (the console did not come out of rest mode; it happens) — repeat later; belongs to M5 (rest mode, watchdog).
+- S2 (process sockets) FAIL, S7 removed, shortcut and single-instance (189170e) — PASS.
 
-## Два параллельных трека (2026-12-21, владелец)
-Идут параллельно в одном проекте: (1) разработка дашборда (ps5-dash.elf), (2) тестовый билд probe (ps5-dash-probe.elf) для проверки железа/приёмов ДО внедрения. Не отправлять оба файла вместе по умолчанию — присылать только тот, который изменился/нужен для текущего теста. Диагностика железа: ориентир https://github.com/corgan2222/ps-export-bridge — всё, что он читает, читаем и мы, плюс больше.
+## Two parallel tracks (2026-12-21, owner)
+They run in parallel within one project: (1) dashboard development (ps5-dash.elf), (2) a test probe build (ps5-dash-probe.elf) for checking hardware/techniques BEFORE they are integrated. Do not send both files together by default — send only the one that changed/is needed for the current test. Hardware diagnostics: the reference is https://github.com/corgan2222/ps-export-bridge — everything it reads, we read too, plus more.
 
-## Единая модель плиток (2026-12-22, владелец, тест 0fbfc54)
-- Понятия «pin/закрепить» УБИРАЕМ из UI: каждый найденный сервис — обычная плитка, у ВСЕХ плиток (найденные автоматом, найденные полным сканом, ручные) одинаковые действия: Открыть, Запустить/Завершить (если известна связь с Payload Manager или процесс), Изменить, Скрыть (ручные — Удалить). Иконка из Payload Manager для всех, у кого есть связь, сразу, без «закрепления».
-- Распознанные сервисы в основной сетке; нераспознанные — отдельная свёрнутая группа, действия те же.
-- Скрытые плитки восстанавливаются в настройках.
-- Имя найденного сервиса не меняется при сохранении правки, если пользователь его не менял (override хранит только изменённые поля).
-- Задержку ответа (rtt/«ms») не показываем и не отдаём в UI.
-- Подвал: «Created with ❤️ by xyzroe © 2026 GPL-3.0» и ссылка на GitHub (без README).
-- Карточки/кнопки проверки обновлений Payload Manager не нужны.
-- Агенты: Opus 5.6 (anthropic/claude-opus-5-6), аккаунт — по свободным лимитам; параллельные — по разным аккаунтам.
+## Unified tile model (2026-12-22, owner, test 0fbfc54)
+- The notion of "pin" is REMOVED from the UI: every discovered service is a regular tile, and ALL tiles (found automatically, found by full scan, manual) have the same actions: Open, Launch/Stop (if a link to Payload Manager or a process is known), Edit, Hide (manual ones — Delete). The Payload Manager icon for everyone who has a link, immediately, without "pinning".
+- Recognized services in the main grid; unrecognized ones in a separate collapsed group, same actions.
+- Hidden tiles are restored in settings.
+- The name of a discovered service does not change when an edit is saved if the user did not change it (the override stores only the changed fields).
+- Response latency (rtt/"ms") is not shown and not passed to the UI.
+- Footer: "Created with ❤️ by xyzroe © 2026 GPL-3.0" and a link to GitHub (without README).
+- Payload Manager update-check cards/buttons are not needed.
+- Agents: Opus 5.6 (anthropic/claude-opus-5-6), account by free limits; parallel ones on different accounts.
 
-## Итог ux4 / recog4 / life4 / hwstat (2026-12-22, в main 436f842)
-- **Pin нет**: «закрепить/открепить» удалено из UI, API и конфига; старые закреплённые плитки загружаются без потерь
-  как обычные. Найденные и добавленные вручную плитки — одна модель.
-- **Один формат плитки**: иконка, имя, статус, «Запустить»/«Завершить» и «Ещё» (Открыть, Изменить, Переместить,
-  Скрыть или Удалить). Нераспознанные — свёрнутая группа внизу, те же действия.
-- ~~**links**~~ (заменено recog5, 2026-12-23): **каждый порт — своя плитка**. `tile.links` и кнопки-ссылки удалены.
-  Первый порт сигнатуры — `sig:<id>`, остальные — `sig:<id>:<port>` со своим именем («Transmission — Настройки»),
-  health, `pm_id` и **своим процессом** для стопа/статуса (`ports[].process`; Transmission: 9091 = `transmission_d.elf`,
-  9092 = `Transmission.elf`). Ручная плитка с именем-заглушкой («Сервис :порт») после распознавания получает имя,
-  иконку и `pm_id` сигнатуры; одна плитка на порт (найденная не дублирует сохранённую).
-- **Kraken Mount** (recog5): `/` всегда gzip, заголовок не читается; распознаётся по `/kraken.appcache`
-  (`CACHE MANIFEST`), `pm_id` = `kraken-mount` (payloads.json его релизов).
-- **Порт 9049 не трогаем**: ни скан, ни проба, ни health, ни ссылки, ни ручные плитки не подключаются к 9049
-  (подключение останавливает LiveShell); плитка LiveShell ведёт на `:9050`.
-- **Жизненный цикл**: запуск → «Запускается…» → «Доступен» | «Не запустился» (`stateReason`, 60 с); стоп →
-  «Останавливается…» → «Недоступен». Запуск извне (из Payload Manager) отслеживается по процессам. Payload Manager
-  и elfldr не останавливаются никогда.
-- **Страница «Статус PS5»**: датчики читаются только пока страница открыта; без идентификаторов и истории;
-  отключается в Настройки → Система; сбойные датчики выключаются до «Проверить снова».
-- Документация: актуальный чек-лист — docs/CONSOLE-CHECKLIST.md; история (PLAN, M0–M4, ux3, заметки) — docs/archive/.
+## Outcome of ux4 / recog4 / life4 / hwstat (2026-12-22, in main 436f842)
+- **No pin**: "pin/unpin" was removed from the UI, API and config; old pinned tiles load without loss
+  as regular ones. Discovered and manually added tiles are one model.
+- **One tile format**: icon, name, status, "Launch"/"Stop" and "More" (Open, Edit, Move,
+  Hide or Delete). Unrecognized ones — a collapsed group at the bottom, same actions.
+- ~~**links**~~ (replaced by recog5, 2026-12-23): **every port is its own tile**. `tile.links` and link buttons were removed.
+  The signature's first port is `sig:<id>`, the others `sig:<id>:<port>` with their own name ("Transmission — Settings"),
+  health, `pm_id` and **their own process** for stop/status (`ports[].process`; Transmission: 9091 = `transmission_d.elf`,
+  9092 = `Transmission.elf`). A manual tile with a placeholder name ("Service :port") gets the signature's name,
+  icon and `pm_id` after recognition; one tile per port (a discovered one does not duplicate a saved one).
+- **Kraken Mount** (recog5): `/` is always gzip, the header is not read; it is recognized by `/kraken.appcache`
+  (`CACHE MANIFEST`), `pm_id` = `kraken-mount` (the payloads.json of its releases).
+- **We do not touch port 9049**: neither scan, probe, health, links nor manual tiles connect to 9049
+  (connecting stops LiveShell); the LiveShell tile leads to `:9050`.
+- **Lifecycle**: launch → "Starting…" → "Available" | "Failed to start" (`stateReason`, 60 s); stop →
+  "Stopping…" → "Unavailable". A launch from outside (from Payload Manager) is tracked via processes. Payload Manager
+  and elfldr are never stopped.
+- **"PS5 Status" page**: sensors are read only while the page is open; no identifiers and no history;
+  it is disabled in Settings → System; failing sensors are turned off until "Check again".
+- Documentation: the current checklist is docs/CONSOLE-CHECKLIST.md; history (PLAN, M0–M4, ux3, notes) is in docs/archive/.

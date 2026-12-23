@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadUnits } from './helpers.mjs';
 import { makeState } from './mock-server.mjs';
+import fs from 'node:fs';
+const RU = JSON.parse(fs.readFileSync(new URL('../locales/ru.json', import.meta.url), 'utf8')); // Russian UI text is not repeated in tests: expected strings come from the locale
 
 const U = await loadUnits();
 const R = (left, top, width = 100, height = 60) => ({ left, top, width, height });
@@ -54,9 +56,9 @@ test('{host} substitution', () => {
 test('i18n: plural rules and fallbacks', () => {
   assert.deepEqual([1, 2, 5, 11, 21, 22, 25, 111].map((n) => U.pluralForm('ru', n)), ['one', 'few', 'many', 'many', 'one', 'few', 'many', 'many']);
   U.setLang('ru');
-  assert.equal(U.t('scan.found_new', { n: 3 }), 'Найдено новых сервисов: 3');
+  assert.equal(U.t('scan.found_new', { n: 3 }), RU['scan.found_new'].replace('{n}', '3'));
   assert.equal(U.t('no.such.key'), 'no.such.key');
-  assert.equal(U.pickName({ en: 'A', ru: 'Б' }, 'x'), 'Б');
+  assert.equal(U.pickName({ en: 'A', ru: 'A-ru' }, 'x'), 'A-ru');
   assert.equal(U.pickName({ de: 'C' }, 'x'), 'C');
   U.setLang('en');
   assert.equal(U.t('disc.unknown', { port: 7 }), 'Service :7');

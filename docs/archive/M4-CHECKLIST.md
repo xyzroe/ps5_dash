@@ -1,79 +1,79 @@
-# M4 — ручная проверка владельцем (PS5 12.60 + телефон): Payload Manager и кастомизация
+# M4 — manual owner check (PS5 12.60 + phone): Payload Manager and customization
 
-ELF: `build/ps5-dash.elf` (ветка ui-fixes-2 = main + правки UI по тесту M4, см. M4-NOTES.md; путь и sha256 в отчёте агента). Загрузка как обычно. Нужен Payload Manager ≥ 0.6.5
-(API level 1) на порту 8084. Логи: `/data/ps5-dash/log/ps5-dash.log` (строки `pldmgr:` и `media:`).
-Важно: ps5-dash ходит к PM по **LAN-IP консоли** (`http://<IP>:8084`), не по 127.0.0.1; ссылки и host:port на
-плитках тоже из LAN-IP (`host_ip` в Настройки → О программе / `GET /api/v1/info`).
+ELF: `build/ps5-dash.elf` (branch ui-fixes-2 = main + UI fixes from the M4 test, see M4-NOTES.md; path and sha256 in the agent's report). Load as usual. Requires Payload Manager ≥ 0.6.5
+(API level 1) on port 8084. Logs: `/data/ps5-dash/log/ps5-dash.log` (lines `pldmgr:` and `media:`).
+Important: ps5-dash reaches PM via the **console's LAN IP** (`http://<IP>:8084`), not 127.0.0.1; links and host:port on
+tiles also come from the LAN IP (`host_ip` in Settings → About / `GET /api/v1/info`).
 
-## Payload Manager: кнопки
-Подготовка: в PM установить 2 payload'а из каталога (например, ftpsrv и ещё один с сервисом), один из них старой
-версии, если получится (или любой, у которого PM показывает «Обновить»). В ps5-dash добавить их плитки
-(сигнатуры с `pm_id`; для ручной плитки — поле «ID в Payload Manager» в редакторе).
-- [ ] Настройки → Payload Manager: «доступен, версия …»; в логе `pldmgr: <IP>:8084 available`.
-- [ ] Установленный и **не запущенный** payload: на плитке кнопка «Запустить». Нажать (D-pad, Крест) — тост
-      «Запуск …», затем «… запущен»; payload реально стартует; кнопка исчезает и не возвращается, когда плитка
-      стала online.
-- [ ] У **работающего** payload'а кнопки «Запустить» нет (ни на плитке, ни в меню Квадрат/F2).
-- [ ] Не установленный в PM payload: кнопок нет.
-- ~~Обновления через PM (бейдж версии, «Обновить», «Проверить обновления»)~~ — удалено в ux3 (владелец: не наша
-  задача), см. UX3-CHECKLIST.md и CLEANUP.md.
-- [ ] Если у payload'а 2 копии (из двух источников): «Запустить» спрашивает, какую копию.
-- [ ] В настройках PM **выключить API** → в ps5-dash Настройки → «Проверить обновления» (или подождать ≤ 10 мин):
-      подсказка «Включите API в настройках Payload Manager…», кнопки на плитках скрыты, остальное работает.
-      Включить API → «Проверить обновления» → кнопки вернулись.
-- [ ] Выгрузить/не запускать PM: подсказка «Payload Manager не запущен на порту 8084…», плитки работают.
-- [ ] С телефона те же кнопки работают (запрос к PM делает консоль, а не телефон).
+## Payload Manager: buttons
+Preparation: in PM install 2 payloads from the catalog (e.g. ftpsrv and another one with a service), one of them an old
+version if possible (or any one for which PM shows "Update"). In ps5-dash add their tiles
+(signatures with `pm_id`; for a manual tile — the "ID in Payload Manager" field in the editor).
+- [ ] Settings → Payload Manager: "available, version …"; the log has `pldmgr: <IP>:8084 available`.
+- [ ] An installed and **not running** payload: the tile has a "Launch" button. Press it (D-pad, Cross) — toast
+      "Launching …", then "… launched"; the payload really starts; the button disappears and does not return once the tile
+      is online.
+- [ ] A **running** payload has no "Launch" button (neither on the tile nor in the Square/F2 menu).
+- [ ] A payload not installed in PM: no buttons.
+- ~~Updates via PM (version badge, "Update", "Check for updates")~~ — removed in ux3 (owner: not our
+  task), see UX3-CHECKLIST.md and CLEANUP.md.
+- [ ] If a payload has 2 copies (from two sources): "Launch" asks which copy.
+- [ ] In PM's settings **turn the API off** → in ps5-dash Settings → "Check for updates" (or wait ≤ 10 min):
+      the hint "Enable the API in Payload Manager settings…", buttons on tiles are hidden, the rest works.
+      Turn the API on → "Check for updates" → the buttons are back.
+- [ ] Unload/do not start PM: the hint "Payload Manager is not running on port 8084…", tiles work.
+- [ ] From the phone the same buttons work (the request to PM is made by the console, not the phone).
 
-## Внешний вид
-- [ ] Тема: тёмная / светлая / авто; акцент: палитра и ввод `#rrggbb` (неверный — тост с подсказкой).
-- [ ] Размер плиток S/M/L на ТВ и телефоне.
-- [ ] Фон: вкладки только «Цвет», «Узоры», «Мои картинки» (вкладки «Фото» нет). Если раньше было выбрано фото —
-      после загрузки ELF фон стал узором «dots».
-- [ ] Фон → «Узоры»: 9 узоров, в светлой теме тоже видны. «Масштаб узора»: фокус на полосе, стрелки ←/→ меняют
-      50–300 % шагом 10, узор меняется сразу, фокус не уходит; ✕ по «−»/«+» тоже работает; ↑/↓ уходят со слайдера;
-      после перезапуска масштаб тот же.
-- [ ] Фон → «Цвет»: несколько цветов + «как в теме».
-- [ ] Фон → «Мои картинки» → «Выбрать на консоли» (PS5): список дисков (/data, /mnt/usb0… с подключённой флешкой);
-      ✕ открывает папку, «Вверх» — назад; у картинок размер, файлы > 4 МБ помечены «слишком большой» и не
-      выбираются; при фокусе на картинке справа превью; ✕ по картинке — тост «Картинка добавлена», фон сменился,
-      картинка появилась в списке. ○ закрывает окно. Папки/файлы с точкой и не-картинки не показываются.
-- [ ] С телефона «Загрузить картинку» (JPEG/PNG до 4 МБ) по-прежнему работает; > 4 МБ / не картинка — ошибка.
-      Удалить текущую картинку — фон вернулся к цвету.
-- [ ] Шапка → «Текст шапки»: «Авто» — на светлом цвете фона (например, светлый свотч) текст тёмный, на тёмном —
-      белый, на своей картинке читается; свотчи и ввод `#rrggbb` меняют цвет заголовка, статуса и кнопок шапки
-      сразу; подсказка «Контраст … :1» и предупреждение при < 4.5:1; после перезапуска цвет сохранён.
-- [ ] «Непрозрачность плиток» 40–100 %.
-- [ ] Каталог `/data/ps5-dash/bg/` от прошлых сборок больше не нужен (можно удалить по FTP); ELF ~0,5 МБ.
+## Appearance
+- [ ] Theme: dark / light / auto; accent: palette and `#rrggbb` input (an invalid one — a toast with a hint).
+- [ ] Tile size S/M/L on the TV and phone.
+- [ ] Background: tabs only "Color", "Patterns", "My pictures" (there is no "Photos" tab). If a photo was selected earlier —
+      after loading the ELF the background became the "dots" pattern.
+- [ ] Background → "Patterns": 9 patterns, visible in the light theme too. "Pattern scale": focus on the bar, ←/→ arrows change
+      50–300 % in steps of 10, the pattern changes immediately, focus does not leave; ✕ on "−"/"+" works too; ↑/↓ leave the slider;
+      after a restart the scale is the same.
+- [ ] Background → "Color": several colors + "as in the theme".
+- [ ] Background → "My pictures" → "Choose on the console" (PS5): a list of drives (/data, /mnt/usb0… with a flash drive connected);
+      ✕ opens a folder, "Up" — back; pictures show their size, files > 4 MB are marked "too large" and cannot be
+      selected; with focus on a picture a preview on the right; ✕ on a picture — toast "Picture added", the background changed,
+      the picture appeared in the list. ○ closes the window. Folders/files with a dot and non-pictures are not shown.
+- [ ] From the phone "Upload picture" (JPEG/PNG up to 4 MB) still works; > 4 MB / not a picture — an error.
+      Delete the current picture — the background returned to the color.
+- [ ] Header → "Header text": "Auto" — on a light background color (e.g. a light swatch) the text is dark, on a dark one —
+      white, on your own picture it is readable; swatches and `#rrggbb` input change the color of the title, status and header buttons
+      immediately; the hint "Contrast … :1" and a warning at < 4.5:1; after a restart the color is kept.
+- [ ] "Tile opacity" 40–100 %.
+- [ ] The `/data/ps5-dash/bg/` directory from past builds is no longer needed (can be deleted via FTP); ELF ~0.5 MB.
 
-## Плитки: иконки, порядок, группы
-- [ ] Редактор плитки → «Иконка»: встроенные значки; «Загрузить иконку» (PNG/SVG ≤ 256 КБ) с телефона —
-      иконка видна на плитке; SVG со скриптом отклоняется («SVG содержит скрипты…»).
-- [ ] PS5: Квадрат/F2 на плитке → «Переместить»: стрелки двигают плитку (в т.ч. между группами), Крест или
-      Круг — «Порядок сохранён»; после перезапуска payload'а порядок тот же.
-- [ ] Телефон: «Правка» → удерживать плитку ~0,3 с и перетащить; порядок сохраняется.
-- [ ] Настройки → Группы: добавить «Медиа», переименовать, поднять выше, удалить (плитки остаются без группы).
-      Меню плитки → «Группа…» → перенос в группу; на главной заголовок группы над её плитками.
+## Tiles: icons, order, groups
+- [ ] Tile editor → "Icon": built-in glyphs; "Upload icon" (PNG/SVG ≤ 256 KB) from the phone —
+      the icon is visible on the tile; an SVG with a script is rejected ("SVG contains scripts…").
+- [ ] PS5: Square/F2 on a tile → "Move": arrows move the tile (including between groups), Cross or
+      Circle — "Order saved"; after a payload restart the order is the same.
+- [ ] Phone: "Edit" → hold a tile for ~0.3 s and drag; the order is saved.
+- [ ] Settings → Groups: add "Media", rename, move up, delete (tiles stay without a group).
+      Tile menu → "Group…" → move to a group; on the home page the group's heading is above its tiles.
 
-## Система
-- [ ] Экспорт → изменить тему/фон/порядок → Импорт файла: всё вернулось (тема, фон, масштаб узора, цвет шапки, размытие, прозрачность,
-      порядок, группы, иконки плиток).
-- [ ] ru/en: все новые надписи переведены (нет ключей вида `pm.xxx` на экране).
+## System
+- [ ] Export → change theme/background/order → Import the file: everything came back (theme, background, pattern scale, header color, blur, opacity,
+      order, groups, tile icons).
+- [ ] ru/en: all new labels are translated (no keys like `pm.xxx` on screen).
 
-## Стык M2 × M4 (после слияния)
-- [ ] Шапка: кнопка «Сканировать» рядом с «Правка»; во время скана крутится, кнопки «Запустить» на
-      плитках не пропадают и не прыгают.
-- [ ] Найденная плитка (бейдж «new»): меню → «Закрепить»; если у её сигнатуры есть `pm_id` и PM доступен — там же
-      «Запустить». После закрепления — обычные пункты (Переместить, Группа…, Изменить, Удалить).
-- [ ] Неактивные найденные — свёрнутый блок «Неактивные (N)» под группами.
-- [ ] Настройки → О программе: «Адрес консоли» = тот же IP, что в логе `netif:` и `pldmgr: <IP>:8084`.
-- [ ] Ссылки плиток и host:port открываются на IP интерфейса и с консоли, и с телефона.
-- [ ] Ярлык на главном экране (M2) по-прежнему есть после загрузки этого ELF; известная проблема deeplink
-      127.0.0.1 в platform_ps5.c чинится отдельно в ветке fix-shortcut-lock.
+## M2 × M4 junction (after the merge)
+- [ ] Header: the "Scan" button next to "Edit"; during a scan it spins, the "Launch" buttons on
+      tiles do not disappear and do not jump.
+- [ ] A discovered tile ("new" badge): menu → "Pin"; if its signature has `pm_id` and PM is available — "Launch"
+      is there too. After pinning — the usual items (Move, Group…, Edit, Delete).
+- [ ] Inactive discovered ones — a collapsed block "Inactive (N)" under the groups.
+- [ ] Settings → About: "Console address" = the same IP as in the log `netif:` and `pldmgr: <IP>:8084`.
+- [ ] Tile links and host:port open on the interface IP both from the console and from the phone.
+- [ ] The home-screen shortcut (M2) is still there after loading this ELF; the known deeplink problem
+      127.0.0.1 in platform_ps5.c is being fixed separately in the fix-shortcut-lock branch.
 
-## fix-nav-config: Options и выбор картинок
-- ~~Options (F3) открывает настройки~~ — заменено в ux3: Options/F3 целиком принадлежит браузеру, настройки —
-  кнопкой «Настройки» в шапке (см. UX3-CHECKLIST.md).
-- [ ] Настройки → Фон → «Своя картинка»: на консоли только кнопка выбора с диска (серверный браузер),
-      на телефоне/компьютере — обе кнопки (с диска консоли и файл с устройства).
-- [ ] Редактор плитки → иконка: на консоли кнопка «С диска консоли» (PNG с USB) — иконка добавляется;
-      на телефоне есть и загрузка файла.
+## fix-nav-config: Options and picture selection
+- ~~Options (F3) opens settings~~ — replaced in ux3: Options/F3 belongs entirely to the browser, settings are opened
+  with the "Settings" button in the header (see UX3-CHECKLIST.md).
+- [ ] Settings → Background → "Own picture": on the console only the pick-from-disk button (server-side browser),
+      on a phone/computer — both buttons (from the console disk and a file from the device).
+- [ ] Tile editor → icon: on the console the "From console disk" button (PNG from USB) — the icon is added;
+      on the phone there is also a file upload.

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import fs from 'node:fs';
+const RUJ = JSON.parse(fs.readFileSync(new URL('../locales/ru.json', import.meta.url), 'utf8')); // Russian UI text is not repeated in tests: expected strings come from the locale
 // ui-fixes-2 UI test (bundle in jsdom against the mock server): no photo tab, pattern scale slider (Left/Right on the
 // focused track, debounced save), header text colour (auto contrast, swatches, hex), console picture picker
 // (disks -> folder -> preview -> import; too-large files refused; Escape closes). Cross = native click only.
@@ -136,8 +138,8 @@ test('russian labels for the new controls', async () => {
   const w = await open(mock); const d = w.document;
   w.location.hash = '#/settings';
   await until(() => d.getElementById('card-head'));
-  assert.match(d.getElementById('card-head').textContent, /Текст шапки/);
-  assert.match(d.getElementById('card-bg').textContent, /Масштаб узора/);
+  assert.match(d.getElementById('card-head').textContent, new RegExp(RUJ['head.title']));
+  assert.match(d.getElementById('card-bg').textContent, new RegExp(RUJ['bg.scale']));
   mock.close();
 });
 

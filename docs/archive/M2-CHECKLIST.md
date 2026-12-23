@@ -1,71 +1,71 @@
-# M2 — ручная проверка владельцем (PS5 12.60 + телефон): обнаружение + ярлык
+# M2 — manual owner check (PS5 12.60 + phone): discovery + shortcut
 
-ELF: `build/ps5-dash.elf` (sha256 в отчёте агента). Загрузка как обычно (elfldr :9021 / Payload Manager).
-Лог: `/data/ps5-dash/log/ps5-dash.log`; найденное: `/data/ps5-dash/state.json`; диагностика: Настройки → Система.
-Важно: все проверки/ссылки идут на **IP интерфейса консоли**, не на 127.0.0.1 (в логе строка `netif: <IP> (<имя>)`).
+ELF: `build/ps5-dash.elf` (sha256 in the agent's report). Load as usual (elfldr :9021 / Payload Manager).
+Log: `/data/ps5-dash/log/ps5-dash.log`; discovered services: `/data/ps5-dash/state.json`; diagnostics: Settings → System.
+Important: all checks/links go to the **console interface IP**, not to 127.0.0.1 (the log has a `netif: <IP> (<name>)` line).
 
-## Адрес интерфейса
-- [ ] В логе `netif: 192.168.x.y (eth0|wlan0…)`, не `loopback fallback`. Уведомление при старте — с этим IP.
-- [ ] Настройки → «Обнаружение» → «Адрес консоли» = тот же IP. Ссылки плиток в браузере консоли (страница открыта
-      через ярлык) ведут на `http://<IP>:<порт>/`, а не на 127.0.0.1.
-- [ ] Rest mode → выход (или смена сети/IP): через ≤10 с в логе новый `netif:`, ярлык переписан (см. ниже), плитки снова online.
-- [ ] В Payload Manager/логе сервисы Transmission, Leonida, HSM, PM, web-file-mgr опознаются (имя процесса из S1 даёт +1 к сигнатуре).
+## Interface address
+- [ ] The log has `netif: 192.168.x.y (eth0|wlan0…)`, not `loopback fallback`. The startup notification carries this IP.
+- [ ] Settings → "Discovery" → "Console address" = the same IP. Tile links in the console browser (page opened
+      via the shortcut) lead to `http://<IP>:<port>/`, not to 127.0.0.1.
+- [ ] Rest mode → exit (or a network/IP change): within ≤10 s the log shows a new `netif:`, the shortcut is rewritten (see below), tiles are online again.
+- [ ] In Payload Manager/the log the services Transmission, Leonida, HSM, PM, web-file-mgr are identified (the process name from S1 adds +1 to the signature).
 
-## Перед тестом (один раз) — старые копии
-- [ ] Сборки до fix-shortcut-lock называются в списке процессов `payload.elf` и их нельзя безопасно отличить от чужих
-      payload'ов (в отчёте 12.60 таких было 5, три в состоянии STOP). **Перезагрузите консоль** (или завершите эти
-      `payload.elf` через менеджер процессов Payload Manager), затем заново загрузите нужные payload'ы и наш ELF.
-- [ ] В Payload Manager → «Active Processes» наш процесс называется `ps5-dash.elf` (probe — `ps5-dash-probe.elf`).
+## Before the test (once) — old copies
+- [ ] Builds before fix-shortcut-lock are named `payload.elf` in the process list and cannot be safely told apart from other
+      people's payloads (in the 12.60 report there were 5 of them, three in STOP state). **Restart the console** (or stop these
+      `payload.elf` via Payload Manager's process manager), then load the needed payloads and our ELF again.
+- [ ] In Payload Manager → "Active Processes" our process is called `ps5-dash.elf` (probe — `ps5-dash-probe.elf`).
 
-## Single-instance (один экземпляр, тот же порт)
-- [ ] Загрузить `ps5-dash.elf` → уведомление `http://<IP>:10000/` (без «port busy, fallback»).
-- [ ] Загрузить его же ещё раз → уведомление снова с **:10000**, в логе `instance: ... port 10000 taken after N ms`;
-      в списке процессов ровно один `ps5-dash.elf` (старый завершён, не висит на 10001+).
-- [ ] Загрузить `ps5-dash-probe.elf` поверх `ps5-dash.elf` и наоборот — каждый раз одна копия, порт 10000.
-- [ ] Порты 10001–10009 закрыты (`http://<IP>:10001/` не отвечает).
-- [ ] (по желанию) Занять 10000 чужим сервисом → наш уходит на 10001 и уведомляет; освободить 10000 → в течение ~3 с
-      в логе `instance: base port 10000 is free again`, уведомление «moved to …:10000», ярлык переписан на 10000.
+## Single-instance (one instance, same port)
+- [ ] Load `ps5-dash.elf` → notification `http://<IP>:10000/` (without "port busy, fallback").
+- [ ] Load it once more → the notification again with **:10000**, the log shows `instance: ... port 10000 taken after N ms`;
+      the process list has exactly one `ps5-dash.elf` (the old one finished, not hanging on 10001+).
+- [ ] Load `ps5-dash-probe.elf` over `ps5-dash.elf` and vice versa — each time one copy, port 10000.
+- [ ] Ports 10001–10009 are closed (`http://<IP>:10001/` does not respond).
+- [ ] (optional) Occupy 10000 with someone else's service → ours moves to 10001 and notifies; free 10000 → within ~3 s
+      the log shows `instance: base port 10000 is free again`, the notification "moved to …:10000", the shortcut is rewritten to 10000.
 
-## Ярлык на главном экране (DASH10000)
-- [ ] После загрузки в логе `shortcut: AppInstallAll (no TitleDir on this firmware) -> 0x00000000` и
-      `shortcut: DASH10000 registered, deeplink http://<IP>:10000/`. Регистрация может идти до ~40 с (AppInstallAll
-      перерегистрирует все папки /user/app) — система и HTTP не должны подвисать.
-- [ ] На главном экране появилась иконка «PS5 Dash» (временная). Иконки других приложений (Leonida, Transmission,
-      HSM…) на месте.
-- [ ] Иконка открывает панель (deeplink `http://<IP>:<порт>/`, НЕ 127.0.0.1). В Настройках «Иконка на главном экране:
-      установлена — http://<IP>:10000/».
-- [ ] probe: S6 create → PASS (`method: install_all`, `install_rc: 0`, `deeplink_ip` = IP интерфейса); S6 open → PASS
-      (панель открывается из кода); S6 remove → PASS, иконка исчезла. Затем пройти недостающие S3/S4/S5 с консоли
-      (страница открыта через ярлык) и снова «Скачать отчёт».
-- [ ] Повторная загрузка ELF: в логе **нет** новой регистрации (идемпотентность, состояние «установлена (актуальна)»).
-- [ ] Смена IP (другая сеть/DHCP) или порта → param.json переписан и зарегистрирован заново.
-- [ ] Кнопка «Переустановить» — регистрируется заново, без ошибок. Если ошибка — текст `install 0x…` в Настройках + лог.
-- [ ] Если система «подвисла» при создании ярлыка — сообщить (состояние `timeout`, `hung: true`; HTTP должен отвечать).
+## Home-screen shortcut (DASH10000)
+- [ ] After loading, the log has `shortcut: AppInstallAll (no TitleDir on this firmware) -> 0x00000000` and
+      `shortcut: DASH10000 registered, deeplink http://<IP>:10000/`. Registration may take up to ~40 s (AppInstallAll
+      re-registers all /user/app folders) — the system and HTTP must not hang.
+- [ ] The "PS5 Dash" icon (temporary) appeared on the home screen. The icons of other apps (Leonida, Transmission,
+      HSM…) are in place.
+- [ ] The icon opens the panel (deeplink `http://<IP>:<port>/`, NOT 127.0.0.1). In Settings "Home-screen icon:
+      installed — http://<IP>:10000/".
+- [ ] probe: S6 create → PASS (`method: install_all`, `install_rc: 0`, `deeplink_ip` = the interface IP); S6 open → PASS
+      (the panel opens from code); S6 remove → PASS, the icon disappeared. Then go through the missing S3/S4/S5 from the console
+      (page opened via the shortcut) and "Download report" again.
+- [ ] Reloading the ELF: the log has **no** new registration (idempotency, state "installed (up to date)").
+- [ ] An IP change (another network/DHCP) or a port change → param.json is rewritten and registered again.
+- [ ] The "Reinstall" button — registers again, without errors. If there is an error — the `install 0x…` text in Settings + the log.
+- [ ] If the system "hung" while creating the shortcut — report it (state `timeout`, `hung: true`; HTTP must respond).
 
-## Сканирование (быстрое)
-- [ ] Запустить известные сервисы (ftpsrv 2121, Payload Manager 8084, klogsrv 3232, Transmission/другие из сторов).
-- [ ] Через ≤60 с (или кнопкой «Сканировать») они появились плитками с меткой «НОВОЕ»; имя из сигнатуры.
-- [ ] Кнопка «Сканировать» крутит иконку, по окончании тост «Найдено новых сервисов: N» (если были новые). Быстрый скан ≤3 с (в логе `quick scan … ms`).
-- [ ] **elfldr не получил мусор**: после сканов elfldr (9020/9021) работает как прежде, никаких «битых ELF»/падений.
-      Порты 9020/9021/3232/9081/9090/47991 только подключаются (в логе нет HTTP-проб к ним).
-- [ ] Остановить сервис → его плитка через ~5–10 с offline; не закреплённая и не виденная 24 ч уходит в «Неактивные».
-- [ ] FTP-плитка: ссылка `ftp://<IP>:2121/` (на консоли не откроется — это ожидаемо; с ПК/телефона — клиентом).
+## Scanning (quick)
+- [ ] Start the known services (ftpsrv 2121, Payload Manager 8084, klogsrv 3232, Transmission/others from the stores).
+- [ ] Within ≤60 s (or with the "Scan" button) they appeared as tiles with the "NEW" label; name from the signature.
+- [ ] The "Scan" button spins its icon, at the end a toast "New services found: N" (if there were new ones). Quick scan ≤3 s (the log has `quick scan … ms`).
+- [ ] **elfldr did not get garbage**: after scans elfldr (9020/9021) works as before, no "broken ELF"/crashes.
+      Ports 9020/9021/3232/9081/9090/47991 are only connected to (the log has no HTTP probes to them).
+- [ ] Stop a service → its tile goes offline after ~5–10 s; one that is not pinned and not seen for 24 h goes to "Inactive".
+- [ ] FTP tile: link `ftp://<IP>:2121/` (it will not open on the console — expected; from a PC/phone — with a client).
 
-## Закрепление и «Неизвестный сервис»
-- [ ] Настройки → «Показывать неизвестные сервисы: Да» → появляются плитки «Неизвестный сервис :порт» (пунктир). «Нет» — скрыты.
-- [ ] Режим правки (карандаш) → нажать найденную плитку → «Закреплено». Плитка остаётся после перезапуска и при offline.
-- [ ] Меню плитки (контекстное/F2): у найденной — «Закрепить» вместо «Изменить/Удалить».
+## Pinning and "Unknown service"
+- [ ] Settings → "Show unknown services: Yes" → "Unknown service :port" tiles appear (dashed). "No" — hidden.
+- [ ] Edit mode (pencil) → tap a discovered tile → "Pinned". The tile stays after a restart and when offline.
+- [ ] Tile menu (context/F2): for a discovered one — "Pin" instead of "Edit/Delete".
 
-## Полный скан (по кнопке)
-- [ ] Настройки → «Обнаружение» → «Полный скан» → подтверждение → прогресс «Полный скан N% · найдено M» в Настройках и на кнопке.
-- [ ] Длительность ≤60 с, консоль/игры не тормозят заметно, HTTP-панель отвечает во время скана.
-- [ ] Сервис на нестандартном порту найден (как «Неизвестный» или по title/Server сигнатуры).
+## Full scan (on button)
+- [ ] Settings → "Discovery" → "Full scan" → confirmation → progress "Full scan N% · found M" in Settings and on the button.
+- [ ] Duration ≤60 s, the console/games do not noticeably slow down, the HTTP panel responds during the scan.
+- [ ] A service on a non-standard port is found (as "Unknown" or by the signature's title/Server).
 
-## Уровень A'
-- Отклонён по факту (S2 FAIL на 12.60), опция `discovery-filedesc` удалена; `scan.filedesc` всегда `off`. Проверять нечего.
+## Level A'
+- Rejected in practice (S2 FAIL on 12.60), the `discovery-filedesc` option was removed; `scan.filedesc` is always `off`. Nothing to check.
 
-## Телефон
-- [ ] С телефона по `http://<IP>:10000/` всё то же: плитки, скан, закрепление; ссылки ведут на IP консоли.
+## Phone
+- [ ] From the phone at `http://<IP>:10000/` everything is the same: tiles, scan, pinning; links lead to the console IP.
 
 ## fix-shortcut-2: single instance on 12.60, probe without S7, PS5 key map
 Before the test: restart the console once (copies stuck from earlier builds - `payload.elf` / `ps5-dash-probe.elf`
@@ -86,18 +86,18 @@ stat 4 - only go away with a restart).
    the tile); ○ back; Options (F3) is left to the browser (ux3); L1/R1 jump between tile groups.
 Send: the log file (or GET /api/v1/diag) and a photo/list of the processes if two copies are left.
 
-## fix-nav-config (после 189170e): навигация, конфиг, сканер
-- [ ] ○ на главной без открытых окон: браузер уходит назад / закрывается, как в других приложениях.
-- [ ] ○ закрывает по очереди: диалог/меню → режим «Переместить» → режим правки → страница настроек; после
-      этого следующий ○ снова у браузера. Открытие/закрытие настроек не добавляет шагов «назад».
-- [ ] Стрелками на плитку, ✕ — открывается именно выделенная плитка (курсор браузера может стоять где угодно).
-      Так же в меню плитки, диалогах, выборе файла, ползунках (кнопки − / +).
-- [ ] Курсор браузера (если его двигать стиком) — клик идёт туда, где курсор; стрелка снова включает режим фокуса.
-- [ ] Закрепить найденный неизвестный TCP-сервис (например :9050): плитка появляется, после перезапуска
-      payload все закреплённые плитки на месте. Старый сломанный config.json (плитка без url) при загрузке:
-      плохая плитка выброшена/починена, остальные остались, рядом `config.json.broken`, уведомление в UI.
-- [ ] В логе нет `unk:10000…10009` и `unk:41800/51413`; другая живая копия ps5-dash видна как
-      «ps5-dash (другая копия)» только при включённом показе неизвестных.
-- [ ] Быстрый скан в логе `discovery: quick scan ... ms` — не больше ~3000 мс.
-- [ ] После отвала Wi-Fi в логе `discovery: no network ..., quick scan skipped` (вместо скана loopback);
-      после возврата сети — `netif: <IP>`, ярлык и ссылки снова на IP.
+## fix-nav-config (after 189170e): navigation, config, scanner
+- [ ] ○ on the home page with no open windows: the browser goes back / closes, as in other apps.
+- [ ] ○ closes in order: dialog/menu → "Move" mode → edit mode → settings page; after
+      that the next ○ goes to the browser again. Opening/closing settings adds no "back" steps.
+- [ ] Arrows to a tile, ✕ — exactly the highlighted tile opens (the browser cursor may be anywhere).
+      The same in the tile menu, dialogs, file selection, sliders (− / + buttons).
+- [ ] The browser cursor (if moved with the stick) — the click goes where the cursor is; an arrow turns focus mode on again.
+- [ ] Pin a discovered unknown TCP service (e.g. :9050): the tile appears, after a payload restart
+      all pinned tiles are in place. An old broken config.json (a tile without url) on load:
+      the bad tile is dropped/repaired, the others stay, `config.json.broken` is next to it, a notification in the UI.
+- [ ] The log has no `unk:10000…10009` and `unk:41800/51413`; another live copy of ps5-dash is visible as
+      "ps5-dash (other copy)" only when showing unknown services is on.
+- [ ] Quick scan in the log `discovery: quick scan ... ms` — no more than ~3000 ms.
+- [ ] After a Wi-Fi drop the log has `discovery: no network ..., quick scan skipped` (instead of scanning loopback);
+      after the network returns — `netif: <IP>`, the shortcut and links are back on the IP.
