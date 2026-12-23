@@ -1,4 +1,14 @@
-# ps5-dash
+<div align="center">
+
+<img src="assets/banner.svg" alt="PS5 Dash" width="100%">
+
+<a href="https://github.com/xyzroe/ps5_dash/releases"><img src="https://img.shields.io/github/v/release/xyzroe/ps5_dash" alt="GitHub version"></img></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-orange" alt="License"></img></a>
+<a href="README.md"><img src="https://img.shields.io/badge/platform-PS5%20%7C%20FW%2012.60-blue" alt="Platform"></img></a>
+
+</div>
+
+## 📖 О проекте
 
 Payload-дашборд для PS5 (прошивка 12.60): одна страница с плитками всех веб-сервисов на консоли (Transmission,
 LiveShell, Kraken Mount, Web File Manager, Payload Manager и др.), статус «доступен/недоступен» в реальном времени,
