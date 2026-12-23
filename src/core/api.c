@@ -87,6 +87,18 @@ static int rtile_get(const char *id, rtile_t *o) {
 }
 
 static void disc_meta_json(jbuf_t *j, const disc_meta_t *m);
+/* recog5 migration: a hand-made tile the user never named ("Service :<port>") on the port of a stored found-service
+   tile ("sig:...") is the same service twice; the found one is shown, the config keeps both (nothing is deleted) */
+static int dup_manual(int i, const rtile_t *rt) {
+    const cfg_tile_t *raw = &g_cfg->tiles[i];
+    if (!cfg_tile_manual(raw) || rt->t.check_port <= 0 || !disc_placeholder_name(raw->name, rt->t.check_port, NULL)) return 0;
+    for (int k = 0; k < g_cfg->ntiles; k++) {
+        rtile_t o;
+        if (k == i || strncmp(g_cfg->tiles[k].id, "sig:", 4) || !rtile_cfg(&g_cfg->tiles[k], &o)) continue;
+        if (o.t.check_port == rt->t.check_port) return 1;
+    }
+    return 0;
+}
 /* for pldmgr: 1 = online or changing (no launch), -1 = not running */
 static int tile_running(const char *id, const health_t *h) {
     return h->state == HS_ONLINE || h->state == HS_CHECKING || h->phase == HP_STARTING || h->phase == HP_STOPPING || life_stopping(id) ? 1 : -1;
@@ -124,13 +136,12 @@ static void tile_runtime_json(jbuf_t *j, const rtile_t *rt) {
     jb_arr_end(j); jb_obj_end(j);
     jb_kv_bool(j, "edited", !manual && raw && cfg_tile_edited(raw)); jb_kv_bool(j, "hidden", t.hidden); jb_kv_int(j, "order", t.order);
     jb_kv_str(j, "groupId", t.group[0] ? t.group : NULL);
-    jb_key(j, "links"); disc_links_json(j, t.sig, t.check_port);
     if (rt->live > 0) disc_meta_json(j, &rt->meta);
     jb_key(j, "actions"); jb_obj_begin(j);
     jb_kv_bool(j, "open", t.url[0] != 0); jb_kv_bool(j, "launch", pm_launch);
     char proc[96];
     jb_kv_bool(j, "stop", has && (h.state == HS_ONLINE || h.phase == HP_STARTING || h.proc == PROC_ALIVE) && !life_stopping(t.id) &&
-               registry_sig_process(t.sig, proc, sizeof proc) && pstop_allowed(proc));
+               registry_sig_process(t.sig, t.check_port, proc, sizeof proc) && pstop_allowed(proc));
     jb_kv_bool(j, "hide", !manual); jb_kv_bool(j, "delete", manual);
     jb_obj_end(j);
     jb_obj_end(j);
@@ -183,7 +194,7 @@ static void state_json(jbuf_t *j) {
     jb_key(j, "tiles"); jb_arr_begin(j);
     for (int i = 0; i < g_cfg->ntiles; i++) {
         rtile_t rt;
-        if (rtile_cfg(&g_cfg->tiles[i], &rt)) { jb_val_comma(j); tile_runtime_json(j, &rt); }
+        if (rtile_cfg(&g_cfg->tiles[i], &rt) && !dup_manual(i, &rt)) { jb_val_comma(j); tile_runtime_json(j, &rt); }
     }
     disc_tiles_json(j);
     jb_arr_end(j);

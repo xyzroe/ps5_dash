@@ -7,7 +7,7 @@ static int life_tile(const char *id, cfg_tile_t *t, health_t *h, int *has, char 
     rtile_t rt;
     pthread_mutex_lock(&g_mu);
     int found = rtile_get(id, &rt);
-    if (found) { *t = rt.t; registry_sig_process(rt.t.sig, pat, cap); }
+    if (found) { *t = rt.t; registry_sig_process(rt.t.sig, rt.t.check_port, pat, cap); }
     pthread_mutex_unlock(&g_mu);
     memset(h, 0, sizeof *h);
     *has = found && registry_health(id, h);

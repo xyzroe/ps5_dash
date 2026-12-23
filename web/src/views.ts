@@ -9,7 +9,7 @@ import { tileIcon } from './icons';
 import { moveBar, moving } from './order';
 import { mainAction, pmStatusText } from './pm';
 import { accentRow, alphaStepper, backgroundCard, fileButton, groupName, groupsCard, headerCard, save } from './custom';
-import { has, pickName, t } from './i18n';
+import { has, t } from './i18n';
 import { focusFirst } from './nav';
 import { pickConsole } from './picker';
 import { hiddenTiles, resolveUrl, tileName, unknownTiles, visibleTiles } from './store';
@@ -30,16 +30,6 @@ export function tileIconOf(tile: Tile, name: string): HTMLElement {
   return tileIcon(tile.icon, name, tile.signatureId, tile.pm_icon, app.state ? app.state.settings.icon_source : 'pm');
 }
 
-/** buttons for the service's other web ports (tile.links, e.g. Transmission's web UI on 9092) */
-function linkButtons(tile: Tile): HTMLElement[] {
-  return (tile.links || []).filter(function (l) { return !!l.url; }).map(function (l) {
-    const label = l.name ? pickName(l.name, ':' + l.port) : ':' + l.port;
-    const url = resolveUrl(l.url, pageLinkHost());
-    return h('a.btn.small.tile-link', { href: url, target: isConsole ? null : '_blank', rel: 'noopener', 'data-nav': '', 'data-act': 'link',
-      'data-for': tile.id, title: label + ' (' + url + ')' }, h('span.lbl', { text: label }));
-  });
-}
-
 /** One look for every tile: icon, name, status; under it the main action (launch / stop) and "More" (all actions). */
 export function tileEl(tile: Tile): HTMLElement {
   const name = tileName(tile);
@@ -54,7 +44,7 @@ export function tileEl(tile: Tile): HTMLElement {
     if (tile.actions.open) openTile(tile); else menu();
   });
   const wrap = h('div.tile-wrap', { 'data-wrap': tile.id }, el,
-    h('div.tile-actions', null, mainAction(tile), linkButtons(tile),
+    h('div.tile-actions', null, mainAction(tile),
       h('button.btn.small.more', { type: 'button', 'data-nav': '', 'data-act': 'more', 'data-for': tile.id, 'aria-label': t('tile.menu', { name: name }), onClick: menu },
         h('span.lbl', { text: t('tile.more_btn') }), h('span.dots', { 'aria-hidden': 'true', text: '\u2022\u2022\u2022' }))));
   wrap.addEventListener('contextmenu', function (e) {

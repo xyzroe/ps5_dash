@@ -3723,9 +3723,10 @@
    "match": {
     "process": "^kraken-mount",
     "http": {
-     "path": "/",
-     "status": null,
-     "strong": false
+     "path": "/kraken.appcache",
+     "status": 200,
+     "body": "^CACHE MANIFEST",
+     "strong": true
     },
     "banner": null,
     "version": null,
@@ -3734,7 +3735,7 @@
     ],
     "title_strong": true
    },
-   "pm_id": null,
+   "pm_id": "kraken-mount",
    "confidence": "high",
    "verified": true,
    "source": "https://github.com/quer3q/kraken-mount",
@@ -3742,7 +3743,7 @@
     "ps5elfs"
    ],
    "version": null,
-   "note": "quer3q/kraken-mount src/web.rs:15 PORT=8097, src/ui.html:6 title, ps5/entry.c:7 process name; port 8097 (HTTP 200) seen on 12.60. The ShadowMount+ API copy is bound to 127.0.0.1:10101 only (src/web.rs:413,471) and cannot be seen on the console address",
+   "note": "quer3q/kraken-mount src/web.rs:15 PORT=8097, src/ui.html:6 title, ps5/entry.c:7 process name; port 8097 (HTTP 200) seen on 12.60. The ShadowMount+ API copy is bound to 127.0.0.1:10101 only (src/web.rs:413,471) and cannot be seen on the console address recog5: the page / is always gzip (src/web.rs:24 UI_TYPE), so its title cannot be read; /kraken.appcache is plain text (src/web.rs:534). pm_id from the release payloads.json (ps5/make-payloads-json.sh:54)",
    "reviewed": true,
    "evidence": [
     {
@@ -14313,16 +14314,18 @@
    "ports": [
     {
      "proto": "tcp",
-     "port": 9091
+     "port": 9091,
+     "process": "^transmission_d"
     },
     {
      "proto": "tcp",
      "port": 9092,
      "path": "/",
      "name": {
-      "en": "Settings (service page)",
-      "ru": "Настройки (служебная страница)"
-     }
+      "en": "Settings",
+      "ru": "Настройки"
+     },
+     "process": "^transmission\\.elf"
     }
    ],
    "url": "http://{host}:9091/transmission/web/",
