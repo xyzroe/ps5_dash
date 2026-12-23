@@ -4,6 +4,25 @@ Dashboard payload for PS5: tiles for all web services on the console with online
 Work in progress (stage M1: server + minimal UI; M0 probe still built), see [docs/PLAN.md](docs/PLAN.md) and [docs/DECISIONS.md](docs/DECISIONS.md).
 License: GPL-3.0-or-later ([LICENSE](LICENSE)).
 
+## Install
+
+**Payload Manager** ([itsPLK/ps5-payload-manager](https://github.com/itsPLK/ps5-payload-manager)): add a custom
+repository with the catalog URL `https://github.com/xyzroe/ps5_dash/releases/latest/download/payloads.json`
+(Sources → add custom repository), then install payload `ps5-dash`. Updates show up in Payload Manager after each
+release (version + sha256 checksum from the catalog).
+
+> The repository is private for now: the release asset URLs (catalog and ELF) return 404 without a login until it
+> is made public. Do not put a token into the URL.
+
+**Manually:** download `ps5-dash.elf` from [Releases](https://github.com/xyzroe/ps5_dash/releases) (check
+`SHA256SUMS`) and send it to the ELF loader on port 9021, e.g. `nc -q0 <ps5-ip> 9021 < ps5-dash.elf`.
+Open `http://<ps5-ip>:10000/`. **Update:** send the new ELF the same way; it takes port 10000 over from the running
+copy (see *Single instance*).
+
+Releases are made by `.github/workflows/release.yml` on every push to `main`: tests, Docker build, version from
+commit messages (`feat:` minor, `fix:` patch, `feat!:`/`BREAKING CHANGE` major), tag `vX.Y.Z`, assets
+`ps5-dash.elf`, `ps5-dash-probe.elf`, `SHA256SUMS`, `payloads.json` (`scripts/gen-payloads-json.mjs`).
+
 ## Build
 
 | Command | What |

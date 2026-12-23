@@ -51,7 +51,7 @@ export function makeState(scenario = 'normal') {
   tiles.forEach((t, i) => { if (!t.discovery) t.order = i; });
   return {
     etag: 'W/"s1-c1"', config_rev: 1,
-    server: { app: 'ps5-dash', version: 'mock', platform: 'host', port: 10000, base_port: 10000, fallback_port: false, took_over: false, uptime: 1, dev_mode: false, config_readonly: false, signatures: 73, host_ip: '192.168.1.50', network: true, repo: 'https://github.com/xyzroe/ps5-dash' },
+    server: { app: 'ps5-dash', version: 'mock', platform: 'host', port: 10000, base_port: 10000, fallback_port: false, took_over: false, uptime: 1, dev_mode: false, config_readonly: false, signatures: 73, host_ip: '192.168.1.50', network: true, repo: 'https://github.com/xyzroe/ps5_dash' },
     settings: { port: 10000, lang: 'auto', theme: 'dark', accent: '#4f8cff', tile_size: 'm', background: { kind: 'color', value: '', fit: 'cover', dim: 0.4, scale: 100 }, header_color: 'auto', icon_source: 'pm', health_interval_s: 5, scan_interval_s: 60, show_offline: true, hw_enabled: true, scan: { extra_ports: [], exclude_ports: [] } },
     groups: scenario === 'demo' ? [{ id: 'g1', name: { en: 'Media', ru: 'Медиа' }, order: 0, collapsed: false }] : [], tiles, scan: { available: true, status: 'idle', mode: null, done: 0, total: 0, found: 0, new: 0 }, shortcut: { titleId: 'DASH10000', state: 'installed', present: true, port: 10000, ip: '192.168.1.50', deeplink: 'http://192.168.1.50:10000/', error: null, hung: false, at: 1 },
     pldmgr: ['pm', 'merged', 'demo'].includes(scenario) ? { checked: true, available: true, error: null, tasks: [] }
