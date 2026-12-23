@@ -492,7 +492,7 @@ static const dentry_t *live_of(const cfg_tile_t *raw) {
     return best;
 }
 
-/* 1 = a name the user never chose: "Service :<port>" / "Сервис :<port>", "Maybe X (:<port>)" / "Возможно, X (:<port>)",
+/* 1 = a name the user never chose: "Service :<port>" / its ru variant, "Maybe X (:<port>)" / its ru variant,
    the page title an unknown service was shown with, or no name. Such a hand-made tile takes the signature's name. */
 int disc_placeholder_name(const char *name, int port, const char *title) {
     if (!name || !name[0]) return 1;

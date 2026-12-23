@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import fs from 'node:fs';
+const RUJ = JSON.parse(fs.readFileSync(new URL('../locales/ru.json', import.meta.url), 'utf8')); // Russian UI text is not repeated in tests: expected strings come from the locale
 // UI test: the built bundle (web/dist) in jsdom against the mock server. jsdom has no EventSource, so this also
 // covers the polling fallback. Layout is stubbed (jsdom has none): tiles in a 3-column grid, header buttons on top.
 import test from 'node:test';
@@ -199,7 +201,7 @@ test('settings: language switch to Russian re-renders, Escape goes home', async 
   w.location.hash = '#/settings';
   await until(() => d.querySelector('.settings'));
   d.querySelector('[data-name="lang"] [data-value="ru"]').click();
-  await until(() => d.querySelector('.settings h2') && d.querySelector('.settings h2').textContent === 'Внешний вид', 7000);
+  await until(() => d.querySelector('.settings h2') && d.querySelector('.settings h2').textContent === RUJ['settings.appearance'], 7000);
   assert.equal(mock.state.settings.lang, 'ru');
   assert.equal(d.documentElement.getAttribute('lang'), 'ru');
   // Escape goes back home

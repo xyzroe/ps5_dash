@@ -124,7 +124,7 @@ static void t_config(void) {
     cfg_t *c = malloc(sizeof *c), *d = malloc(sizeof *d);
     /* validation */
     jnode_t *n = P("{\"schema_version\":1,\"rev\":3,\"settings\":{\"theme\":\"light\",\"tile_size\":\"l\"},"
-                   "\"tiles\":[{\"id\":\"man:u4\",\"name\":{\"ru\":\"Мой\",\"en\":\"Mine\"},\"url\":\"http://{host}:8080/x\"}]}");
+                   "\"tiles\":[{\"id\":\"man:u4\",\"name\":{\"ru\":\"Mine (ru)\",\"en\":\"Mine\"},\"url\":\"http://{host}:8080/x\"}]}");
     CHECK(!cfg_from_json(c, n, err, sizeof err));
     CHECK(c->rev == 3 && !strcmp(c->s.theme, "light") && c->s.port == 10000 && c->ntiles == 1 && c->next_id == 5);
     CHECK(c->tiles[0].check_type == CHECK_HTTP && c->tiles[0].check_port == 8080 && !strcmp(c->tiles[0].check_path, "/"));

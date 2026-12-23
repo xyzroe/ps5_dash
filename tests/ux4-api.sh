@@ -37,7 +37,7 @@ cat > run-data/config.json <<J
  "groups":[{"id":"g1","name":{"en":"Media"},"order":0,"collapsed":false}],
  "tiles":[
   {"id":"sig:transmission","signatureId":"transmission","name":null,"url":"","icon":null,"check":{"type":"http","port":9091,"path":"/","expect":[]},"pm_id":null,"pinned":true,"hidden":false,"order":0,"groupId":"g1"},
-  {"id":"man:u1","signatureId":null,"name":{"en":"Service :$OWN","ru":"Сервис :$OWN"},"url":"http://{host}:$OWN/","icon":"glyph:save","check":{"type":"http","port":$OWN,"path":"/","expect":[]},"pm_id":null,"pinned":true,"hidden":false,"order":1,"groupId":null},
+  {"id":"man:u1","signatureId":null,"name":{"en":"Service :$OWN","ru":"Service (ru) :$OWN"},"url":"http://{host}:$OWN/","icon":"glyph:save","check":{"type":"http","port":$OWN,"path":"/","expect":[]},"pm_id":null,"pinned":true,"hidden":false,"order":1,"groupId":null},
   {"id":"man:u2","signatureId":null,"name":{"en":"Secret"},"url":"http://{host}:7/","icon":null,"check":{"type":"none","port":7,"path":"/"},"pm_id":null,"pinned":false,"hidden":true,"order":2,"groupId":null}]}
 J
 cat > scen.json <<J
