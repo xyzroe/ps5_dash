@@ -180,7 +180,7 @@ void registry_report(const char *id, unsigned gen, int ok, int rtt, int status, 
         changed = health_step(&g_e[i].h, ok, rtt, status, now, g_iv);
         const health_t *h = &g_e[i].h;
         if (g_e[i].force) g_e[i].h.next_ms = 0;          /* asked for while this check was running */
-        if (changed) lg("health: %s %s (port %d, status %d)", id, health_view(h), g_e[i].job.port, status);
+        if (changed) lg_limited(id, 4, 600, "health: %s %s (port %d, status %d)", id, health_view(h), g_e[i].job.port, status);
         log_transition(id, &was, h, now);
         if (changed) g_rev++;                            /* the response time is not shown: no event for it */
         break;

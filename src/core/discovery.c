@@ -355,7 +355,8 @@ static int run_scan(int full) {
     g_running = 0; g_found = found; g_new = nnew; g_last_at = now; g_last_ms = health_now_ms() - t0;
     snprintf(g_last_mode, sizeof g_last_mode, "%s", full ? "full" : "quick");
     pthread_mutex_unlock(&mu);
-    lg("discovery: %s scan, %d ports, %d open, %d recognised, %d ignored, %d new, %lld ms", full ? "full" : "quick", n, found, recognised, skipped, nnew, health_now_ms() - t0);
+    if (full || nnew || changed) lg("discovery: %s scan, %d ports, %d open, %d recognised, %d ignored, %d new, %lld ms", full ? "full" : "quick", n, found, recognised, skipped, nnew, health_now_ms() - t0);
+    else lg_limited("discovery: quiet quick scan", 1, 600, "discovery: quick scan, %d ports, %d open, %d recognised, nothing new, %lld ms (repeats are logged every 10 min)", n, found, recognised, health_now_ms() - t0);
     if (changed) { save_state(); registry_bump(); if (g_cb) g_cb(); }
     for (int i = 0; i < found; i++) registry_port_open(open_p[i]);   /* offline tiles on open ports: check now */
     publish_scan();
