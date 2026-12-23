@@ -1,44 +1,67 @@
 # ps5-dash
 
-Dashboard payload for the PS5 (target firmware 12.60): one page with a tile for every web service running on the
-console (homebrew payloads such as Transmission, LiveShell, Kraken Mount, Web File Manager, Payload Manager, ...),
-with live online/offline status, launch/stop through Payload Manager and a "PS5 status" page with temperatures,
-fan, power, clocks, CPU, memory and storage. Open it in the PS5 browser (home-screen shortcut) or on a phone.
-License: GPL-3.0-or-later ([LICENSE](LICENSE)). Russian summary: [README.ru.md](README.ru.md).
+<div align="center">
 
-## Features
+<img src="assets/banner.svg" alt="PS5 Dash" width="100%">
 
-- **Discovery**: services on the console itself (never other LAN hosts, never 127.0.0.1) are found by process name,
+<a href="https://github.com/xyzroe/ps5_dash/releases"><img src="https://img.shields.io/github/v/release/xyzroe/ps5_dash" alt="GitHub version"></img></a>
+<a href="https://github.com/xyzroe/ps5_dash/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/xyzroe/ps5_dash/release.yml?label=build" alt="Build"></img></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-orange" alt="License"></img></a>
+<a href="#-install"><img src="https://img.shields.io/badge/platform-PS5%20%7C%20FW%2012.60-blue" alt="Platform"></img></a>
+<a href="https://github.com/xyzroe/ps5_dash/issues"><img src="https://img.shields.io/github/issues/xyzroe/ps5_dash" alt="GitHub Issues"></img></a>
+
+**Dashboard payload for the PS5: one page with a live tile for every web service on the console.**
+
+</div>
+
+## 📖 About
+
+A tile for every web service running on the console (homebrew payloads such as Transmission, LiveShell, Kraken Mount,
+Web File Manager, Payload Manager, ...) with live online/offline status, launch/stop through Payload Manager and a
+"PS5 status" page with temperatures, fan, power, clocks, CPU, memory and storage. Open it in the PS5 browser
+(home-screen shortcut) or on a phone. Target firmware: 12.60. License: GPL-3.0-or-later ([LICENSE](LICENSE)).
+Russian summary: [README.ru.md](README.ru.md).
+
+<div align="center"><img src="assets/screenshot-status.png" alt="PS5 status page" width="720"></div>
+
+## 🚀 Quick start
+
+1. Send `ps5-dash.elf` to the ELF loader: `nc -q0 <ps5-ip> 9021 < ps5-dash.elf` (or install via Payload Manager, see [Install](#-install)).
+2. Open `http://<ps5-ip>:10000/` in the PS5 browser or on your phone.
+3. Pin it to the home screen from Settings.
+
+## ⭐ Features
+
+- 🔍 **Discovery**: services on the console itself (never other LAN hosts, never 127.0.0.1) are found by process name,
   listening ports and a probe of each port, matched against a signature base built from homebrew stores
   (`data/signatures.src.json`, `tools/catalog-scan/`). Unrecognised services sit in a collapsed "Unrecognised" group.
-- **One tile model**: found and hand-added tiles look and behave the same (icon, name, status, Launch/Stop, More:
+- 🧩 **One tile model**: found and hand-added tiles look and behave the same (icon, name, status, Launch/Stop, More:
   open, edit, move, hide or delete). Edits store only the changed fields; hidden tiles come back in Settings.
   Child pages of a service (e.g. Transmission `:9092`) are link buttons on its tile (`tile.links`).
-- **Lifecycle**: Launch/Stop via Payload Manager and process signals; tiles show starting → online | failed and
+- ▶️ **Lifecycle**: Launch/Stop via Payload Manager and process signals; tiles show starting → online | failed and
   stopping → offline, also for payloads started from outside. Payload Manager and elfldr can never be stopped.
-- **PS5 status**: live hardware values over SSE, read only while the page is open; can be switched off.
-- **Personalisation**: themes, accent and header colour, tile size and opacity, SVG patterns or own background
+- 📊 **PS5 status**: live hardware values over SSE, read only while the page is open; can be switched off.
+- 🎨 **Personalisation**: themes, accent and header colour, tile size and opacity, SVG patterns or own background
   (picked on the console's disks or uploaded from a phone), own icons, groups and order, en/ru UI.
-- **Safe by design**: port 9049 is never connected to (it would stop LiveShell); elfldr ports only get a bare
+- 🛡 **Safe by design**: port 9049 is never connected to (it would stop LiveShell); elfldr ports only get a bare
   connect; a CSRF header guards every write; config with atomic save, backup and export/import.
 
 Ports: the dashboard listens on **10000** (a foreign service on 10000 → first free of 10001–10009, shown in a
 notice). Payload Manager is reached at `<console-ip>:8084`. Installation and releases: see the "Installation"
 section (release setup). Owner test steps: [docs/CONSOLE-CHECKLIST.md](docs/CONSOLE-CHECKLIST.md).
 
-Docs: [architecture](docs/ARCHITECTURE.md) · [REST API](docs/API.md) (schemas in [docs/schemas/](docs/schemas/)) ·
+## 📚 Docs
+
+[architecture](docs/ARCHITECTURE.md) · [REST API](docs/API.md) (schemas in [docs/schemas/](docs/schemas/)) ·
 [troubleshooting](docs/TROUBLESHOOTING.md) · [owner decisions](docs/DECISIONS.md) · [credits](CREDITS.md) ·
 [third-party notices](THIRD_PARTY_NOTICES.md) · [old plans and checklists](docs/archive/).
 
-## Install
+## 📦 Install
 
 **Payload Manager** ([itsPLK/ps5-payload-manager](https://github.com/itsPLK/ps5-payload-manager)): add a custom
 repository with the catalog URL `https://github.com/xyzroe/ps5_dash/releases/latest/download/payloads.json`
 (Sources → add custom repository), then install payload `ps5-dash`. Updates show up in Payload Manager after each
 release (version + sha256 checksum from the catalog).
-
-> The repository is private for now: the release asset URLs (catalog and ELF) return 404 without a login until it
-> is made public. Do not put a token into the URL.
 
 **Manually:** download `ps5-dash.elf` from [Releases](https://github.com/xyzroe/ps5_dash/releases) (check
 `SHA256SUMS`) and send it to the ELF loader on port 9021, e.g. `nc -q0 <ps5-ip> 9021 < ps5-dash.elf`.
@@ -49,7 +72,7 @@ Releases are made by `.github/workflows/release.yml` on every push to `main`: te
 commit messages (`feat:` minor, `fix:` patch, `feat!:`/`BREAKING CHANGE` major), tag `vX.Y.Z`, assets
 `ps5-dash.elf`, `ps5-dash-probe.elf`, `SHA256SUMS`, `payloads.json` (`scripts/gen-payloads-json.mjs`).
 
-## Build
+## 🛠 Build
 
 | Command | What |
 |---|---|
@@ -65,7 +88,7 @@ The image (`build/Dockerfile`, Ubuntu 26.04, clang-18) pins the PS5 Payload SDK 
 Transmission-PS5) and on NEEDED libraries beyond libkernel/libc/libpthread/libSceNet: other system libraries
 (AppInstUtil, SystemService, UserService) are loaded and resolved at run time with `kernel_dynlib_*`.
 
-## Layout
+## 🗂 Layout
 
 ```
 src/main.c        entry: config, registry, health, discovery, API; single instance on port 10000 (fallback 10001-10009)
@@ -82,13 +105,13 @@ tools/            embedding, catalog-scan pipeline, credits and i18n checks
 docs/             API, schemas, architecture, troubleshooting, console checklist, decisions; archive/ = history
 ```
 
-## Single instance
+## 1️⃣ Single instance
 
 The ELF binds port 10000. If an older ps5-dash holds it (`GET /api/v1/info` answers with `"app":"ps5-dash…"`),
 the new copy sends `POST /api/v1/shutdown` and takes the port over; if a foreign service holds it, the first free
 port of 10001–10009 is used and shown in the notification and in `/api/v1/info`.
 
-## Probe
+## 🔬 Probe
 
 `build/ps5-dash-probe.elf` is a separate test build for checking hardware readers and console features: load it,
 open `http://<ps5-ip>:10000/probe`, run the items and download the report (also written to
