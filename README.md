@@ -1,8 +1,34 @@
 # ps5-dash
 
-Dashboard payload for PS5: tiles for all web services on the console with online/offline status.
-Work in progress (stage M1: server + minimal UI; M0 probe still built), see [docs/PLAN.md](docs/PLAN.md) and [docs/DECISIONS.md](docs/DECISIONS.md).
-License: GPL-3.0-or-later ([LICENSE](LICENSE)).
+Dashboard payload for the PS5 (target firmware 12.60): one page with a tile for every web service running on the
+console (homebrew payloads such as Transmission, LiveShell, Kraken Mount, Web File Manager, Payload Manager, ...),
+with live online/offline status, launch/stop through Payload Manager and a "PS5 status" page with temperatures,
+fan, power, clocks, CPU, memory and storage. Open it in the PS5 browser (home-screen shortcut) or on a phone.
+License: GPL-3.0-or-later ([LICENSE](LICENSE)). Russian summary: [README.ru.md](README.ru.md).
+
+## Features
+
+- **Discovery**: services on the console itself (never other LAN hosts, never 127.0.0.1) are found by process name,
+  listening ports and a probe of each port, matched against a signature base built from homebrew stores
+  (`data/signatures.src.json`, `tools/catalog-scan/`). Unrecognised services sit in a collapsed "Unrecognised" group.
+- **One tile model**: found and hand-added tiles look and behave the same (icon, name, status, Launch/Stop, More:
+  open, edit, move, hide or delete). Edits store only the changed fields; hidden tiles come back in Settings.
+  Child pages of a service (e.g. Transmission `:9092`) are link buttons on its tile (`tile.links`).
+- **Lifecycle**: Launch/Stop via Payload Manager and process signals; tiles show starting → online | failed and
+  stopping → offline, also for payloads started from outside. Payload Manager and elfldr can never be stopped.
+- **PS5 status**: live hardware values over SSE, read only while the page is open; can be switched off.
+- **Personalisation**: themes, accent and header colour, tile size and opacity, SVG patterns or own background
+  (picked on the console's disks or uploaded from a phone), own icons, groups and order, en/ru UI.
+- **Safe by design**: port 9049 is never connected to (it would stop LiveShell); elfldr ports only get a bare
+  connect; a CSRF header guards every write; config with atomic save, backup and export/import.
+
+Ports: the dashboard listens on **10000** (a foreign service on 10000 → first free of 10001–10009, shown in a
+notice). Payload Manager is reached at `<console-ip>:8084`. Installation and releases: see the "Installation"
+section (release setup). Owner test steps: [docs/CONSOLE-CHECKLIST.md](docs/CONSOLE-CHECKLIST.md).
+
+Docs: [architecture](docs/ARCHITECTURE.md) · [REST API](docs/API.md) (schemas in [docs/schemas/](docs/schemas/)) ·
+[troubleshooting](docs/TROUBLESHOOTING.md) · [owner decisions](docs/DECISIONS.md) · [credits](CREDITS.md) ·
+[third-party notices](THIRD_PARTY_NOTICES.md) · [old plans and checklists](docs/archive/).
 
 ## Install
 
@@ -28,7 +54,7 @@ commit messages (`feat:` minor, `fix:` patch, `feat!:`/`BREAKING CHANGE` major),
 | Command | What |
 |---|---|
 | `cd web && npm ci` | once: dev tools for the UI (esbuild, typescript, jsdom; dev-only, nothing ships) |
-| `make test` | C unit tests (`tests/test_core.c`, `tests/test_m1.c`: parser fuzz, CSRF, config, health, 50 parallel requests), smoke tests of the host servers (`tests/smoke.sh`, `tests/m1-api.sh`), UI tests (node:test + jsdom + mock), `tools/i18n-check.mjs` |
+| `make test` | C unit tests (`tests/test_*.c`), end-to-end tests of the host server (`tests/*-api.sh`, mock Payload Manager `tests/mock_pm.py`, state/hw JSON validated against `docs/schemas/`), UI tests (node:test + jsdom + mock), `tools/credits-check.py`, `tools/i18n-check.mjs` |
 | `make host` | `build/host/ps5-dash` (the dashboard on your machine, data in `./run-data`, `PS5DASH_PORT=10000`) and `build/host/ps5-dash-probe` |
 | `node web/test/mock-server.mjs --port 3000` | mock REST/SSE API serving `web/dist` (`make web`), scenarios `normal|flaky|empty` |
 | `build/build.sh` | Docker build of `build/ps5-dash.elf` and `build/ps5-dash-probe.elf` + `scripts/check-imports.sh` + sha256 |
@@ -42,15 +68,18 @@ Transmission-PS5) and on NEEDED libraries beyond libkernel/libc/libpthread/libSc
 ## Layout
 
 ```
-src/main.c        entry: config, registry, health thread, API; single instance on port 10000 (fallback 10001-10009)
-src/core/         POSIX core, builds on host and PS5: http (parser, router, CSRF, server), json + jsonp, log, task,
-                  api (REST /api/v1, docs/API.md), config (config.json), registry, health, sse, static
-                  (call with timeout in its own thread), netclient, instance (lock port), report, platform.h
-src/ps5/          PS5 platform layer (process list, sockets, pcblist, language, home-screen tile)
-src/probe/        M0 probe: /probe page, spike runner, SSE, report (only in ps5-dash-probe.elf)
+src/main.c        entry: config, registry, health, discovery, API; single instance on port 10000 (fallback 10001-10009)
+src/core/         POSIX core, builds on host and PS5 (see docs/ARCHITECTURE.md): http, json/jsonp, api (+ api_disc.inc,
+                  api_life.inc), config, registry, health, discovery (scan, svcprobe, minire), life + pstop, pldmgr,
+                  hwstat, media, fspick, shortcut, sse, static, instance, netif, netclient, log, task, report
+src/ps5/          PS5 platform layer (processes, sockets, language, home-screen shortcut, hardware sensors)
+src/probe/        hardware/feature probe: /probe page, spikes, hw readers (only in ps5-dash-probe.elf)
 web/              UI: src/*.ts + style.css, locales/{en,ru}.json, index.html -> web/dist (esbuild) -> embedded by
-                  tools/embed_web.py (gzip + ETag); hello.html, probe/index.html for the probe ELF
-assets/icon0.png  temporary 512x512 tile icon
+                  tools/embed_web.py (gzip + ETag); web/test: node:test + jsdom + mock-server.mjs
+data/             signature base (signatures.src.json -> embedded signatures.json)
+tests/            C unit tests, host end-to-end scripts, mock Payload Manager, schema validators
+tools/            embedding, catalog-scan pipeline, credits and i18n checks
+docs/             API, schemas, architecture, troubleshooting, console checklist, decisions; archive/ = history
 ```
 
 ## Single instance
@@ -59,13 +88,10 @@ The ELF binds port 10000. If an older ps5-dash holds it (`GET /api/v1/info` answ
 the new copy sends `POST /api/v1/shutdown` and takes the port over; if a foreign service holds it, the first free
 port of 10001–10009 is used and shown in the notification and in `/api/v1/info`.
 
-## Probe (M0)
+## Probe
 
-Load `build/ps5-dash-probe.elf`, open `http://127.0.0.1:10000/probe` on the console (or `http://<ps5-ip>:10000/probe`
-on a phone), press "Запустить всё", go through S4/S6, then "Скачать отчёт". The report is also written to
-`/data/ps5-dash/probe-report.json`. Owner steps: [docs/M0-CHECKLIST.md](docs/M0-CHECKLIST.md).
-
-Why the probe page is plain ES5 JavaScript (not TypeScript + esbuild like the real UI, plan §5.1): it is a feature
-detector, so it must run on a browser that may lack fetch, Promise, arrow functions or CSS grid, and it has no build
-step to break. The dashboard UI from M1 on is TypeScript bundled by esbuild (`--target=safari11`); the probe page is
-not migrated, it is retired after M0.
+`build/ps5-dash-probe.elf` is a separate test build for checking hardware readers and console features: load it,
+open `http://<ps5-ip>:10000/probe`, run the items and download the report (also written to
+`/data/ps5-dash/probe-report.json`). The probe page is plain ES5 JavaScript on purpose (a feature detector must run
+where fetch/Promise/grid may be missing); the dashboard UI is TypeScript bundled by esbuild (`--target=safari11`).
+The original M0 steps are in [docs/archive/M0-CHECKLIST.md](docs/archive/M0-CHECKLIST.md).

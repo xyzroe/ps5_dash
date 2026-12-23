@@ -89,6 +89,7 @@ post "tiles/$TR/launch" | grep -q ' 202' || fail launch-3
 waitstate port-busy failed $LIM
 [ "$(tile 't["stateReason"]')" = port_busy ] || fail "reason $(tile 't["stateReason"]')"
 [ "$(tile 't["actions"]["launch"]')" = True ] || fail launch-after-failed
+curl -fs "$U/api/v1/state" | python3 "$ROOT/tests/state_schema.py" || fail "state schema (failed)"
 kill -9 $LAST; : > procs
 # ---- Payload Manager error, start that never answers ----
 sed -i.b 's/"status"/"fail":{"launch:transmission-ps5":"launch_failed"},"status"/' scen.json

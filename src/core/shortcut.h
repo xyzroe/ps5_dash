@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Home-screen shortcut (docs/PLAN.md §4.5): <app_root>/DASH10000/sce_sys/{param.json,icon0.png} with
+/* Home-screen shortcut (docs/archive/PLAN.md §4.5): <app_root>/DASH10000/sce_sys/{param.json,icon0.png} with
    deeplinkUri = http://<interface ip>:<port>/, registered in process (src/ps5/shortcut.c, libSceAppInstUtil
    resolved at run time). Created at every start, in its own thread with a timeout so a hang never touches HTTP.
    Idempotent: param.json identical and the marker (written only after a successful registration) matches ->

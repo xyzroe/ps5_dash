@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* config.json (schema 1, docs/PLAN.md §6): model, validation, migrations, atomic save (tmp + fsync + rename, previous
+/* config.json (schema 1, docs/archive/PLAN.md §6): model, validation, migrations, atomic save (tmp + fsync + rename, previous
    file kept as config.json.bak). cfg_t is ~100 KB: always heap-allocate it (worker stacks are 256 KB). */
 #ifndef PS5DASH_CONFIG_H
 #define PS5DASH_CONFIG_H
@@ -14,7 +14,7 @@
 #define CFG_NAME_MAX    256     /* serialized {"lang":"text",...} object */
 
 /* "http": GET path; a connection that answers no HTTP (banner, TLS, silence) still counts as online (health.c).
-   The old "tcp" type is read as "http" (migration, docs/CLEANUP.md). */
+   The old "tcp" type is read as "http" (migration, docs/archive/CLEANUP.md). */
 enum { CHECK_NONE = 0, CHECK_HTTP = 2 };
 
 typedef struct {
