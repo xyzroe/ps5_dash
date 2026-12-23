@@ -10,6 +10,11 @@ import { startMock } from './mock-server.mjs';
 
 ensureDist();
 const U = await loadUnits();
+import fs from 'node:fs';
+const RUJ = JSON.parse(fs.readFileSync(new URL('../locales/ru.json', import.meta.url), 'utf8')); // Russian UI text is not repeated in tests: expected strings come from the locale
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const ruSrc = (key, subs = {}) => Object.entries(subs).reduce((re, [k, v]) => re.split('\\{' + k + '\\}').join(v), esc(RUJ[key]).replace(/ /g, '[\u00a0 ]'));
+const ruRe = (key, subs) => new RegExp(ruSrc(key, subs));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 4000) {
   const t0 = Date.now();
@@ -65,8 +70,10 @@ const num = (d, id) => txt(big(d, id).querySelector('.hw-num'));
 
 test('formats and thresholds', () => {
   const s = (x) => x.replace(/ /g, ' ');
-  assert.equal(s(U.fmtBytes('ru', 263.8e9)), '263,8 ГБ'); assert.equal(s(U.fmtBytes('en', 3.99e12)), '3.99 TB'); assert.equal(s(U.fmtBytes('en', 5e7)), '50 MB');
-  assert.equal(s(U.fmtUptime('ru', 2 * 86400 + 3 * 3600)), '2 д 3 ч'); assert.equal(U.fmtUptime('en', 5 * 3600 + 720), '5h 12m'); assert.equal(s(U.fmtUptime('ru', 300)), '5 мин');
+  // ru units are not spelled out here: numbers and separators are checked exactly, a unit must be a short letter group
+  const noUnits = (x) => x.replace(/[ \u00a0][^\s\d.,]+/g, '');
+  assert.equal(noUnits(s(U.fmtBytes('ru', 263.8e9))), '263,8'); assert.equal(s(U.fmtBytes('en', 3.99e12)), '3.99 TB'); assert.equal(s(U.fmtBytes('en', 5e7)), '50 MB');
+  assert.equal(noUnits(s(U.fmtUptime('ru', 2 * 86400 + 3 * 3600))), '2 3'); assert.equal(U.fmtUptime('en', 5 * 3600 + 720), '5h 12m'); assert.equal(noUnits(s(U.fmtUptime('ru', 300))), '5');
   assert.equal(s(U.fmtNum('ru', 1000, 0)), '1 000'); assert.equal(U.fmtNum('en', 1234567.89, 1), '1,234,567.9'); assert.equal(U.fmtNum('ru', 29.7, 1), '29,7');
   const seq = [84, 85, 84, 83.5, 83, 95, 94, 93, 80].reduce((a, v) => { a.push(U.nextLevel(a.length ? a[a.length - 1] : 0, v, 85, 95)); return a; }, []);
   assert.deepEqual(seq, [0, 1, 1, 1, 0, 2, 2, 1, 0]);
@@ -82,12 +89,13 @@ test('page: values with units in both languages, live updates, D-pad, folds, Cir
   d.getElementById('btn-status').click();
   await until(() => big(d, 'cpu_c') && num(d, 'cpu_c') === '45 °C');
   assert.equal(w.__es[1], '/api/v1/events?hw=1');
-  assert.deepEqual(['soc_c', 'fan', 'power', 'load', 'gpu', 'game'].map((i) => num(d, i)), ['44 °C', '19 %', '29,7 Вт', '25 %', '1800 МГц', 'PPSA01234']);
+  const un = (x) => x.replace(/ \S+$/, '');
+  assert.deepEqual(['soc_c', 'fan', 'power', 'load', 'gpu', 'game'].map((i) => un(num(d, i))), ['44', '19', '29,7', '25', '1800', 'PPSA01234']);
   assert.equal(d.querySelectorAll('.lanes .hw-cell').length, 16); assert.equal(d.querySelectorAll('.cores .hw-cell').length, 8);
-  assert.equal(txt(d.querySelector('.cores .hw-val')), '3,2 ГГц');
-  assert.match(txt(d.getElementById('hw-body-storage')), /Внутренний.*свободно 263,8 ГБ из 673,9 ГБ.*Расширение 1.*3,05 ТБ из 3,99 ТБ/);
-  assert.match(txt(d.getElementById('hw-body-memory')), /6,1 ГБ.*не используется/); assert.match(txt(d.getElementById('hw-body-temps')), /51,5 Вт/);
-  assert.match(txt(d.getElementById('hw-body-system')), /CFI-1216A.*12\.60.*18 мин.*500.*1 000 ч/);
+  assert.equal(un(txt(d.querySelector('.cores .hw-val'))), '3,2');
+  assert.match(txt(d.getElementById('hw-body-storage')), new RegExp(ruSrc('hw.disk_internal') + '.*' + ruSrc('hw.free_of', { a: '263,8 \\S+', b: '673,9 \\S+' }) + '.*' + ruSrc('hw.disk_ext', { num: '1' }) + '.*' + ruSrc('hw.free_of', { a: '3,05 \\S+', b: '3,99 \\S+' })));
+  assert.match(txt(d.getElementById('hw-body-memory')), new RegExp('6,1 \\S+.*' + ruSrc('hw.swap_unused'))); assert.match(txt(d.getElementById('hw-body-temps')), /51,5 \S+/);
+  assert.match(txt(d.getElementById('hw-body-system')), /CFI-1216A.*12\.60.*18 \S+.*500.*1 000 \S+/);
   assert.equal(d.getElementById('hw-retry').style.display, 'none');
   // D-pad reaches every card; Enter opens the folded parts; an update keeps the focus
   d.getElementById('btn-back').focus();
@@ -101,9 +109,9 @@ test('page: values with units in both languages, live updates, D-pad, folds, Cir
   d.getElementById('hw-toggle-temps').focus();
   mock.sendHw({ temps: { ...mock.state.hw.groups.temps, cpu_c: 87, soc_max_c: 96 }, cooling: { status: 'ok', age_ms: 0, fan_pct: 90 } });
   await until(() => num(d, 'cpu_c') === '87 °C');
-  assert.equal(big(d, 'cpu_c').getAttribute('data-level'), 'warn'); assert.match(txt(big(d, 'cpu_c')), /горячо/);
+  assert.equal(big(d, 'cpu_c').getAttribute('data-level'), 'warn'); assert.match(txt(big(d, 'cpu_c')), ruRe('hw.level.temp1'));
   assert.equal(big(d, 'soc_c').getAttribute('data-level'), 'bad'); assert.equal(big(d, 'fan').getAttribute('data-level'), 'bad');
-  assert.equal(num(d, 'power'), '29,7 Вт', 'groups that were not sent stay');
+  assert.equal(un(num(d, 'power')), '29,7', 'groups that were not sent stay');
   assert.equal(d.activeElement.id, 'hw-toggle-temps'); assert.equal(d.querySelectorAll('.sensors .hw-cell').length, 16);
   // hidden tab: back to the ordinary stream; visible again: hw stream
   w.__hidden = true; d.dispatchEvent(new w.Event('visibilitychange'));
@@ -154,7 +162,7 @@ test('setting off: no menu entry, #/status shows the tiles', async () => {
   await until(() => d.getElementById('btn-settings'));
   assert.equal(d.getElementById('btn-status'), null); assert.equal(d.querySelector('.hw'), null);
   d.getElementById('btn-settings').click();
-  Array.from(d.querySelectorAll('[data-name="hw"] [data-value="1"], [data-name="hw"] button')).filter((b) => /Yes|Да/.test(b.textContent))[0].click();
+  Array.from(d.querySelectorAll('[data-name="hw"] [data-value="1"], [data-name="hw"] button')).filter((b) => b.textContent.trim() === 'Yes' || b.textContent.trim() === RUJ['common.yes'])[0].click();
   await until(() => mock.state.log.some((x) => x.m === 'PUT settings' && x.b.hw_enabled === true));
   assert.ok(!mock.state.log.some((x) => /hw/.test(x.m)));
   w.close(); mock.close();

@@ -37,7 +37,7 @@ IP=$(curl -fs "$U/api/v1/info" | python3 -c "import sys,json;print(json.load(sys
 # services are reached on the interface address (netif.h), never on loopback
 python3 -m http.server --bind "$IP" $((PORT+100)) >/dev/null 2>&1 & HS=$!; PIDS="$PIDS $HS"
 for i in $(seq 100); do curl -fs -o /dev/null "http://$IP:$((PORT+100))/" && break; sleep 0.1; done   # ready, not a fixed sleep
-curl -fs -X POST -H "$H" -H "$J" --data "{\"name\":{\"en\":\"Web\",\"ru\":\"Веб\"},\"url\":\"http://{host}:$((PORT+100))/\"}" "$U/api/v1/tiles" | grep -q '"id":"man:u2"' || fail add
+curl -fs -X POST -H "$H" -H "$J" --data "{\"name\":{\"en\":\"Web\",\"ru\":\"Web (ru)\"},\"url\":\"http://{host}:$((PORT+100))/\"}" "$U/api/v1/tiles" | grep -q '"id":"man:u2"' || fail add
 [ "$(code -X POST -H "$H" --data '{"name":"","url":"http://x/"}' "$U/api/v1/tiles")" = 422 ] || fail add-invalid
 curl -fs -X PATCH -H "$H" --data '{"name":{"en":"Web2"}}' "$U/api/v1/tiles/man%3Au2" | grep -q '"Web2"' || fail patch
 for i in $(seq 75); do [ "$(tstate man:u2)" = online ] && break; sleep 0.2; done

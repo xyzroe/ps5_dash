@@ -1,145 +1,145 @@
-# ps5-dash — план работы
+# ps5-dash — work plan
 
-Статус: v2 (2026-12-19), учтены решения владельца из `docs/DECISIONS.md`. Кода приложения пока нет.
-Целевая прошивка: **12.60**. Порт по умолчанию: **10000**. Лицензия: **GPL-3.0-or-later**. Языки: ru + en.
+Status: v2 (2026-12-19), owner decisions from `docs/DECISIONS.md` taken into account. No application code yet.
+Target firmware: **12.60**. Default port: **10000**. License: **GPL-3.0-or-later**. Languages: ru + en.
 
-## 1. Резюме, цели, не-цели
+## 1. Summary, goals, non-goals
 
-ps5-dash — payload (ELF) для PS5 с jailbreak: встроенный HTTP-сервер отдаёт страницу-дашборд с плитками всех веб-сервисов консоли (Transmission, Payload Manager, Leonida, websrv, ftpsrv, klog…), у каждой ссылка и индикатор online/offline.
+ps5-dash is a payload (ELF) for a jailbroken PS5: a built-in HTTP server serves a dashboard page with tiles for all of the console's web services (Transmission, Payload Manager, Leonida, websrv, ftpsrv, klog…), each with a link and an online/offline indicator.
 
-Цели:
-- Автообнаружение: скан портов на консоли + идентификация по базе сигнатур; ручное добавление/правка плиток.
-- Страница работает в браузере PS5 (D-pad, 1080p/4K) и на телефоне.
-- Кастомизация (тема, акцент, размер плиток, группы, порядок, иконки, фон, язык, интервал опроса).
-- Минимальный риск для консоли: только чтение, без патчей ядра, без записи вне своей папки.
+Goals:
+- Auto-discovery: port scan on the console + identification by a signature database; manual add/edit of tiles.
+- The page works in the PS5 browser (D-pad, 1080p/4K) and on a phone.
+- Customization (theme, accent, tile size, groups, order, icons, background, language, polling interval).
+- Minimal risk to the console: read-only, no kernel patches, no writes outside its own folder.
 
-Не-цели (v1): собственный запуск/управление чужими payload'ами в обход Payload Manager (кнопки делаем только через PM API), прокси к сервисам, авторизация/PIN, HTTPS, скан других хостов LAN (только сама консоль).
+Non-goals (v1): own launching/managing of other payloads bypassing Payload Manager (buttons only via the PM API), proxy to services, authorization/PIN, HTTPS, scanning other LAN hosts (only the console itself).
 
-## 2. Что переиспользуем из существующих проектов
+## 2. What we reuse from existing projects
 
-| Что | Откуда | Примечание |
+| What | From | Note |
 |---|---|---|
-| SDK ps5-payload-sdk v0.50 (закачка, кэш `.deps/`) | `~/ps5work/Transmission-PS5/scripts/deps.sh` (SDK_URL `ps5-payload-dev/sdk`) | v0.50 знает FW до 14.xx; версию держать одну на все проекты |
-| Сборка + проверка импортов | `Transmission-PS5/build.sh`, `scripts/build-elf.sh`, `scripts/check-imports.sh`, `allowed-imports.txt` | Обязательно: loader отвергает ELF с лишними импортами |
-| Встраивание файлов в ELF (asm incbin) | `Transmission-PS5/src/asm/` | Для статики (gzip) |
-| Список процессов (sysctl KERN_PROC) | `Transmission-PS5/src/manager/procinfo.c` | Основа «что запущено» |
-| Модель безопасности | `Transmission-PS5/docs/payload-safety-notes.md` | Песочницы нет, uid 0 — читать перед кодом |
-| Payload API (порт 8084, `info`/`status`/`update`/`launch`) | `~/ps5work/ps5-payload-manager/PAYLOAD_API.md` (сверено с исходниками: `src/main.c`, порт 8084) | Кнопки в плитках (M5), см. §3(e); пример клиента на C там же |
-| Формат каталога (`payloads.json`, `icons.json`) | `Transmission-PS5/payloads.json`, `PS5HomeScreenManager/payloads.json`, `ps5-payload-manager/CUSTOM_REPOSITORIES.md` | Публикуем ps5-dash в каталоге PM; иконки PNG ~128×128, WebP нельзя |
-| Веб-сервер v2 + mobile-first UI + ярлык на главном экране | `~/ps5work/leonida-enhanced-edition/src`, README (порт 1986, `/api/shortcut`) | Идея ярлыка/иконки на home screen |
-| Ярлык на главном экране (v1) | `leonida-enhanced-edition/src/webui_shortcut.h`: `/user/app/<id>/sce_sys/{param.json (deeplinkUri = URL страницы), icon0.png}` + `sceAppInstUtilAppInstallTitleDir` (резолв через `wu_sym`, fallback `AppInstallAll`), удаление `sceAppInstUtilAppUnInstall`; HSM (порт 9797) — пример работы с БД главного экрана | Обязательно в v1 (M5), временная иконка |
-| i18n: `locales/en.strings` + `ru.strings` + Node-чекеры | `Transmission-PS5/locales`, `tools/` | Тот же формат, чекер полноты в CI |
-| CI: build/tests/release workflows | `Transmission-PS5/.github/workflows/{build,tests,release}.yml`, `leonida…/payload-manager.yml` | Уже на checkout@v7, cache@v6, upload-artifact@v7, setup-node@v7 |
-| Docker-образ SDK | `leonida…/build/Dockerfile`, `ps5-payload-manager/Dockerfile.sdk` | Для воспроизводимой сборки в CI |
-| Мок-сервер фронта | `ps5-payload-manager/frontend/mock-server.js`, `serve.py` | Разработка UI без консоли |
+| SDK ps5-payload-sdk v0.50 (download, cache `.deps/`) | `~/ps5work/Transmission-PS5/scripts/deps.sh` (SDK_URL `ps5-payload-dev/sdk`) | v0.50 knows FW up to 14.xx; keep one version for all projects |
+| Build + import check | `Transmission-PS5/build.sh`, `scripts/build-elf.sh`, `scripts/check-imports.sh`, `allowed-imports.txt` | Mandatory: the loader rejects an ELF with extra imports |
+| Embedding files in the ELF (asm incbin) | `Transmission-PS5/src/asm/` | For static files (gzip) |
+| Process list (sysctl KERN_PROC) | `Transmission-PS5/src/manager/procinfo.c` | Basis of "what is running" |
+| Security model | `Transmission-PS5/docs/payload-safety-notes.md` | No sandbox, uid 0 — read before coding |
+| Payload API (port 8084, `info`/`status`/`update`/`launch`) | `~/ps5work/ps5-payload-manager/PAYLOAD_API.md` (checked against the sources: `src/main.c`, port 8084) | Buttons in tiles (M5), see §3(e); a client example in C is there too |
+| Catalog format (`payloads.json`, `icons.json`) | `Transmission-PS5/payloads.json`, `PS5HomeScreenManager/payloads.json`, `ps5-payload-manager/CUSTOM_REPOSITORIES.md` | We publish ps5-dash in the PM catalog; PNG icons ~128×128, WebP not allowed |
+| Web server v2 + mobile-first UI + home-screen shortcut | `~/ps5work/leonida-enhanced-edition/src`, README (port 1986, `/api/shortcut`) | Idea of a home screen shortcut/icon |
+| Home-screen shortcut (v1) | `leonida-enhanced-edition/src/webui_shortcut.h`: `/user/app/<id>/sce_sys/{param.json (deeplinkUri = page URL), icon0.png}` + `sceAppInstUtilAppInstallTitleDir` (resolved via `wu_sym`, fallback `AppInstallAll`), removal `sceAppInstUtilAppUnInstall`; HSM (port 9797) — an example of working with the home screen DB | Mandatory in v1 (M5), temporary icon |
+| i18n: `locales/en.strings` + `ru.strings` + Node checkers | `Transmission-PS5/locales`, `tools/` | Same format, completeness checker in CI |
+| CI: build/tests/release workflows | `Transmission-PS5/.github/workflows/{build,tests,release}.yml`, `leonida…/payload-manager.yml` | Already on checkout@v7, cache@v6, upload-artifact@v7, setup-node@v7 |
+| SDK Docker image | `leonida…/build/Dockerfile`, `ps5-payload-manager/Dockerfile.sdk` | For a reproducible build in CI |
+| Front-end mock server | `ps5-payload-manager/frontend/mock-server.js`, `serve.py` | UI development without a console |
 
-### M3a. Конвейер стартовой базы сигнатур (решения 2/6 + уточнение владельца 2026-12-19)
-Отдельный этап, независимый от C-кода payload'а: свой `git worktree`, свой PR, запускается агентом/CI на хосте, не на консоли. Инструмент `tools/catalog-scan/` (Node, без зависимостей кроме `gh`).
+### M3a. Pipeline for the initial signature database (decisions 2/6 + owner's clarification 2026-12-19)
+A separate stage, independent of the payload's C code: its own `git worktree`, its own PR, run by an agent/CI on the host, not on the console. Tool `tools/catalog-scan/` (Node, no dependencies except `gh`).
 
-**Источники — подключаемые** (`tools/catalog-scan/sources/*.mjs`, общий интерфейс `list() → [{titleid, name, kind, category, description, version, source_repo, artifact_url, sha256, icon_url}]`):
-- store-каталоги: первый — `darkxex/ps5-homebrew-catalog` (ProsperoStore; 309 записей `apps/<TITLEID>.json`, проверено 2026-12-19) + агрегат `https://prosperostore.net/api/v1/index.json`;
-- `payloads.json` Payload Manager (официальный репозиторий/зеркало PM + `Transmission-PS5`, `PS5HomeScreenManager`) — даёт `pm_id` для кнопок;
-- локальные `~/ps5work/*`, `~/PS5HomeScreenManager`, `elfs/`, `testelfs/` — дополнительный источник (исходники уже на диске);
-- новые сторы добавляются одним адаптером.
+**Sources are pluggable** (`tools/catalog-scan/sources/*.mjs`, common interface `list() → [{titleid, name, kind, category, description, version, source_repo, artifact_url, sha256, icon_url}]`):
+- store catalogs: first — `darkxex/ps5-homebrew-catalog` (ProsperoStore; 309 `apps/<TITLEID>.json` entries, checked 2026-12-19) + the aggregate `https://prosperostore.net/api/v1/index.json`;
+- Payload Manager `payloads.json` (official PM repository/mirror + `Transmission-PS5`, `PS5HomeScreenManager`) — provides `pm_id` for buttons;
+- local `~/ps5work/*`, `~/PS5HomeScreenManager`, `elfs/`, `testelfs/` — an additional source (sources are already on disk);
+- new stores are added with a single adapter.
 
-**A) Ingest.** Shallow-clone (`--depth 1`) или `gh api` каталога + index.json; нормализация, дедуп по `source_repo`/titleid. Предфильтр по kind/category/description (ключевые слова server/web/ftp/http/remote/manager/klog/port) → «кандидаты с сетевым сервисом»; остальные (без сетевого сервиса) отбрасываются: ps5-dash показывает только сетевые сервисы, отдельного списка «только запуск» нет.
+**A) Ingest.** Shallow clone (`--depth 1`) or `gh api` of the catalog + index.json; normalization, dedup by `source_repo`/titleid. Pre-filter by kind/category/description (keywords server/web/ftp/http/remote/manager/klog/port) → "candidates with a network service"; the rest (without a network service) are discarded: ps5-dash shows only network services, there is no separate "launch-only" list.
 
-**B) Скриптовый этап без LLM.** Для каждой записи: README, дерево файлов, topics (`gh api`), **исходники — основной путь**: `source_repo` на теге версии (shallow clone/tarball в `$TMPDIR/catalog-scan/<titleid>/`, вне репо, каждая запись в своём новом каталоге); артефакт НЕ качаем и бинарники НЕ сканируем, если исходники доступны. Фолбэк только при отсутствии/закрытости исходников (нет `source_repo`, репо приватный/удалён): скачать артефакт с проверкой sha256, распаковать zip / ELF как есть (ffpfsc/pkg — только `strings`, без исполнения), confidence не выше low/medium. Grep исходников (и при фолбэке `strings`): `bind|listen|htons\(|#define \w*PORT|:\d{4,5}|http://`, «port» в README; `sce_sys/param.json`. Результат — `evidence.jsonl`: `{titleid, version, port, proto?, file:line|binary-offset, snippet, rule, confidence}`. Правила уверенности: совпадение README+исходник = high; одно место = medium; только strings = low. Однозначные записи сразу превращаются в сигнатуры.
+**B) Script stage without LLM.** For each entry: README, file tree, topics (`gh api`), **sources are the main path**: `source_repo` at the version tag (shallow clone/tarball into `$TMPDIR/catalog-scan/<titleid>/`, outside the repo, each entry in its own new directory); we do NOT download the artifact and do NOT scan binaries if sources are available. Fallback only when sources are absent/closed (no `source_repo`, repo private/deleted): download the artifact with sha256 verification, unpack the zip / ELF as is (ffpfsc/pkg — only `strings`, no execution), confidence no higher than low/medium. Grep of sources (and `strings` in the fallback): `bind|listen|htons\(|#define \w*PORT|:\d{4,5}|http://`, "port" in the README; `sce_sys/param.json`. Result — `evidence.jsonl`: `{titleid, version, port, proto?, file:line|binary-offset, snippet, rule, confidence}`. Confidence rules: README+source match = high; a single place = medium; only strings = low. Unambiguous entries immediately become signatures.
 
-**C) LLM-этап только для неоднозначных** (конфликт портов, только low, нет протокола/пути): шарды по 15–20 записей, дешёвые модели параллельно (`sessions_spawn` с collect и `outputSchema`, вход — только evidence-срез и выдержки README, не весь репо), затем один проход сведения/разрешения конфликтов. Выход — записи `signatures.json`: `id, name, ports, kind, probe {path, expect: title/header regex, status}, icon, confidence, evidence[], source, titleid, version, pm_id`.
+**C) LLM stage only for ambiguous cases** (port conflict, only low, no protocol/path): shards of 15–20 entries, cheap models in parallel (`sessions_spawn` with collect and `outputSchema`, input — only an evidence slice and README excerpts, not the whole repo), then one pass of consolidation/conflict resolution. Output — `signatures.json` entries: `id, name, ports, kind, probe {path, expect: title/header regex, status}, icon, confidence, evidence[], source, titleid, version, pm_id`.
 
-**D) Кэш и инкрементальность.** Ключ `titleid+version+sha256` (`.cache/catalog-scan/`, в `.gitignore`); повторный запуск обрабатывает только изменённое. GitHub: один токен (`github-pat`/`gh`), ≤1 запрос/с, учёт `X-RateLimit-Remaining`, ретраи с backoff на 403/429/5xx, ETag/`If-None-Match`. Коммитятся только `signatures.json`, `docs/signatures-sources.md` (срез evidence для принятых сигнатур); артефакты и полный JSONL — нет (полный — CI-артефакт).
+**D) Cache and incrementality.** Key `titleid+version+sha256` (`.cache/catalog-scan/`, in `.gitignore`); a rerun processes only what changed. GitHub: a single token (`github-pat`/`gh`), ≤1 request/s, tracking `X-RateLimit-Remaining`, retries with backoff on 403/429/5xx, ETag/`If-None-Match`. Only `signatures.json` and `docs/signatures-sources.md` (evidence slice for accepted signatures) are committed; artifacts and the full JSONL — no (the full one is a CI artifact).
 
-**E) Ручная валидация.** `docs/signatures-review.md` — список low/medium-confidence (порт, как проверить, ожидаемый ответ) для владельца на PS5 12.60; после проверки — флаг `verified: true`.
+**E) Manual validation.** `docs/signatures-review.md` — list of low/medium-confidence entries (port, how to check, expected response) for the owner on PS5 12.60; after checking — flag `verified: true`.
 
-Автотесты: схема, уникальность id, нет конфликтов порт+match у high, фикстуры ответов → матчер, юнит-тесты регэкспов на сохранённых README/strings.
+Autotests: schema, id uniqueness, no port+match conflicts among high, response fixtures → matcher, unit tests of regexes on saved README/strings.
 
-Оценка: ~309 записей, ожидаемо 40–70 с сетевым сервисом. A+B: ~1500–2500 вызовов GitHub API (в лимите 5000/ч одного токена), загрузка артефактов ~2–5 ГБ транзитом, ~30–60 мин первый прогон, повторный — минуты. C: ~15–30 неоднозначных записей → 2–3 шарда × ~30–60 тыс. токенов дешёвой модели + сведение ~30 тыс. токенов Sonnet; итого ≲300 тыс. токенов. Разработка инструмента: 1–2 дня агента (S–M).
+Estimate: ~309 entries, expected 40–70 with a network service. A+B: ~1500–2500 GitHub API calls (within the 5000/h limit of one token), artifact downloads ~2–5 GB in transit, ~30–60 min for the first run, a rerun — minutes. C: ~15–30 ambiguous entries → 2–3 shards × ~30–60 thousand tokens of a cheap model + consolidation ~30 thousand Sonnet tokens; total ≲300 thousand tokens. Tool development: 1–2 agent days (S–M).
 
-Уже подтверждено (исходники/README, 2026-12-19):
+Already confirmed (sources/README, 2026-12-19):
 
-| Сервис | Порт | Тип | Источник |
+| Service | Port | Type | Source |
 |---|---|---|---|
-| elfldr | 9021 (9020 — старый/лог) | приём ELF — **только connect, без данных** | README shsrv/ftpsrv/etaHEN, `Transmission-PS5/src/manager/launch.c` |
+| elfldr | 9021 (9020 — old/log) | ELF receiver — **connect only, no data** | README shsrv/ftpsrv/etaHEN, `Transmission-PS5/src/manager/launch.c` |
 | Payload Manager | 8084 | HTTP + API | `ps5-payload-manager/src/main.c:135` |
-| Transmission (WebUI/RPC) | 9091 (+9092 файловый пикер) | HTTP | `Transmission-PS5/src/common/ps5tm_common.h` |
-| Leonida EE | 1986 (lock 47991, не HTTP) | HTTP | `leonida…/src/webui_server.h` |
+| Transmission (WebUI/RPC) | 9091 (+9092 file picker) | HTTP | `Transmission-PS5/src/common/ps5tm_common.h` |
+| Leonida EE | 1986 (lock 47991, not HTTP) | HTTP | `leonida…/src/webui_server.h` |
 | HomeScreenManager | 9797 | HTTP | `PS5HomeScreenManager/src/main.c`, README |
 | websrv | 8080 | HTTP | README ps5-payload-dev/websrv |
-| ftpsrv | 2121 | FTP-баннер | README ps5-payload-dev/ftpsrv |
-| klogsrv | 3232 | TCP-поток лога (не HTTP; без отправки данных) | README ps5-payload-dev/klogsrv |
+| ftpsrv | 2121 | FTP banner | README ps5-payload-dev/ftpsrv |
+| klogsrv | 3232 | TCP log stream (not HTTP; do not send data) | README ps5-payload-dev/klogsrv |
 | shsrv | 2323 | telnet | README ps5-payload-dev/shsrv |
-| etaHEN | 9081 klog, 1337 FTP (опц.), 9090 PKG installer, 12800 PKG installer V2 WebUI, 8000 Discord RPC (опц.), 9021 elfldr | разное | README etaHEN/etaHEN |
+| etaHEN | 9081 klog, 1337 FTP (opt.), 9090 PKG installer, 12800 PKG installer V2 WebUI, 8000 Discord RPC (opt.), 9021 elfldr | various | README etaHEN/etaHEN |
 
-## 3. Обнаружение сервисов
+## 3. Service discovery
 
-### (a) Скан портов
-- Сканирует сам payload, `connect()` на `127.0.0.1` (без сети, без нагрузки на LAN). Неблокирующие сокеты + `poll`, до ~32 одновременно, таймаут 150–300 мс (localhost отвечает RST мгновенно).
-- Сканируется только сама консоль. Режимы: «быстрый» (по умолчанию) — порты из `signatures.json` + пользовательские `extra_ports` (<1 с); «полный» — 1–65535 (по ~64 параллельно ≈ 10–60 с) только по отдельной команде, с прогрессом.
-- Безопасность: только TCP connect + немедленный close; не слать данные на неизвестные порты в полном режиме, кроме безопасного HTTP-probe (см. b). Не трогать порты отладчика/ядра (исключения в конфиге: 9020/9021 elfldr — connect без отправки данных, иначе можно «загрузить» мусор как ELF!).
-- Сокеты, слушающие только на IP консоли (не на 0.0.0.0) — дополнительно пробовать её LAN IP (`getifaddrs`).
-- Стартовый список портов — таблица M3a (§2); в «тихие» (connect без данных) по умолчанию: 9020, 9021, 3232, 9081, 9090, 47991. ps5-dash сам — 10000 (исключается из результатов).
+### (a) Port scan
+- The payload scans itself, `connect()` to `127.0.0.1` (no network, no load on the LAN). Non-blocking sockets + `poll`, up to ~32 at once, timeout 150–300 ms (localhost answers RST instantly).
+- Only the console itself is scanned. Modes: "quick" (default) — ports from `signatures.json` + user `extra_ports` (<1 s); "full" — 1–65535 (~64 in parallel ≈ 10–60 s) only on a separate command, with progress.
+- Safety: only TCP connect + immediate close; do not send data to unknown ports in full mode, except a safe HTTP probe (see b). Do not touch debugger/kernel ports (exceptions in the config: 9020/9021 elfldr — connect without sending data, otherwise garbage could be "loaded" as an ELF!).
+- Sockets listening only on the console's IP (not on 0.0.0.0) — additionally try its LAN IP (`getifaddrs`).
+- The initial port list is the M3a table (§2); "quiet" (connect without data) by default: 9020, 9021, 3232, 9081, 9090, 47991. ps5-dash itself is 10000 (excluded from results).
 
-### (b) Идентификация
-- Probe по открытому порту: `GET / HTTP/1.0` с таймаутом 1 с, читаем ≤16 КБ; извлекаем статус, `Server`, `<title>`, favicon; затем опционально пути из сигнатур (`/api/v1/info`, `/transmission/web/`, `/api/status`).
-- Не-HTTP: читаем баннер 300 мс без отправки (FTP «220 …»). Сервисы без HTTP показываем как «сервис без веба» (скрыты по умолчанию).
-- База сигнатур — JSON, встроена в ELF + обновляемая пользователем (`signatures.local.json`) и, позже, по URL из GitHub. Совпадение: порт (+), title/regex, header, путь+JSON-ключ; score, побеждает максимальный. Неопознанный HTTP → плитка «Unknown :port» с title.
+### (b) Identification
+- Probe on an open port: `GET / HTTP/1.0` with a 1 s timeout, read ≤16 KB; extract status, `Server`, `<title>`, favicon; then optionally paths from signatures (`/api/v1/info`, `/transmission/web/`, `/api/status`).
+- Non-HTTP: read a banner for 300 ms without sending (FTP "220 …"). Services without HTTP are shown as "service without a web UI" (hidden by default).
+- The signature database is JSON, embedded in the ELF + updatable by the user (`signatures.local.json`) and, later, by URL from GitHub. A match: port (+), title/regex, header, path+JSON key; score, the maximum wins. Unidentified HTTP → an "Unknown :port" tile with the title.
 
-### (c) Системные механизмы
-- Список процессов (`sysctl KERN_PROC`) — работает, уже в Transmission. Даёт имена payload'ов (`ki_comm`), но не порты.
-- Сокеты процесса: FreeBSD `KERN_PROC_FILEDESC` / `net.inet.tcp.pcblist` — на PS5 **не проверено**, могут быть урезаны; проверить спайком в M3 (если работает — порт→процесс без скана).
-- Payload Manager API: даёт установленные копии и версии по catalog id, но не порты и не общий список «что запущено» (API level 1). Используется для кнопок в плитках, см. (e).
-- Файлы: `/data/…` папки payload'ов (`/data/Transmission`, PM-хранилище) — эвристика «установлено», хрупко.
-- Вывод: основной механизм — скан+сигнатуры; процессы и PM — обогащение. Kernel-хаки не нужны и не делаем.
+### (c) System mechanisms
+- Process list (`sysctl KERN_PROC`) — works, already in Transmission. Gives payload names (`ki_comm`) but not ports.
+- Process sockets: FreeBSD `KERN_PROC_FILEDESC` / `net.inet.tcp.pcblist` — **not verified** on PS5, may be cut down; check with a spike in M3 (if it works — port→process without a scan).
+- Payload Manager API: gives installed copies and versions by catalog id, but not ports and not a general "what is running" list (API level 1). Used for buttons in tiles, see (e).
+- Files: `/data/…` payload folders (`/data/Transmission`, PM storage) — an "installed" heuristic, fragile.
+- Conclusion: the main mechanism is scan+signatures; processes and PM are enrichment. Kernel hacks are not needed and we do not do them.
 
-### (e) Кнопки Payload Manager в плитках (решение 4)
-Сверено с `PAYLOAD_API.md` и `ps5-payload-manager/src/main.c` (порт 8084, API level 1):
-- Браузер PM напрямую **не вызывает**: PM отвергает POST с чужим `Origin`/`Referer` (страница на :10000 — другой сайт). Цепочка: UI → `POST /api/v1/pm/{action}?id=` ps5-dash → сервер ps5-dash → `127.0.0.1:8084`.
-- `GET /api/v1/info` — при старте и раз в N минут: есть ли PM, `api` ≥1, `enabled` (если `false` — кнопки скрыты, подсказка «включите API в настройках PM»).
-- `GET /api/v1/status?id=<pm_id>` — для плиток с `pm_id` (из сигнатуры или ручной привязки): `installed`, `slots[]`, `installed_version`/`latest_version`, `update_available`, `updatable`/`reason`, `stale`. Кэш на сервере; `refresh=1` только по кнопке «Проверить обновления» (PM лимитирует 2 мин).
-- `POST /api/v1/update?id=|slot=` с заголовком `X-PLDMGR-Request: 1`, без тела — кнопка «Обновить» (если `update_available && updatable`). Долго (десятки секунд) → отдельный рабочий поток, таймаут ≥120 с, прогресс в UI через SSE.
-- `POST /api/v1/launch?id=|slot=` (тот же заголовок) — кнопка «Запустить» только у offline-плиток; при online скрыта/с подтверждением (PM запускает вторую копию, никогда не останавливает). При нескольких копиях (`ambiguous_slot`) — выбор slot в UI.
-- Ошибки `ok:false` (`api_disabled`, `ambiguous_slot`, `local_slot`, `source_removed`…) показываются в тосте по ключу i18n.
-- Зависимость: формат `PAYLOAD_API.md` v1; при `api` > известного — работаем по v1, при отсутствии PM — кнопок нет, всё остальное работает. Автотесты: мок PM (Node) с ответами из документа, включая ошибки и медленный update.
+### (e) Payload Manager buttons in tiles (decision 4)
+Checked against `PAYLOAD_API.md` and `ps5-payload-manager/src/main.c` (port 8084, API level 1):
+- The browser **does not call** PM directly: PM rejects POSTs with a foreign `Origin`/`Referer` (a page on :10000 is another site). Chain: UI → `POST /api/v1/pm/{action}?id=` to ps5-dash → ps5-dash server → `127.0.0.1:8084`.
+- `GET /api/v1/info` — at start and every N minutes: whether PM exists, `api` ≥1, `enabled` (if `false` — buttons hidden, hint "enable the API in the PM settings").
+- `GET /api/v1/status?id=<pm_id>` — for tiles with `pm_id` (from a signature or manual binding): `installed`, `slots[]`, `installed_version`/`latest_version`, `update_available`, `updatable`/`reason`, `stale`. Cached on the server; `refresh=1` only on the "Check for updates" button (PM limits to 2 min).
+- `POST /api/v1/update?id=|slot=` with the header `X-PLDMGR-Request: 1`, no body — the "Update" button (if `update_available && updatable`). Long (tens of seconds) → a separate worker thread, timeout ≥120 s, progress in the UI via SSE.
+- `POST /api/v1/launch?id=|slot=` (same header) — the "Launch" button only on offline tiles; hidden/with confirmation when online (PM launches a second copy, never stops). With several copies (`ambiguous_slot`) — slot choice in the UI.
+- `ok:false` errors (`api_disabled`, `ambiguous_slot`, `local_slot`, `source_removed`…) are shown in a toast by the i18n key.
+- Dependency: the `PAYLOAD_API.md` v1 format; if `api` is higher than known — work by v1, if PM is absent — no buttons, everything else works. Autotests: a PM mock (Node) with responses from the document, including errors and a slow update.
 
-### (d) Ручной режим
-Добавить/править/удалить плитку: имя, URL (host/port/path, можно внешний), иконка, группа, проверка статуса (http/tcp/none). Найденные сканом плитки можно «закрепить», переименовать, скрыть.
+### (d) Manual mode
+Add/edit/delete a tile: name, URL (host/port/path, may be external), icon, group, status check (http/tcp/none). Tiles found by the scan can be "pinned", renamed, hidden.
 
-Приоритет: ручные плитки + статус (M2) → база сигнатур (M3a) → быстрый скан (M3) → кнопки PM, ярлык, процессы, полный скан (M5).
+Priority: manual tiles + status (M2) → signature database (M3a) → quick scan (M3) → PM buttons, shortcut, processes, full scan (M5).
 
-## 4. Архитектура
+## 4. Architecture
 
-- Payload на C (SDK, clang, как Transmission/Leonida). Альтернативы (Python/Node на консоли) не годятся. Один ELF, без доп. процессов; single-instance по lock-порту.
-- HTTP-сервер: свой минимальный на `poll` (или взять из Leonida web server v2 — оценить код в M1); keep-alive не обязателен; лимиты на размер запроса.
-- Порт: **10000** по умолчанию (не занят ни одним известным payload'ом из таблицы M3a), настраивается; при занятости — уведомление и следующий свободный 10001…10009.
+- Payload in C (SDK, clang, like Transmission/Leonida). Alternatives (Python/Node on the console) do not fit. A single ELF, no extra processes; single-instance via a lock port.
+- HTTP server: own minimal one on `poll` (or take it from the Leonida web server v2 — evaluate the code in M1); keep-alive is not required; request size limits.
+- Port: **10000** by default (not used by any known payload from the M3a table), configurable; if busy — a notification and the next free one 10001…10009.
 - REST API (`/api/v1`):
-  - `GET info` — версия, FW, IP, uptime.
-  - `GET tiles`, `PUT tiles` (весь список, с ревизией), `POST tiles`, `PATCH/DELETE tiles/{id}`.
-  - `GET status` — статусы всех плиток (кэш сервера); `GET events` — SSE с изменениями.
-  - `POST scan?mode=quick|full`, `GET scan` — прогресс/результаты; `POST scan/accept`.
-  - `GET/PUT settings`; `GET signatures`; `GET/POST backup` (экспорт/импорт JSON).
-  - `GET icon/{name}` — встроенные иконки; `POST icons` — загрузка своей (≤256 КБ PNG/SVG).
-  - `POST background` — загрузка фона (JPEG/PNG ≤4 МБ, сервер хранит `/data/ps5-dash/bg/`); `GET bg/{name}` — встроенные фоны.
-  - `GET/POST pm/{info|status|update|launch}` — прокси-вызовы PM (§3e).
-  - `GET/POST shortcut` (`install|remove`) — ярлык на главном экране.
-- Хранение: `/data/ps5-dash/config.json` (+ `config.json.bak`, атомарная запись tmp+rename, `schema_version` и миграции), `icons/`, `signatures.local.json`, `log.txt` с ротацией.
-- Health-check делает **сервер** (TCP/HTTP к 127.0.0.1, интервал из настроек, по умолчанию 15 с; параллельно, таймаут 1 с). Браузер не может: CORS/no-cors даёт только opaque-ответы, разные порты = разные origin. Внешние URL (не консоль) — сервер тоже проверяет.
-- Доставка статусов: SSE с fallback на polling `GET status` (наличие `EventSource` на 12.60 — пункт feature-теста M1).
-- Ярлык на главном экране (v1): как Leonida — `/user/app/PSDH10000/sce_sys/param.json` с `deeplinkUri` = `http://127.0.0.1:10000/`, `icon0.png` 512×512 (временная иконка, позже заменить), регистрация `sceAppInstUtilAppInstallTitleDir` (резолв `dlsym` в рантайме, чтобы не добавлять NEEDED-импорт — урок бисекции Leonida 1.3.0), удаление `sceAppInstUtilAppUnInstall`. ID тайтла уточнить, чтобы не пересечься с HSM (PPSA97979). Кнопки «Создать/удалить ярлык» в настройках; авто-создание при первом запуске — опция.
-- Статика: собранные `index.html/app.js/app.css` (gzip) встраиваются в ELF через incbin; `Content-Encoding: gzip`, ETag. Dev-режим: отдавать из `/data/ps5-dash/www`, если папка есть.
+  - `GET info` — version, FW, IP, uptime.
+  - `GET tiles`, `PUT tiles` (the whole list, with a revision), `POST tiles`, `PATCH/DELETE tiles/{id}`.
+  - `GET status` — statuses of all tiles (server cache); `GET events` — SSE with changes.
+  - `POST scan?mode=quick|full`, `GET scan` — progress/results; `POST scan/accept`.
+  - `GET/PUT settings`; `GET signatures`; `GET/POST backup` (JSON export/import).
+  - `GET icon/{name}` — built-in icons; `POST icons` — upload your own (≤256 KB PNG/SVG).
+  - `POST background` — background upload (JPEG/PNG ≤4 MB, the server stores it in `/data/ps5-dash/bg/`); `GET bg/{name}` — built-in backgrounds.
+  - `GET/POST pm/{info|status|update|launch}` — proxy calls to PM (§3e).
+  - `GET/POST shortcut` (`install|remove`) — home-screen shortcut.
+- Storage: `/data/ps5-dash/config.json` (+ `config.json.bak`, atomic write tmp+rename, `schema_version` and migrations), `icons/`, `signatures.local.json`, `log.txt` with rotation.
+- The health check is done by the **server** (TCP/HTTP to 127.0.0.1, interval from settings, 15 s by default; in parallel, 1 s timeout). The browser cannot: CORS/no-cors gives only opaque responses, different ports = different origins. External URLs (not the console) are also checked by the server.
+- Status delivery: SSE with a fallback to polling `GET status` (whether `EventSource` exists on 12.60 is an item of the M1 feature test).
+- Home-screen shortcut (v1): like Leonida — `/user/app/PSDH10000/sce_sys/param.json` with `deeplinkUri` = `http://127.0.0.1:10000/`, `icon0.png` 512×512 (temporary icon, to be replaced later), registration `sceAppInstUtilAppInstallTitleDir` (resolved by `dlsym` at runtime so as not to add a NEEDED import — lesson from the Leonida 1.3.0 bisection), removal `sceAppInstUtilAppUnInstall`. The title ID must be clarified so as not to collide with HSM (PPSA97979). "Create/delete shortcut" buttons in settings; auto-creation on first start is an option.
+- Static files: the built `index.html/app.js/app.css` (gzip) are embedded in the ELF via incbin; `Content-Encoding: gzip`, ETag. Dev mode: serve from `/data/ps5-dash/www` if the folder exists.
 
-## 5. Фронтенд
+## 5. Front end
 
-- Vanilla JS (ES2017, без транспайлера в runtime) + CSS; сборка esbuild (target `safari12`) → один бандл; без фреймворков, бюджет ≤60 КБ gz.
-- Совместимость WebKit PS5 на 12.60 (поиск в сети на момент v2 недоступен, данные не подтверждены; ориентир — ~Safari 12–13 по UA, джейлбрейк-цепочки этой линии FW идут не через браузер, браузер штатный и обновлён Sony; точную картину даст feature-тест M1, который владелец прогонит на 12.60): grid и flex — да, CSS variables — да, `gap` у flex — нет (использовать margin), `aspect-ratio`/`:has`/container queries — нет, `?.`/`??` — нет (транспилировать), `fetch`/Promise — да. Тест-страница фич в M1 на реальной консоли.
-- D-pad: браузер PS5 двигает курсор-указатель; делаем свою spatial-навигацию (стрелки/Enter/Escape → геометрический поиск ближайшего фокусируемого элемента), крупный видимый фокус, Gamepad API — опционально, проверить.
-- Адаптивность: сетка `repeat(auto-fill, minmax(var(--tile), 1fr))`; ТВ: крупный шрифт, overscan-отступы 5%, `rem` от ширины; телефон: 2 колонки, нижние кнопки; 4K = масштаб через `devicePixelRatio`.
-- Дизайн: минимализм, карточки с иконкой, именем, хостом:портом, точкой статуса (зелёный/серый/жёлтый «проверяется»); тёмная/светлая/авто, акцент (палитра + свой hex), фон (цвет; встроенные картинки и паттерны; загрузка своей картинки с выбором cover/contain/tile и затемнения для читаемости), размеры S/M/L, группы со сворачиванием, drag-and-drop на телефоне и режим «переместить» кнопками на PS5.
-- Иконки: встроенный набор SVG (монохромный, под акцент) + иконки известных payload'ов из сигнатур + загрузка своих.
-- Встроенные фоны: 6–8 фото (сжатые JPEG ~1920×1080, ≤250 КБ каждое, в ELF или отдельной папкой, если ELF > 1 МБ) из **Unsplash/Pexels** (лицензии разрешают бесплатное использование и распространение в составе ПО без атрибуции; автора всё равно указываем в `docs/CREDITS.md`) либо CC0 с Wikimedia Commons; + 6–10 SVG-паттернов (CC0/MIT: Hero Patterns — CC BY 4.0, требует атрибуции; предпочтительно сгенерировать свои SVG-паттерны, тогда они под GPL проекта). Перед добавлением каждого файла — запись источника и лицензии в CREDITS.md, CI-проверка, что у каждого ассета есть запись.
-- i18n: механизм ключей с плюрализацией; `locales/en.json`, `ru.json` (CI-проверка полноты и неиспользуемых ключей; en — запасной), выбор языка в настройках, автоопределение по `navigator.language`. Новый язык = один файл.
+- Vanilla JS (ES2017, no transpiler at runtime) + CSS; esbuild build (target `safari12`) → a single bundle; no frameworks, budget ≤60 KB gz.
+- PS5 WebKit compatibility on 12.60 (web search was unavailable at the time of v2, data not confirmed; the reference is ~Safari 12–13 by UA, jailbreak chains of this FW line do not go through the browser, the browser is stock and updated by Sony; the exact picture will come from the M1 feature test that the owner will run on 12.60): grid and flex — yes, CSS variables — yes, flex `gap` — no (use margin), `aspect-ratio`/`:has`/container queries — no, `?.`/`??` — no (transpile), `fetch`/Promise — yes. A feature-test page in M1 on a real console.
+- D-pad: the PS5 browser moves a pointer cursor; we make our own spatial navigation (arrows/Enter/Escape → geometric search for the nearest focusable element), a large visible focus, Gamepad API — optional, to be checked.
+- Responsiveness: grid `repeat(auto-fill, minmax(var(--tile), 1fr))`; TV: large font, 5% overscan padding, `rem` from width; phone: 2 columns, bottom buttons; 4K = scaling via `devicePixelRatio`.
+- Design: minimalism, cards with an icon, name, host:port, a status dot (green/gray/yellow "checking"); dark/light/auto, accent (palette + custom hex), background (color; built-in pictures and patterns; uploading your own picture with a choice of cover/contain/tile and dimming for readability), sizes S/M/L, groups with collapsing, drag-and-drop on a phone and a "move" mode with buttons on the PS5.
+- Icons: a built-in SVG set (monochrome, tinted by accent) + icons of known payloads from signatures + uploading your own.
+- Built-in backgrounds: 6–8 photos (compressed JPEG ~1920×1080, ≤250 KB each, in the ELF or in a separate folder if the ELF > 1 MB) from **Unsplash/Pexels** (the licenses allow free use and distribution as part of software without attribution; we credit the author in `docs/CREDITS.md` anyway) or CC0 from Wikimedia Commons; + 6–10 SVG patterns (CC0/MIT: Hero Patterns is CC BY 4.0, requires attribution; preferably generate our own SVG patterns, then they fall under the project's GPL). Before adding each file — record the source and license in CREDITS.md, a CI check that every asset has an entry.
+- i18n: a key mechanism with pluralization; `locales/en.json`, `ru.json` (CI check of completeness and unused keys; en is the fallback), language choice in settings, auto-detection by `navigator.language`. A new language = one file.
 
-## 6. Модель данных (черновик)
+## 6. Data model (draft)
 
 ```json
 // config.json
@@ -154,7 +154,7 @@ ps5-dash — payload (ELF) для PS5 с jailbreak: встроенный HTTP-с
     "source": "manual|scan|pm", "signature": "transmission", "pm_id": "transmission-ps5",
     "check": {"type": "http|tcp|none", "port": 9091, "path": "/", "expect": [200, 401]} } ] }
 ```
-`{host}` подставляется браузером (IP, по которому открыта страница) — ссылки работают и на PS5, и с телефона.
+`{host}` is substituted by the browser (the IP the page was opened at) — links work both on the PS5 and from a phone.
 
 ```json
 // signatures.json
@@ -164,62 +164,62 @@ ps5-dash — payload (ELF) для PS5 с jailbreak: встроенный HTTP-с
    "pm_id": "transmission-ps5", "process": "transmission_d", "quiet": false,
    "source": "Transmission-PS5/src/common/ps5tm_common.h" } ] }
 ```
-Статус (runtime, не хранится): `{ "id": "t1", "state": "online|offline|unknown", "latency_ms": 3, "checked_at": 1766180000 }`.
+Status (runtime, not stored): `{ "id": "t1", "state": "online|offline|unknown", "latency_ms": 3, "checked_at": 1766180000 }`.
 
-## 7. Этапы
+## 7. Stages
 
-Тесты на консоли делает **владелец** (агенты консоль не трогают). Для каждого этапа агенты сами прогоняют автотесты и моки в CI и локально; в PR — чек-лист ручной проверки, который владелец отмечает на PS5 FW 12.60. Этап закрыт, когда зелёный CI + отмеченный чек-лист.
+Console tests are done by the **owner** (agents do not touch the console). For each stage agents run autotests and mocks in CI and locally themselves; the PR contains a manual-check checklist that the owner ticks on PS5 FW 12.60. A stage is closed when CI is green + the checklist is ticked.
 
-| M | Объём | Автотесты/моки (агенты) | Размер |
+| M | Scope | Autotests/mocks (agents) | Size |
 |---|---|---|---|
-| M0 каркас | структура, deps.sh (SDK v0.50), build.sh, check-imports, hello-ELF, CI build+tests+release, LICENSE GPL-3.0-or-later, README | CI-сборка, check-imports против allowed-imports.txt, артефакт ELF | S |
-| M1 сервер+статика | HTTP-сервер, incbin, `/api/v1/info`, lock-порт, порт 10000 + fallback, лог, страница feature-теста браузера | хостовая сборка сервера (POSIX), curl-тесты, 50 параллельных запросов, фаззинг парсера запросов, лимиты размера | M |
-| M2 плитки+статус | config.json (атомарно, миграции), CRUD API, health-checker, SSE/polling, UI сетки, D-pad, ru+en | unit C (config, миграции, health), мок-сервер Node для фронта, page-тесты (jsdom/Playwright на хосте), i18n-чекер | L |
-| M3a конвейер сигнатур | §2 M3a: `tools/catalog-scan/` (источники-адаптеры, A–E), `signatures.json`, `signatures-sources.md`, `signatures-review.md` | схема, фикстуры → матчер, юнит-тесты правил, мок-источник для CI без сети, проверка кэша | S–M |
-| M3 скан+идентификация | быстрый/полный скан, probe, «тихие» порты, UI «найдено», спайк pcblist/filedesc | хостовые фейковые сервисы на localhost (HTTP/FTP/telnet/«elfldr», который падает тест, если получил данные), тест таймаутов | M–L |
-| M4 кастомизация | темы/акцент/фон (встроенные+паттерны+загрузка)/размеры/группы/порядок/иконки/язык/интервал, экспорт/импорт | page-тесты настроек, тест загрузки файлов (размер/тип), CREDITS-чекер ассетов, визуальные снимки 1080p/телефон на хосте | M |
-| M5 интеграции/релиз | кнопки PM (§3e), ярлык на главном экране, процессы, запись в payloads.json/icons.json, docs, CHANGELOG | мок PM API (все ответы/ошибки/медленный update), unit сборки param.json, проверка импортов (shortcut-функции только через dlsym) | M |
+| M0 skeleton | structure, deps.sh (SDK v0.50), build.sh, check-imports, hello ELF, CI build+tests+release, LICENSE GPL-3.0-or-later, README | CI build, check-imports against allowed-imports.txt, ELF artifact | S |
+| M1 server+static | HTTP server, incbin, `/api/v1/info`, port lock, port 10000 + fallback, log, browser feature-test page | host build of the server (POSIX), curl tests, 50 parallel requests, request parser fuzzing, size limits | M |
+| M2 tiles+status | config.json (atomic, migrations), CRUD API, health checker, SSE/polling, grid UI, D-pad, ru+en | C unit (config, migrations, health), Node mock server for the front end, page tests (jsdom/Playwright on the host), i18n checker | L |
+| M3a signature pipeline | §2 M3a: `tools/catalog-scan/` (source adapters, A–E), `signatures.json`, `signatures-sources.md`, `signatures-review.md` | schema, fixtures → matcher, rule unit tests, offline mock source for CI, cache check | S–M |
+| M3 scan+identification | quick/full scan, probe, "quiet" ports, "found" UI, pcblist/filedesc spike | host fake services on localhost (HTTP/FTP/telnet/"elfldr" that fails the test if it received data), timeout test | M–L |
+| M4 customization | themes/accent/background (built-in+patterns+upload)/sizes/groups/order/icons/language/interval, export/import | settings page tests, file upload test (size/type), asset CREDITS checker, visual snapshots 1080p/phone on the host | M |
+| M5 integrations/release | PM buttons (§3e), home-screen shortcut, processes, entry in payloads.json/icons.json, docs, CHANGELOG | PM API mock (all responses/errors/slow update), param.json build unit, import check (shortcut functions only via dlsym) | M |
 
-Чек-листы ручной проверки владельцем (PS5, FW 12.60):
-- **M0:** ELF загружается через elfldr 9021 и через PM; появляется уведомление/строка в `/data/ps5-dash/log.txt`; повторная загрузка — сообщение «уже запущен».
-- **M1:** `http://127.0.0.1:10000` открывается в браузере PS5 и `http://<IP>:10000` с телефона; feature-отчёт отправлен в `docs/browser-12.60.json` (кнопкой «Отправить» на странице); при занятом 10000 — переход на 10001 с уведомлением.
-- **M2:** добавить/изменить/удалить плитку с PS5 (D-pad) и с телефона; после перезапуска консоли плитки на месте; остановить/запустить Transmission — точка меняется ≤ интервал+1 с; переключение ru/en.
-- **M3a:** пройти `docs/signatures-review.md` на PS5 12.60 (запустить payload, открыть порт/путь, отметить); проверить, что используемые payload'ы есть в `signatures.json`.
-- **M3:** запустить 4–5 payload'ов (PM, Transmission, HSM, websrv, ftpsrv/etaHEN) → быстрый скан находит и правильно называет; полный скан не роняет консоль и сервисы; elfldr после скана работает (загрузка ELF проходит).
-- **M4:** каждая настройка применяется без перезагрузки; встроенный фон, паттерн и свой загруженный фон на ТВ 1080p/4K и телефоне; экспорт → сброс → импорт возвращает всё.
-- **M5:** у плитки с PM: версия видна, «Обновить» обновляет, «Запустить» запускает offline-payload; при выключенном API PM — понятная подсказка; ярлык создаётся, появляется на главном экране, открывает дашборд, удаляется кнопкой; установка ps5-dash «с нуля» из каталога PM.
+Owner's manual-check checklists (PS5, FW 12.60):
+- **M0:** the ELF loads via elfldr 9021 and via PM; a notification/line appears in `/data/ps5-dash/log.txt`; reloading — an "already running" message.
+- **M1:** `http://127.0.0.1:10000` opens in the PS5 browser and `http://<IP>:10000` from a phone; the feature report is sent to `docs/browser-12.60.json` (by the "Send" button on the page); with 10000 busy — switch to 10001 with a notification.
+- **M2:** add/edit/delete a tile from the PS5 (D-pad) and from a phone; after a console restart the tiles are in place; stop/start Transmission — the dot changes within interval+1 s; ru/en switching.
+- **M3a:** go through `docs/signatures-review.md` on PS5 12.60 (run the payload, open the port/path, tick); check that the payloads in use are in `signatures.json`.
+- **M3:** run 4–5 payloads (PM, Transmission, HSM, websrv, ftpsrv/etaHEN) → the quick scan finds and names them correctly; the full scan does not crash the console and services; elfldr works after a scan (an ELF load goes through).
+- **M4:** every setting applies without a reboot; a built-in background, a pattern and an uploaded custom background on a 1080p/4K TV and a phone; export → reset → import restores everything.
+- **M5:** on a PM tile: the version is visible, "Update" updates, "Launch" launches an offline payload; with the PM API disabled — a clear hint; the shortcut is created, appears on the home screen, opens the dashboard, is removed by the button; installing ps5-dash "from scratch" from the PM catalog.
 
-Параллельно (отдельные `git worktree`, каждый — свой PR на main): после M0 — фронтенд на мок-сервере ‖ C-сервер (M1) ‖ M3a (только хост); в M3 UI «найдено» ‖ сканер на C; M4 почти целиком фронт ‖ M5 интеграции на C.
+In parallel (separate `git worktree`s, each its own PR to main): after M0 — front end on a mock server ‖ C server (M1) ‖ M3a (host only); in M3 the "found" UI ‖ the scanner in C; M4 is almost entirely front end ‖ M5 integrations in C.
 
-## 8. Риски и открытые вопросы
+## 8. Risks and open questions
 
-Риски: урезанный WebKit (решается feature-тестом в M1); probe в «чувствительные» порты (elfldr, отладчики) — только исключения и connect без данных; нагрузка полного скана; конфликт порта; размер ELF (статика gzip, ≤1 МБ); различия FW.
+Risks: a cut-down WebKit (solved by the feature test in M1); probing "sensitive" ports (elfldr, debuggers) — only exceptions and connect without data; load of the full scan; port conflict; ELF size (static gzip, ≤1 MB); FW differences.
 
-Решено (владелец, 2026-12-19, `docs/DECISIONS.md`):
-1. Порт по умолчанию — 10000.
-2. Скан по списку известных портов; список строит конвейер M3a по store-каталогам (ProsperoStore и др.), payloads.json PM и локальным проектам, дальше пополняется вручную; полный скан 1–65535 только по отдельной команде.
-3. Сканируем только саму консоль.
-4. Payload Manager — плитки с кнопками (запустить/обновить) через PM API (§3e).
-5. Ярлык/иконка на главном экране — в v1, временная иконка.
-6. Обязательные сервисы — по результатам M3a.
-7. PIN не нужен.
-8. Лицензия GPL-3.0-or-later.
-9. Консоль тестирует владелец; целевая FW 12.60.
-10. i18n-механизм, языки ru + en.
-11. Фон — загрузка своей картинки + встроенные картинки/паттерны.
+Decided (owner, 2026-12-19, `docs/DECISIONS.md`):
+1. Default port — 10000.
+2. Scan of a list of known ports; the list is built by the M3a pipeline from store catalogs (ProsperoStore etc.), PM payloads.json and local projects, then extended manually; a full 1–65535 scan only on a separate command.
+3. We scan only the console itself.
+4. Payload Manager — tiles with buttons (launch/update) via the PM API (§3e).
+5. Home-screen shortcut/icon — in v1, temporary icon.
+6. Mandatory services — per the M3a results.
+7. No PIN needed.
+8. License GPL-3.0-or-later.
+9. The owner tests the console; target FW 12.60.
+10. i18n mechanism, languages ru + en.
+11. Background — uploading your own picture + built-in pictures/patterns.
 
-Новые вопросы:
-0. Кроме ProsperoStore — какие ещё сторы/каталоги подключить в M3a?
-1. ID тайтла для ярлыка (предлагаю `PSDH10000`-подобный, не пересекающийся с HSM/Leonida) — устраивает, или есть своя схема ID?
-2. Встроенные фото-фоны: Unsplash/Pexels (без атрибуции, но не CC0) допустимы, или только CC0/свои?
-3. Кнопка «Запустить» у уже online-плитки: скрывать совсем или показывать с подтверждением (PM запустит вторую копию)?
-4. Создавать ярлык автоматически при первом запуске или только по кнопке?
+New questions:
+0. Besides ProsperoStore — which other stores/catalogs to connect in M3a?
+1. Title ID for the shortcut (I suggest a `PSDH10000`-like one, not colliding with HSM/Leonida) — acceptable, or do you have your own ID scheme?
+2. Built-in photo backgrounds: Unsplash/Pexels (no attribution, but not CC0) acceptable, or only CC0/own?
+3. The "Launch" button on an already online tile: hide it entirely or show it with a confirmation (PM will launch a second copy)?
+4. Create the shortcut automatically on first start or only by button?
 
-## 9. Принципы репо
+## 9. Repo principles
 
-- PR на `main`, один PR на логическую группу, не стекать.
-- Conventional Commits; `VERSION` вручную не правим — релизный workflow считает версию из коммитов (`feat:` minor, `fix:` patch, `feat!:` major).
-- Коммиты от `xyzroe <i@xyzroe.cc>`; squash-merge `gh pr merge --squash --author-email i@xyzroe.cc`.
-- Workflows только на актуальных major actions (не Node 20): checkout@v7, cache@v6, upload-artifact@v7, setup-node@v7 — перед правкой сверять через `gh api repos/actions/<name>/releases/latest`.
-- Лицензия: GPL-3.0-or-later (решено; переиспользование кода Transmission-PS5).
-- Каждая фича — с тестами (unit для парсеров/сигнатур на хосте, page-тесты фронта на мок-сервере); на консоли проверяет владелец по чек-листу этапа (§7); в PR честно писать, что проверено автотестами, а что ждёт ручной проверки.
+- PRs to `main`, one PR per logical group, do not stack.
+- Conventional Commits; we do not edit `VERSION` by hand — the release workflow computes the version from commits (`feat:` minor, `fix:` patch, `feat!:` major).
+- Commits by `xyzroe <i@xyzroe.cc>`; squash-merge `gh pr merge --squash --author-email i@xyzroe.cc`.
+- Workflows only on current major actions (not Node 20): checkout@v7, cache@v6, upload-artifact@v7, setup-node@v7 — verify before editing via `gh api repos/actions/<name>/releases/latest`.
+- License: GPL-3.0-or-later (decided; reuse of Transmission-PS5 code).
+- Every feature comes with tests (unit for parsers/signatures on the host, front-end page tests on a mock server); the owner checks on the console per the stage checklist (§7); in the PR state honestly what was checked by autotests and what awaits manual checking.

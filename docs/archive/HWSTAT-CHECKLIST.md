@@ -1,22 +1,22 @@
-# HWSTAT-CHECKLIST: проверка страницы «Статус PS5» на консоли
+# HWSTAT-CHECKLIST: checking the "PS5 Status" page on the console
 
-Нужен только `ps5-dash.elf` (probe — та версия, что уже есть, для сверки). Датчики читаются только пока страница открыта.
+Only `ps5-dash.elf` is needed (probe — the version you already have, for comparison). Sensors are read only while the page is open.
 
-1. **Открыть**: запустить ELF, в шапке нажать «Статус PS5». Числа — до 1–2 с, нагрузка ЦП — через 3 с, доли процессов —
-   через 3–6 с. Крестовина проходит по карточкам и прокручивает страницу, ○ возвращает к плиткам.
-2. **В меню PS5, без игры** (с телефона). Ориентир по прогону 12.60: ЦП 43–46 °C, вентилятор ≈10 %, SoC ≈7 Вт,
-   GPU 900 МГц, «Игра не запущена».
-3. **В игре** (с телефона). Ориентир: вентилятор ≈19 %, SoC ≈30 Вт, GPU 1800–2150 МГц, 3,2 ГГц на ядрах, title id верный,
-   память игры несколько ГБ. Свернуть игру: допустимо «Игра не запущена».
-4. **Сверка**: H8–H12, H15, H16 в probe и страница в одной и той же сцене. Допуск: ±2 °C, ±1 % вентилятор, ±10 % мощность.
-   Диски — как в «Настройки → Хранилище» (±1 ГБ); с USB-диском и без него (диск появляется в течение минуты).
-5. **30 минут в игре** с открытой страницей: нет вылетов, рывков, вентилятор не шумит сильнее обычного.
-6. **Закрыть страницу**, подождать 15 с. В логе должна появиться строка
-   `hw: polling stopped after N polls, X ms on average, Y ms at most, period 3 s`. Норма: X ≤ 30; `period 6 s` = тики были медленными.
-7. **Режим покоя** при открытой странице, если консоль из него выходит: после пробуждения нагрузка ЦП сначала «…», без скачков.
-8. **Настройки → Система → «Статус PS5»: Нет** — пункт меню исчезает; «Да» — возвращается.
-9. Если дашборд упал или внизу страницы «Часть датчиков отключена после сбоя»: запустить снова, открыть страницу — остальные
-   датчики работают. «Проверить снова» нажимать, только если готовы к повторному падению.
+1. **Open**: start the ELF, press "PS5 Status" in the header. Numbers within 1–2 s, CPU load after 3 s, process shares
+   after 3–6 s. The D-pad moves through the cards and scrolls the page, ○ returns to the tiles.
+2. **In the PS5 menu, no game** (from a phone). Reference from the 12.60 run: CPU 43–46 °C, fan ≈10 %, SoC ≈7 W,
+   GPU 900 MHz, "No game running".
+3. **In a game** (from a phone). Reference: fan ≈19 %, SoC ≈30 W, GPU 1800–2150 MHz, 3.2 GHz on the cores, title id correct,
+   game memory a few GB. Minimize the game: "No game running" is acceptable.
+4. **Comparison**: H8–H12, H15, H16 in the probe and the page in the same scene. Tolerance: ±2 °C, ±1 % fan, ±10 % power.
+   Drives — as in "Settings → Storage" (±1 GB); with and without a USB drive (the drive appears within a minute).
+5. **30 minutes in a game** with the page open: no crashes, stutters, the fan is not louder than usual.
+6. **Close the page**, wait 15 s. The log should show the line
+   `hw: polling stopped after N polls, X ms on average, Y ms at most, period 3 s`. Normal: X ≤ 30; `period 6 s` = the ticks were slow.
+7. **Rest mode** with the page open, if the console wakes from it: after waking, CPU load is first "…", without jumps.
+8. **Settings → System → "PS5 Status": No** — the menu item disappears; "Yes" — it comes back.
+9. If the dashboard crashed or at the bottom of the page "Some sensors were disabled after a failure": launch again, open the page — the other
+   sensors work. Press "Check again" only if you are ready for another crash.
 
-**Прислать**: `/data/ps5-dash/log/ps5-dash.log` (строки `hw:`), снимки страницы в меню и в игре, файлы
-`/data/ps5-dash/hw-skip.txt` и `hw-inflight.txt`, если они есть. В логе нет серийников, title id и имён процессов.
+**Send**: `/data/ps5-dash/log/ps5-dash.log` (lines `hw:`), screenshots of the page in the menu and in a game, the files
+`/data/ps5-dash/hw-skip.txt` and `hw-inflight.txt`, if present. The log has no serial numbers, title ids or process names.

@@ -1,25 +1,25 @@
-# RECOG4: проверка распознавания на PS5 12.60
+# RECOG4: checking recognition on the PS5 12.60
 
-Перед тестом ничего удалять не нужно: старый `state.json` подхватится, имена обновятся первым же сканом (≤ 1 мин).
+Nothing needs to be deleted before the test: the old `state.json` is picked up, the names are updated by the very first scan (≤ 1 min).
 
-## Что проверить
-| # | Сервис запущен | Ожидается |
+## What to check
+| # | Service running | Expected |
 |---|---|---|
-| 1 | Kraken Mount | Плитка «Kraken Mount» → `:8097` (раньше «Неизвестный сервис :8097») |
-| 2 | Transmission | Одна плитка Transmission → `:9091`. Отдельной неизвестной `:9092` больше нет; порт 9092 отдаётся в `tile.links` (кнопку в интерфейсе делает ux4) |
-| 3 | Transmission: остановить только демон, менеджер оставить | Плитка остаётся и ведёт на `:9092` (страница настроек) |
-| 4 | LiveShell | Плитка LiveShell → `:9050`. **Запустить полный скан: LiveShell должен продолжать работать.** Раньше полный скан его останавливал: 9049 — это его порт остановки, хватает одного подключения |
-| 5 | ShadowMount+ вместо Kraken Mount | Плитка «ShadowMountPlus» → `:10101` |
-| 6 | Web File Manager, HSM, Leonida, Payload Manager | Плитки на месте, как раньше |
-| 7 | Показ неизвестных включён | `:9295` называется «Remote Play (системный)»; у остальных имя из title/баннера; «Возможно, X (:порт)» — совпал только порт |
-| 8 | Любые другие payload'ы с веб-страницей | Плитка с именем; если нет — прислать данные ниже |
+| 1 | Kraken Mount | Tile "Kraken Mount" → `:8097` (previously "Unknown service :8097") |
+| 2 | Transmission | A single Transmission tile → `:9091`. There is no separate unknown `:9092` any more; port 9092 is given in `tile.links` (the UI button is made by ux4) |
+| 3 | Transmission: stop only the daemon, keep the manager | The tile stays and leads to `:9092` (the settings page) |
+| 4 | LiveShell | LiveShell tile → `:9050`. **Run a full scan: LiveShell must keep working.** Previously a full scan stopped it: 9049 is its stop port, a single connection is enough |
+| 5 | ShadowMount+ instead of Kraken Mount | Tile "ShadowMountPlus" → `:10101` |
+| 6 | Web File Manager, HSM, Leonida, Payload Manager | Tiles are in place, as before |
+| 7 | Showing unknowns is on | `:9295` is called "Remote Play (system)"; the others get a name from the title/banner; "Possibly X (:port)" — only the port matched |
+| 8 | Any other payloads with a web page | A tile with a name; if not — send the data below |
 
-Пока работает Kraken Mount, порта ShadowMount+ в списке **не будет**: Kraken Mount отвечает по API ShadowMount+ на `:8097` и на
-`127.0.0.1:10101`; второй адрес доступен только самой консоли, а ps5-dash по решению от 2026-12-20 loopback не сканирует.
+While Kraken Mount is running, the ShadowMount+ port will **not be** in the list: Kraken Mount answers on ShadowMount+'s API at `:8097` and at
+`127.0.0.1:10101`; the second address is reachable only by the console itself, and by the 2026-12-20 decision ps5-dash does not scan loopback.
 
-Если 9049 был закреплён (`man:u4` в логе 189170e), плитка останется без проверки состояния; её можно удалить.
+If 9049 was pinned (`man:u4` in the 189170e log), the tile stays without a status check; it can be deleted.
 
-## Что прислать
-1. `http://<ip>:10000/api/v1/state` (сохранить как JSON) после полного скана, с запущенными сервисами.
+## What to send
+1. `http://<ip>:10000/api/v1/state` (save as JSON) after a full scan, with the services running.
 2. `/data/ps5-dash/log/ps5-dash.log`.
-3. Для неопознанного: название payload'а и что открывается на его порту. Поле `discovery.title` уже есть в state.
+3. For an unidentified one: the payload's name and what opens on its port. The `discovery.title` field is already in state.

@@ -19,7 +19,7 @@ export function makeState(scenario = 'normal') {
   const tiles = scenario === 'empty' ? [] : [
     tile('man:u1', { en: 'Payload Manager', ru: 'Payload Manager' }, 8084, 'online'),
     tile('man:u2', { en: 'Transmission' }, 9091, 'online'),
-    tile('man:u3', { en: 'FTP server', ru: 'FTP-сервер' }, 2121, 'offline'),
+    tile('man:u3', { en: 'FTP server', ru: 'FTP server (ru)' }, 2121, 'offline'),
   ];
   if (scenario === 'discovery' || scenario === 'merged') {
     const d = (id, name, port, extra) => ({ ...tile(id, name, port, 'online'), kind: name ? 'service' : 'unknown', order: 1000 + port,
@@ -41,9 +41,9 @@ export function makeState(scenario = 'normal') {
     const add = (id, name, port, state, o = {}) => { const man = id.startsWith('man:'); const t = { ...tile(id, name, port, state), kind: man ? 'manual' : name ? 'service' : 'unknown', ...o,
       actions: { open: true, launch: state === 'offline', stop: false, hide: !man, delete: man, ...(o.actions || {}) }, order: tiles.length }; t.discovery = { port, kind: 'http', inactive: false, present: true, title: null }; tiles.push(t); };
     add('sig:pldmgr', { en: 'Payload Manager' }, 8084, 'online'); add('sig:transmission', { en: 'Transmission' }, 9091, 'online', { actions: { stop: true }, pm_icon: '/icon/pm/k1.png' });
-    add('sig:ftpsrv', { en: 'FTP server', ru: 'FTP-сервер' }, 2121, 'offline'); add('sig:wfm', { en: 'PS5 Web File Manager with a long name' }, 8080, 'online', { actions: { stop: true } });
+    add('sig:ftpsrv', { en: 'FTP server', ru: 'FTP server (ru)' }, 2121, 'offline'); add('sig:wfm', { en: 'PS5 Web File Manager with a long name' }, 8080, 'online', { actions: { stop: true } });
     add('sig:hsm', { en: 'Home Screen Manager' }, 8888, 'offline', { pm_icon: '/icon/pm/k1.png' }); add('sig:elfldr', { en: 'elfldr' }, 9021, 'online');
-    add('sig:garlic', { en: 'Garlic SaveMgr' }, 8082, 'online', { actions: { stop: true } }); add('man:u1', { en: 'NAS', ru: 'Хранилище' }, 5000, 'online', { groupId: 'g1' });
+    add('sig:garlic', { en: 'Garlic SaveMgr' }, 8082, 'online', { actions: { stop: true } }); add('man:u1', { en: 'NAS', ru: 'Storage (ru)' }, 5000, 'online', { groupId: 'g1' });
     add('sig:jelly', { en: 'Jellyfin' }, 8096, 'checking', { groupId: 'g1' });
     add('unk:9050', null, 9050, 'online'); add('unk:8123', null, 8123, 'online');
     add('sig:klog', { en: 'klogsrv' }, 3232, 'online', { hidden: true }); add('unk:7000', null, 7000, 'online', { hidden: true });
@@ -53,7 +53,7 @@ export function makeState(scenario = 'normal') {
     etag: 'W/"s1-c1"', config_rev: 1,
     server: { app: 'ps5-dash', version: 'mock', platform: 'host', port: 10000, base_port: 10000, fallback_port: false, took_over: false, uptime: 1, dev_mode: false, config_readonly: false, signatures: 73, host_ip: '192.168.1.50', network: true, repo: 'https://github.com/xyzroe/ps5_dash' },
     settings: { port: 10000, lang: 'auto', theme: 'dark', accent: '#4f8cff', tile_size: 'm', background: { kind: 'color', value: '', fit: 'cover', dim: 0.4, scale: 100 }, header_color: 'auto', icon_source: 'pm', health_interval_s: 5, scan_interval_s: 60, show_offline: true, hw_enabled: true, scan: { extra_ports: [], exclude_ports: [] } },
-    groups: scenario === 'demo' ? [{ id: 'g1', name: { en: 'Media', ru: 'Медиа' }, order: 0, collapsed: false }] : [], tiles, scan: { available: true, status: 'idle', mode: null, done: 0, total: 0, found: 0, new: 0 }, shortcut: { titleId: 'DASH10000', state: 'installed', present: true, port: 10000, ip: '192.168.1.50', deeplink: 'http://192.168.1.50:10000/', error: null, hung: false, at: 1 },
+    groups: scenario === 'demo' ? [{ id: 'g1', name: { en: 'Media', ru: 'Media (ru)' }, order: 0, collapsed: false }] : [], tiles, scan: { available: true, status: 'idle', mode: null, done: 0, total: 0, found: 0, new: 0 }, shortcut: { titleId: 'DASH10000', state: 'installed', present: true, port: 10000, ip: '192.168.1.50', deeplink: 'http://192.168.1.50:10000/', error: null, hung: false, at: 1 },
     pldmgr: ['pm', 'merged', 'demo'].includes(scenario) ? { checked: true, available: true, error: null, tasks: [] }
       : { checked: true, available: false, error: scenario === 'pmoff' ? 'pm_api_disabled' : 'pm_unavailable', tasks: [] },
     media: { patterns: [['dots', 24], ['grid', 40], ['hex', 56]].map(([n, z]) => ({ name: n, url: `/bg/p/${n}.svg`, w: z, h: z })), backgrounds: [], icons: [],

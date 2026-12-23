@@ -358,7 +358,7 @@
    ],
    "title_evidence": [
     {
-     "title": "App Title — Настройки",
+     "title": "App Title — Settings",
      "file": "assets/index.html:1"
     }
    ]
@@ -8487,7 +8487,7 @@
     {
      "port": 8086,
      "file": "README.ru.md:208",
-     "snippet": "3. Откройте **`http://<IP-PS5>:8086`** в браузере (адрес также показывает уведомление вверху слева на ТВ).",
+     "snippet": "3. Open **`http://<IP-PS5>:8086`** in the browser (the address is also shown in a notification at the top left on the TV).",
      "rule": "url-local",
      "confidence": "high"
     },
@@ -11250,7 +11250,7 @@
     {
      "port": 7777,
      "file": "README.md:1272",
-     "snippet": "4. Откройте в браузере на той же локальной сети адрес `http://<PS5-IP>:7777/`.",
+     "snippet": "4. Open `http://<PS5-IP>:7777/` in a browser on the same local network.",
      "rule": "url-local",
      "confidence": "medium"
     }

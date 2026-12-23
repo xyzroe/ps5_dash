@@ -1,16 +1,16 @@
-# ux4 — проверка на PS5 (12.60)
-Загрузить `build/ps5-dash.elf` поверх старой сборки (настройки остаются).
-- [ ] 1. Старые плитки на месте, в том числе бывшие закреплённые; имена, группы и иконки не изменились. Слов «закрепить/открепить» нет нигде.
-- [ ] 2. У всех плиток одинаковый вид: иконка, имя, статус, «Запустить» или «Завершить» (если payload известен) и «Ещё».
-      Иконка из Payload Manager видна сразу у найденных сервисов (через несколько секунд после старта).
-- [ ] 3. «Ещё» (или □): Открыть, Запустить/Завершить, Изменить, Переместить, Скрыть; у добавленных вручную — Удалить.
-- [ ] 4. Скрыть плитку → ✕ подтвердить → её нет. Настройки → Плитки → «Скрытые плитки» → «Вернуть» → снова на главной.
-- [ ] 5. Настройки → «Полный поиск» → найденные без имени — в группе «Нераспознанные» внизу. «Ещё» → «Изменить» → сменить
-      только страницу или иконку → сохранить: имя прежнее. Дать имя → плитка переходит к остальным.
-- [ ] 6. В форме правки «Дополнительно» → «Отменить мои правки» возвращает исходный вид.
-- [ ] 7. Переместить: стрелки двигают, ✕ сохраняет, ○ возвращает как было.
-- [ ] 8. Нигде нет «мс», адреса на плитке, карточки Payload Manager; его статус — строка в «О программе».
-- [ ] 9. Настройки → «Данные и обслуживание»: «Переустановить» такого же вида и в том же столбце, что и другие кнопки.
-- [ ] 10. Подвал: «Created with ♥ by xyzroe © 2026 GPL-3.0» и «GitHub».
-- [ ] 11. Крестовина: на главной и в настройках доступны все кнопки; ○ закрывает окно, из настроек — на главную, на главной — выход.
-- [ ] 12. Телефон: кнопки шапки с подписями; удержать плитку и перетащить.
+# ux4 — PS5 check (12.60)
+Load `build/ps5-dash.elf` over the old build (settings stay).
+- [ ] 1. The old tiles are in place, including the formerly pinned ones; names, groups and icons did not change. The words "pin/unpin" are nowhere to be seen.
+- [ ] 2. All tiles look the same: icon, name, status, "Launch" or "Stop" (if the payload is known) and "More".
+      The Payload Manager icon is visible right away on discovered services (a few seconds after start).
+- [ ] 3. "More" (or □): Open, Launch/Stop, Edit, Move, Hide; for manually added ones — Delete.
+- [ ] 4. Hide a tile → ✕ confirm → it is gone. Settings → Tiles → "Hidden tiles" → "Restore" → back on the home page.
+- [ ] 5. Settings → "Full search" → discovered ones without a name are in the "Unrecognized" group at the bottom. "More" → "Edit" → change
+      only the page or the icon → save: the name stays the same. Give it a name → the tile moves to the others.
+- [ ] 6. In the edit form "Advanced" → "Discard my edits" returns the original look.
+- [ ] 7. Move: arrows move, ✕ saves, ○ returns it to how it was.
+- [ ] 8. Nowhere is there "ms", an address on the tile, or Payload Manager cards; its status is a line in "About".
+- [ ] 9. Settings → "Data and maintenance": "Reinstall" looks the same and is in the same column as the other buttons.
+- [ ] 10. Footer: "Created with ♥ by xyzroe © 2026 GPL-3.0" and "GitHub".
+- [ ] 11. D-pad: all buttons are reachable on the home page and in settings; ○ closes the window, from settings — to the home page, on the home page — exit.
+- [ ] 12. Phone: header buttons with labels; hold a tile and drag.
