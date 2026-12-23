@@ -77,7 +77,8 @@ curl -fs "$U/api/v1/state" | grep -q 'latest_version\|update_available\|updatabl
 waitfor ftp-icon "tile $FTP 't[\"pm_icon\"]'" /icon/pm/kftp.png
 [ "$(tile $RUN 't["pm_icon"]')" = None ] || fail unsafe-icon-refused
 [ -f run-data/cache/icons/kftp.png ] || fail icon-cached-on-disk
-curl -fs "$U/icon/pm/kftp.png" | head -c 4 | grep -q PNG || fail icon-served
+icon_head=$(curl -fs "$U/icon/pm/kftp.png" | od -An -c -N4 || true)  # no early-closing pipe: SIGPIPE + pipefail made this flaky
+case "$icon_head" in *P*N*G*) ;; *) fail icon-served ;; esac
 [ "$(code "$U/icon/pm/..%2Fconfig.json")" = 404 ] && [ "$(code "$U/icon/pm/x.exe")" = 404 ] || fail icon-path-guard
 # catalog for the binding picker
 [ "$(curl -fs "$U/api/v1/pm/catalog" | jq_ '[p["id"] for p in d["payloads"]]')" = "['ftpsrv', 'runner', 'other']" ] || fail catalog
