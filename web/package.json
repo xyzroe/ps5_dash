@@ -7,7 +7,7 @@
     "build": "make -C .. web",
     "dev": "node test/mock-server.mjs --watch",
     "typecheck": "tsc --noEmit -p .",
-    "test": "tsc --noEmit -p . && node --test --test-force-exit --test-timeout=30000 test/ && node ../tools/i18n-check.mjs ."
+    "test": "tsc --noEmit -p . && node --test --test-force-exit --test-timeout=30000 test/*.test.mjs && node ../tools/i18n-check.mjs ."
   },
   "devDependencies": {
     "esbuild": "0.28.2",
