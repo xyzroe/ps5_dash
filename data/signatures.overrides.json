@@ -1043,16 +1043,18 @@
    "ports": [
     {
      "port": 9091,
-     "proto": "tcp"
+     "proto": "tcp",
+     "process": "^transmission_d"
     },
     {
      "port": 9092,
      "proto": "tcp",
      "path": "/",
      "name": {
-      "en": "Settings (service page)",
-      "ru": "Настройки (служебная страница)"
-     }
+      "en": "Settings",
+      "ru": "Настройки"
+     },
+     "process": "^transmission\\.elf"
     }
    ],
    "kind": "http",
@@ -1074,7 +1076,8 @@
     "process": "^transmission"
    },
    "note": "9091 = web UI (RPC answers 409 + X-Transmission-Session-Id), 9092 = settings page of the manager: src/ps5tm_cfg.h:39, README.md:33, title src/manager/page/index.html:4; both seen open on 12.60 (docs/console-logs). If 9092 is busy the next free port is used (README.md:130): found by title",
-   "verified": true
+   "verified": true,
+   "id": "transmission"
   },
   "FAKE99261": {
    "ports": [
@@ -1608,14 +1611,21 @@
    },
    "confidence": "high",
    "verified": true,
-   "note": "quer3q/kraken-mount src/web.rs:15 PORT=8097, src/ui.html:6 title, ps5/entry.c:7 process name; port 8097 (HTTP 200) seen on 12.60. The ShadowMount+ API copy is bound to 127.0.0.1:10101 only (src/web.rs:413,471) and cannot be seen on the console address",
+   "note": "quer3q/kraken-mount src/web.rs:15 PORT=8097, src/ui.html:6 title, ps5/entry.c:7 process name; port 8097 (HTTP 200) seen on 12.60. The ShadowMount+ API copy is bound to 127.0.0.1:10101 only (src/web.rs:413,471) and cannot be seen on the console address recog5: the page / is always gzip (src/web.rs:24 UI_TYPE), so its title cannot be read; /kraken.appcache is plain text (src/web.rs:534). pm_id from the release payloads.json (ps5/make-payloads-json.sh:54)",
    "match": {
     "titles": [
      "^Kraken Mount"
     ],
     "title_strong": true,
-    "process": "^kraken-mount"
-   }
+    "process": "^kraken-mount",
+    "http": {
+     "path": "/kraken.appcache",
+     "status": 200,
+     "body": "^CACHE MANIFEST",
+     "strong": true
+    }
+   },
+   "pm_id": "kraken-mount"
   },
   "zftpd": {
    "kind": "http",

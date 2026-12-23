@@ -8,7 +8,6 @@ export type CheckType = 'http' | 'none';
 export interface Check { type: CheckType; port: number; path: string; expect: number[] }
 
 /** another open web port of the same service (signature child port, e.g. Transmission 9092) */
-export interface TileLink { port: number; url: string; name: LangMap | null }
 
 export interface Tile {
   id: string;
@@ -36,8 +35,6 @@ export interface Tile {
   pm?: TilePm | null;
   /** the payload's icon from Payload Manager, cached by the server (/icon/pm/<key>.<ext>), null if none */
   pm_icon?: string | null;
-  /** child ports of the service that a browser can open; shown as link buttons on the tile */
-  links?: TileLink[];
 }
 export interface PmSlot { slot: string; kind: string }
 export interface TilePm { id: string; known: boolean; installed: boolean; error: string | null; task: 'launch' | null; slots: PmSlot[] }

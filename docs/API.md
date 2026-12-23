@@ -160,9 +160,15 @@ Details, thresholds, protection: `docs/HW-STATUS-SPEC.md`. Host builds answer wi
   page title, `X-App-Name`, auth realm, JSON `name`, metrics, `Server`, FTP/SSH banner - else "Maybe X (:port)" when only
   the port fits signature `guess`) is present while the scanner knows the service; `inactive`: no
   edits and not seen for 24 h (the UI shows it only if it can be launched); forgotten after 7 days.
-- `links` (every tile): `[{"port", "url", "name"}]` = other open web ports of the same service ("child ports", signature
-  `ports[1..]`), e.g. Transmission: tile :9091, link :9092 "Settings". They get no tile of their own. If only a child
-  port is open, the tile itself points at it.
+- One tile per port (recog5): a service with several ports gets a tile for each. The signature's first port is
+  `sig:<id>`, every further port `sig:<id>:<port>` (e.g. Transmission: `sig:transmission` = web UI :9091, process
+  `transmission_d.elf`; `sig:transmission:9092` = settings page, process `Transmission.elf`, name
+  "Transmission — Settings"). Each port has its own health check, `pm_id`, and its own process for stop/status
+  (signature `ports[].process` / `ports[].pm_id` / `ports[].name`, else the signature's). There is no `links` field
+  any more.
+- A hand-made tile (`man:*`) on a recognised port takes the signature's name, icon and `pm_id` while its name is a
+  placeholder ("Service :<port>", "Maybe X (:<port>)", the unknown page title); a found tile whose port is already
+  covered by a stored tile is not listed twice.
 - `server.signatures`: exact number of signatures loaded (all confidence levels). It is a diagnostic number, not the
   number of services that can be recognised without doubt.
 - `scan.status`: `idle` | `running`.

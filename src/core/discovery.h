@@ -50,8 +50,9 @@ int disc_ignored_port(int port, int kind, const char *sig);
 int disc_overlay(const cfg_tile_t *raw, cfg_tile_t *out, disc_meta_t *meta);
 /* found tile (as disc_tiles builds it) by id; 1 if found */
 int disc_get(const cfg_t *c, const char *id, cfg_tile_t *out, disc_meta_t *meta);
-/* writes the "links" array: open child ports of signature `sig` ({port, url, name}); [] if none */
-void disc_links_json(jbuf_t *j, const char *sig, int main_port);
+/* 1 = a tile name the user never chose ("Service :<port>", "Maybe X (:<port>)", the unknown page title, empty):
+   a hand-made tile with such a name takes the recognised signature's name */
+int disc_placeholder_name(const char *name, int port, const char *title);
 /* host tests: run one scan synchronously (no thread needed); returns the number of found services */
 int disc_scan_now(int full);
 #endif
