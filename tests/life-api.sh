@@ -76,7 +76,7 @@ for i in $(seq 100); do [ -f stubborn.ready ] && break; sleep 0.1; done; [ -f st
 waitstate relaunch online 5
 # ---- ignores SIGTERM: 202, "stopping", SIGKILL after the grace time, result by SSE ----
 kill -0 $LAST 2>/dev/null && echo "stubborn pid $LAST alive before stop" || echo "stubborn pid $LAST DEAD before stop"; sleep 0.5
-SR=$(post "tiles/$TR/stop"); printf '%s' "$SR" | grep -q '"stopping":true} 202' || { echo "stop response: $SR"; grep -E "stubborn|stop" log.txt 2>/dev/null | tail -5; fail slow-stop-202; }
+SR=$(post "tiles/$TR/stop"); printf '%s' "$SR" | grep -q '"stopping":true} 202' || { echo "stop response: $SR"; echo "--- lifecycle log"; find . -name "*.log" -exec grep -h "lifecycle:" {} + | tail -12; cat stderr.txt | tail -5; fail slow-stop-202; }
 [ "$(state)" = stopping ] || fail "stopping: $(state)"
 post "tiles/$TR/stop" | grep -q '"busy".* 409' || fail stop-busy
 waitstate slow-stop offline 6
