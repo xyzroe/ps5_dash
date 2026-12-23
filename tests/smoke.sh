@@ -12,7 +12,7 @@ for i in $(seq 50); do curl -fs "http://127.0.0.1:$PORT/api/v1/info" >/dev/null 
 U="http://127.0.0.1:$PORT"
 curl -fs "$U/api/v1/info" | grep -q '"app":"ps5-dash-probe"' || fail info
 curl -fs "$U/" | grep -q 'ps5-dash' || fail hello
-curl -fs "$U/probe" | grep -q 'Запустить всё' || fail probe-page
+curl -fs "$U/probe" | grep -q 'Run all' || fail probe-page
 [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$U/probe/api/run?id=S1")" = 403 ] || fail csrf
 H='X-PS5Dash-Request: 1'
 curl -fs -X POST -H "$H" "$U/probe/api/run?id=S1" | grep -q '"status":"SKIP"' || fail run-s1

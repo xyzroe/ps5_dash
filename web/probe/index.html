@@ -31,62 +31,62 @@ table{border-collapse:collapse;font-size:17px}td{padding:3px 12px 3px 0;vertical
 textarea,input[type=text]{font:inherit;font-size:18px;background:#0c0f15;color:#e8edf5;border:1px solid #3a4458;border-radius:8px;padding:8px;width:90%}
 </style></head><body>
 <h1>ps5-dash probe <span class="muted small" id="ver"></span></h1>
-<p class="muted small">Спайки M0. Нажмите «Запустить всё», затем пройдите S4/S6 и оставьте страницу открытой ≥10 мин (S5).
-Ответы сохраняются на консоли автоматически; отчёт можно скачать с любого устройства.</p>
+<p class="muted small">M0 spikes. Press “Run all”, then go through S4/S6 and leave the page open for ≥10 min (S5).
+Answers are saved on the console automatically; the report can be downloaded from any device.</p>
 <div class="card">
-  <button class="primary" id="run-all">Запустить всё</button>
-  <a class="btn" id="dl" href="/probe/report.json?download=1">Скачать отчёт</a>
-  <button id="show">Показать отчёт</button>
-  <button id="reset">Сбросить результаты</button>
+  <button class="primary" id="run-all">Run all</button>
+  <a class="btn" id="dl" href="/probe/report.json?download=1">Download report</a>
+  <button id="show">Show report</button>
+  <button id="reset">Reset results</button>
   <div class="small muted" id="saved"></div>
   <pre id="report-view" style="display:none"></pre>
 </div>
 
-<div class="card"><h2>Сервер: S1, S2, S8</h2><div id="srv"></div>
+<div class="card"><h2>Server: S1, S2, S8</h2><div id="srv"></div>
 <div class="row small">S8 catalog id: <input type="text" id="pm-id" value="ps5-dash" style="width:240px"></div></div>
 
-<div class="card"><h2>S3 — возможности WebKit</h2>
+<div class="card"><h2>S3 — WebKit features</h2>
 <table id="s3-auto"></table>
-<p class="small muted">Эталоны — отметьте, как выглядит:</p>
+<p class="small muted">Reference checks — mark how it looks:</p>
 <div class="row"><div id="v-grid"><div></div><div></div><div></div></div>
-  <span class="small">Три синих квадрата <b>в одну строку</b>?</span> <span data-q="grid"></span></div>
+  <span class="small">Three blue squares <b>in one row</b>?</span> <span data-q="grid"></span></div>
 <div class="row"><div id="v-gap"><div></div><div></div><div></div></div>
-  <span class="small">Между зелёными квадратами <b>заметные промежутки</b>?</span> <span data-q="flex_gap"></span></div>
-<div class="row"><div id="v-var"></div><span class="small">Полоса <b>оранжевая</b> (не красная)?</span> <span data-q="css_vars"></span></div>
-<div class="row"><img id="v-fit" alt=""><span class="small">Картинка заполнена <b>без искажения</b> (круг, не овал)?</span> <span data-q="object_fit"></span></div>
-<div class="row small">Выбор файла: <input type="file" id="v-file"> <span id="v-file-res" class="muted"></span>
-  <span class="small">Диалог выбора файла открылся?</span> <span data-q="file_dialog"></span></div>
+  <span class="small"><b>Visible gaps</b> between the green squares?</span> <span data-q="flex_gap"></span></div>
+<div class="row"><div id="v-var"></div><span class="small">Is the bar <b>orange</b> (not red)?</span> <span data-q="css_vars"></span></div>
+<div class="row"><img id="v-fit" alt=""><span class="small">Image fills the box <b>without distortion</b> (circle, not oval)?</span> <span data-q="object_fit"></span></div>
+<div class="row small">File picker: <input type="file" id="v-file"> <span id="v-file-res" class="muted"></span>
+  <span class="small">Did the file dialog open?</span> <span data-q="file_dialog"></span></div>
 </div>
 
-<div class="card"><h2>S4 — коды клавиш</h2>
-<p class="small muted">Нажмите «Начать», затем нажимайте кнопку, которую просит страница (10 с на каждую, потом пропуск).</p>
-<button id="s4-start">Начать</button> <span class="keyq" id="s4-q"></span>
+<div class="card"><h2>S4 — key codes</h2>
+<p class="small muted">Press “Start”, then press the button the page asks for (10 s each, then it is skipped).</p>
+<button id="s4-start">Start</button> <span class="keyq" id="s4-q"></span>
 <table id="s4-tab"></table><pre id="s4-log"></pre>
-<h3>S4 — Тачпад (нажмите)</h3>
-<p class="small muted">Нажмите «Тачпад: начать», затем в течение 6 секунд НАЖМИТЕ на тачпад (клик по сенсорной панели) 1–2 раза.
-Записываются все события страницы; список попадёт в отчёт (s4.touchpad).</p>
-<button id="s4-touch">Тачпад: начать</button> <span class="keyq" id="s4-touch-q"></span><pre id="s4-touch-log"></pre></div>
+<h3>S4 — Touchpad (press)</h3>
+<p class="small muted">Press “Touchpad: start”, then within 6 seconds PRESS the touchpad (click the touch panel) 1–2 times.
+All page events are recorded; the list goes into the report (s4.touchpad).</p>
+<button id="s4-touch">Touchpad: start</button> <span class="keyq" id="s4-touch-q"></span><pre id="s4-touch-log"></pre></div>
 
-<div class="card"><h2>S5 — SSE (≥10 мин и rest mode)</h2>
+<div class="card"><h2>S5 — SSE (≥10 min and rest mode)</h2>
 <div id="s5" class="small"></div>
-<p class="small muted">Оставьте страницу открытой ≥10 мин. Для rest mode: усыпите консоль на 1–2 мин, разбудите, вернитесь сюда.</p>
-<span class="small">После rest mode события снова идут?</span> <span data-q="sse_after_rest"></span></div>
+<p class="small muted">Leave the page open for ≥10 min. For rest mode: put the console to sleep for 1–2 min, wake it, come back here.</p>
+<span class="small">Do events resume after rest mode?</span> <span data-q="sse_after_rest"></span></div>
 
-<div class="card"><h2>S6 — ярлык на главном экране (DASH10000)</h2>
-<button data-sc="create">Создать</button><button data-sc="open">Открыть</button><button data-sc="remove">Удалить</button><button data-sc="status">Статус</button>
+<div class="card"><h2>S6 — home-screen shortcut (DASH10000)</h2>
+<button data-sc="create">Create</button><button data-sc="open">Open</button><button data-sc="remove">Remove</button><button data-sc="status">Status</button>
 <div id="s6"></div>
-<div class="row small">Ярлык появился на главном экране? <span data-q="shortcut_visible"></span></div>
-<div class="row small">По ярлыку открылся дашборд? <span data-q="shortcut_opens"></span></div>
-<div class="row small">После «Удалить» ярлык исчез? <span data-q="shortcut_removed"></span></div></div>
+<div class="row small">Did the shortcut appear on the home screen? <span data-q="shortcut_visible"></span></div>
+<div class="row small">Did the shortcut open the dashboard? <span data-q="shortcut_opens"></span></div>
+<div class="row small">Did the shortcut disappear after “Remove”? <span data-q="shortcut_removed"></span></div></div>
 
 <div id="hw"></div>
-<div class="card"><h2>Чек-лист</h2>
-<div class="row small">Прошивка: <input type="text" id="fw" value="12.60" style="width:120px"></div>
-<div class="row small">ELF загрузился через elfldr (:9021)? <span data-q="load_elfldr"></span></div>
-<div class="row small">ELF загрузился через Payload Manager? <span data-q="load_pm"></span></div>
-<div class="row small">Повторная загрузка — осталась одна копия (страница работает, порт тот же)? <span data-q="single_instance"></span></div>
-<div class="row small">Страница открывается с телефона? <span data-q="phone_opens"></span></div>
-<div class="row small">Заметки:<br><textarea id="notes" rows="3"></textarea></div></div>
+<div class="card"><h2>Checklist</h2>
+<div class="row small">Firmware: <input type="text" id="fw" value="12.60" style="width:120px"></div>
+<div class="row small">Did the ELF load via elfldr (:9021)? <span data-q="load_elfldr"></span></div>
+<div class="row small">Did the ELF load via Payload Manager? <span data-q="load_pm"></span></div>
+<div class="row small">Reloading — only one copy remains (page works, same port)? <span data-q="single_instance"></span></div>
+<div class="row small">Does the page open from a phone? <span data-q="phone_opens"></span></div>
+<div class="row small">Notes:<br><textarea id="notes" rows="3"></textarea></div></div>
 <script>
 (function () {
 'use strict';
@@ -116,7 +116,7 @@ function save() {
     saveTimer = null;
     S.fw = $('fw').value; S.notes = $('notes').value; S.saved = new Date().toISOString();
     xhr('POST', '/probe/api/client?slot=' + (isPS5 ? 'ps5' : 'other'), JSON.stringify(S), function (st) {
-      $('saved').textContent = st === 200 ? 'Сохранено ' + new Date().toLocaleTimeString() : 'Не сохранено (HTTP ' + st + ')';
+      $('saved').textContent = st === 200 ? 'Saved ' + new Date().toLocaleTimeString() : 'Not saved (HTTP ' + st + ')';
     });
   }, 800);
 }
@@ -126,7 +126,7 @@ function initQuestions() {
   var qs = document.querySelectorAll('[data-q]');
   for (var i = 0; i < qs.length; i++) (function (el) {
     var k = el.getAttribute('data-q');
-    el.innerHTML = '<button class="yes">Да</button><button class="no">Нет</button>';
+    el.innerHTML = '<button class="yes">Yes</button><button class="no">No</button>';
     var y = el.children[0], n = el.children[1];
     function set(v) { S.answers[k] = v; y.className = 'yes' + (v === true ? ' on' : ''); n.className = 'no' + (v === false ? ' on' : ''); save(); }
     y.onclick = function () { set(true); };
@@ -135,20 +135,20 @@ function initQuestions() {
 }
 
 /* ---- server spikes ---- */
-var SRV = [['S1', 'Процессы (sysctl KERN_PROC)'], ['S2a', 'Сокеты процессов (KERN_PROC_FILEDESC)'],
-           ['S2b', 'TCP pcblist (LISTEN-порты)'], ['S8', 'Payload Manager info/status']];
+var SRV = [['S1', 'Processes (sysctl KERN_PROC)'], ['S2a', 'Process sockets (KERN_PROC_FILEDESC)'],
+           ['S2b', 'TCP pcblist (LISTEN ports)'], ['S8', 'Payload Manager info/status']];
 function srvRow(id, title) {
   return '<div class="row" id="row-' + id + '"><span class="st WAIT" id="st-' + id + '">—</span><b>' + id + '</b> ' + esc(title) +
-    ' <span class="small muted" id="ms-' + id + '"></span> <button data-run="' + id + '">Запустить</button>' +
+    ' <span class="small muted" id="ms-' + id + '"></span> <button data-run="' + id + '">Run</button>' +
     '<pre id="out-' + id + '" style="display:none"></pre></div>';
 }
 function summary(id, d) {
   if (!d) return '';
   try {
-    if (id === 'S1') return d.count + ' процессов: ' + d.procs.map(function (p) { return p.name; }).join(', ');
-    if (id === 'S2a') return d.inet_sockets + ' inet-сокетов из ' + d.socket_entries + ' (' + d.procs_ok + '/' + d.procs + ' процессов): ' +
+    if (id === 'S1') return d.count + ' processes: ' + d.procs.map(function (p) { return p.name; }).join(', ');
+    if (id === 'S2a') return d.inet_sockets + ' inet sockets out of ' + d.socket_entries + ' (' + d.procs_ok + '/' + d.procs + ' processes): ' +
       d.sockets.map(function (s) { return s.name + ':' + s.local_port; }).join(', ');
-    if (id === 'S2b') return 'LISTEN: ' + (d.listen || []).join(', ') + ' (записей ' + d.records + ', несовпадений длины ' + d.len_mismatch + ')';
+    if (id === 'S2b') return 'LISTEN: ' + (d.listen || []).join(', ') + ' (records ' + d.records + ', length mismatches ' + d.len_mismatch + ')';
     if (id === 'S8') return 'info HTTP ' + d.info.http + ', status HTTP ' + d.status.http;
   } catch (e) {}
   return '';
@@ -163,7 +163,7 @@ function run(id, extra, cb) {
     if (id === 'S6') { $('s6').innerHTML += '<div class="row">' + badge(r.status) + esc(key) + '<pre>' + esc(JSON.stringify(r.data, null, 1)) + '</pre></div>'; }
     else {
       st.className = 'st ' + r.status; st.textContent = r.status;
-      $('ms-' + id).textContent = r.ms + ' мс — ' + summary(id, r.data);
+      $('ms-' + id).textContent = r.ms + ' ms — ' + summary(id, r.data);
       var o = $('out-' + id); o.style.display = ''; o.textContent = JSON.stringify(r.data, null, 1);
     }
     cb && cb(r);
@@ -224,7 +224,7 @@ function s3() {
 }
 
 /* ---- S4: key codes ---- */
-var KEYS = ['↑ Вверх', '↓ Вниз', '← Влево', '→ Вправо', '✕ Крест — нажмите, ожидается click, не клавиша', '○ Круг', '□ Квадрат', '△ Треугольник', 'Options', 'L1', 'R1', 'L2', 'R2'];
+var KEYS = ['↑ Up', '↓ Down', '← Left', '→ Right', '✕ Cross — press it, a click is expected, not a key', '○ Circle', '□ Square', '△ Triangle', 'Options', 'L1', 'R1', 'L2', 'R2'];
 var s4i = -1, s4timer = null;
 function keyRec(e) { return { key: e.key || null, code: e.code || null, keyCode: e.keyCode || 0, which: e.which || 0, type: e.type }; }
 function s4render() {
@@ -238,8 +238,8 @@ function s4render() {
 function s4next() {
   if (s4timer) clearTimeout(s4timer);
   s4i++;
-  if (s4i >= KEYS.length) { s4i = -1; $('s4-q').textContent = 'Готово'; s4render(); save(); return; }
-  $('s4-q').textContent = 'Нажмите: ' + KEYS[s4i];
+  if (s4i >= KEYS.length) { s4i = -1; $('s4-q').textContent = 'Done'; s4render(); save(); return; }
+  $('s4-q').textContent = 'Press: ' + KEYS[s4i];
   s4timer = setTimeout(function () { S.s4.targets[KEYS[s4i]] = { missed: true }; s4render(); s4next(); }, 10000);
 }
 function onKey(e) {
@@ -278,11 +278,11 @@ setInterval(pollPads, 250);
 var s5 = S.s5;
 function s5render() {
   var up = s5.opened ? Math.round((Date.now() - s5.openedMs) / 1000) : 0;
-  $('s5').innerHTML = (s5.supported ? '' : badge('FAIL') + ' EventSource нет. ') +
-    'событий: <b>' + (s5.events || 0) + '</b>, последний id: ' + (s5.lastId || '—') + ', переподключений: ' + (s5.reconnects || 0) +
-    ', ошибок: ' + (s5.errors || 0) + ', работает: <b>' + Math.floor(up / 60) + ' мин ' + (up % 60) + ' с</b>' +
-    ', макс. пауза: ' + Math.round((s5.maxGapMs || 0) / 1000) + ' с' + (s5.restGapSeen ? ' (пауза >30 с — похоже на rest mode; событий после: ' + (s5.eventsAfterGap || 0) + ')' : '') +
-    (up >= 600 && s5.events > 200 ? ' ' + badge('PASS') + ' ≥10 мин' : '');
+  $('s5').innerHTML = (s5.supported ? '' : badge('FAIL') + ' EventSource missing. ') +
+    'events: <b>' + (s5.events || 0) + '</b>, last id: ' + (s5.lastId || '—') + ', reconnects: ' + (s5.reconnects || 0) +
+    ', errors: ' + (s5.errors || 0) + ', uptime: <b>' + Math.floor(up / 60) + ' min ' + (up % 60) + ' s</b>' +
+    ', max gap: ' + Math.round((s5.maxGapMs || 0) / 1000) + ' s' + (s5.restGapSeen ? ' (gap >30 s — looks like rest mode; events after: ' + (s5.eventsAfterGap || 0) + ')' : '') +
+    (up >= 600 && s5.events > 200 ? ' ' + badge('PASS') + ' ≥10 min' : '');
   s5.uptimeSec = up;
 }
 function s5start() {
@@ -348,10 +348,10 @@ $('s4-touch').onclick = function () {
   };
   for (var i = 0; i < TOUCH_EV.length; i++) { document.addEventListener(TOUCH_EV[i], h, true); window.addEventListener(TOUCH_EV[i], h, true); }
   history.pushState({ p: 2 }, '');
-  $('s4-touch-q').textContent = 'Нажмите тачпад… ' + left + ' с';
+  $('s4-touch-q').textContent = 'Press the touchpad… ' + left + ' s';
   var iv = setInterval(function () {
     left--;
-    $('s4-touch-q').textContent = left > 0 ? 'Нажмите тачпад… ' + left + ' с' : 'Готово: ' + evs.length + ' событий';
+    $('s4-touch-q').textContent = left > 0 ? 'Press the touchpad… ' + left + ' s' : 'Done: ' + evs.length + ' events';
     if (left > 0) return;
     clearInterval(iv);
     for (var k = 0; k < TOUCH_EV.length; k++) { document.removeEventListener(TOUCH_EV[k], h, true); window.removeEventListener(TOUCH_EV[k], h, true); }
@@ -371,7 +371,7 @@ $('show').onclick = function () {
 $('dl').onclick = function () { save(); };
 $('reset').onclick = function () { xhr('POST', '/probe/api/reset', null, function () { location.reload(); }); };
 $('fw').onchange = $('notes').onchange = save;
-$('v-file').onchange = function () { var f = this.files && this.files[0]; S.s3.visual.file_picked = f ? { name: f.name, size: f.size, type: f.type } : null; $('v-file-res').textContent = f ? f.name + ' (' + f.size + ' Б)' : ''; save(); };
+$('v-file').onchange = function () { var f = this.files && this.files[0]; S.s3.visual.file_picked = f ? { name: f.name, size: f.size, type: f.type } : null; $('v-file-res').textContent = f ? f.name + ' (' + f.size + ' B)' : ''; save(); };
 $('v-fit').src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#2f6fd6"/><circle cx="50" cy="50" r="45" fill="#ffd24a"/></svg>');
 
 /* ---- init ---- */
@@ -381,7 +381,7 @@ var h = '';
 for (var i = 0; i < SRV.length; i++) h += srvRow(SRV[i][0], SRV[i][1]);
 $('srv').innerHTML = h;
 initQuestions(); s4render(); s5render();
-xhr('GET', '/api/v1/info', null, function (st, d) { if (d) $('ver').textContent = d.app + ' ' + d.version + ' · порт ' + d.port + (isPS5 ? ' · PS5' : ''); });
+xhr('GET', '/api/v1/info', null, function (st, d) { if (d) $('ver').textContent = d.app + ' ' + d.version + ' · port ' + d.port + (isPS5 ? ' · PS5' : ''); });
 window.onerror = function (msg, src, line) { (S.js_errors = S.js_errors || []).push(msg + ' @' + line); save(); };
 })();
 </script>
