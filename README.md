@@ -7,7 +7,7 @@
 <a href="https://github.com/xyzroe/ps5_dash/releases"><img src="https://img.shields.io/github/v/release/xyzroe/ps5_dash" alt="GitHub version"></img></a>
 <a href="https://github.com/xyzroe/ps5_dash/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/xyzroe/ps5_dash/release.yml?label=build" alt="Build"></img></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-orange" alt="License"></img></a>
-<a href="#-install"><img src="https://img.shields.io/badge/platform-PS5%20%7C%20FW%2012.60-blue" alt="Platform"></img></a>
+<a href="#-install"><img src="https://img.shields.io/badge/platform-PS5-blue" alt="Platform"></img></a>
 <a href="https://github.com/xyzroe/ps5_dash/issues"><img src="https://img.shields.io/github/issues/xyzroe/ps5_dash" alt="GitHub Issues"></img></a>
 
 **Dashboard payload for the PS5: one page with a live tile for every web service on the console.**
@@ -19,7 +19,7 @@
 A tile for every web service running on the console (homebrew payloads such as Transmission, LiveShell, Kraken Mount,
 Web File Manager, Payload Manager, ...) with live online/offline status, launch/stop through Payload Manager and a
 "PS5 status" page with temperatures, fan, power, clocks, CPU, memory and storage. Open it in the PS5 browser
-(home-screen shortcut) or on a phone. Target firmware: 12.60. License: GPL-3.0-or-later ([LICENSE](LICENSE)).
+(home-screen shortcut) or on a phone. Works on the firmwares supported by the ps5-payload-sdk it is built with (v0.50: 1.00 to 14.22, kernel offset tables in `crt/kernel.c`); tested on 12.60 (FAT console). License: GPL-3.0-or-later ([LICENSE](LICENSE)).
 Russian summary: [README.ru.md](README.ru.md).
 
 <div align="center"><img src="assets/screenshot-status.png" alt="PS5 status page" width="720"></div>

@@ -82,7 +82,7 @@ function header(): HTMLElement {
     return h('button.btn.icon-btn', { type: 'button', 'data-nav': '', id: id, onClick: fn }, icon(ic), h('span.lbl', { text: label }));
   };
   return h('header.top', null,
-    h('div.brand', null, h('span.logo', { 'aria-hidden': 'true' }), h('h1', { text: app.route === 'home' ? 'ps5-dash' : t('settings.title') }),
+    h('div.brand', null, h('span.logo', { 'aria-hidden': 'true' }), h('h1', { text: app.route === 'settings' ? t('settings.title') : 'ps5-dash' }),
       h('span#live.live', { 'data-mode': app.mode, role: 'status', text: app.mode === 'offline' && app.state ? t('live.offline') : '' })),
     h('nav.actions', null,
       app.route === 'home' ? [
