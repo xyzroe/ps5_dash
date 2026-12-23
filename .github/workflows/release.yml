@@ -13,7 +13,20 @@ concurrency:
   group: release
   cancel-in-progress: false
 jobs:
+  # Host tests use BSD/macOS APIs (sysctl, getfsstat, struct statfs) that glibc does not provide, so they run on macOS.
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Tests
+        run: |
+          (cd web && npm ci --no-audit --no-fund)
+          make test
   release:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -33,11 +46,6 @@ jobs:
           elif printf '%s' "$msgs" | grep -qE '^feat(\([^)]*\))?:'; then v=$MA.$((MI+1)).0
           else v=$MA.$MI.$((PA+1)); fi
           echo "version=v$v" >> "$GITHUB_OUTPUT"; echo "next: v$v (last: ${last:-none})"
-      - name: Tests
-        if: steps.ver.outputs.skip != '1'
-        run: |
-          (cd web && npm ci --no-audit --no-fund)
-          make test
       - name: Build ELFs (Docker, pinned SDK)
         if: steps.ver.outputs.skip != '1'
         env:
