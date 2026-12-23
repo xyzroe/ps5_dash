@@ -1,82 +1,82 @@
-# Проверка на PS5 (12.60) — сводный чек-лист
+# PS5 check (12.60) — combined checklist
 
-Актуальный чек-лист владельца для `build/ps5-dash.elf` (main: ux4 + recog4 + life4 + hwstat). Загрузить ELF поверх
-старой сборки: настройки и `state.json` остаются, имена найденных сервисов обновятся первым же сканом (≤ 1 мин).
-Старые чек-листы этапов (M0–M4, ux3) и отдельные файлы UX4/RECOG4/LIFE4/HWSTAT — в [archive/](archive/).
-Если что-то не работает: [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+The owner's current checklist for `build/ps5-dash.elf` (main: ux4 + recog4 + life4 + hwstat). Load the ELF over the
+old build: settings and `state.json` stay, and the names of discovered services are updated by the very first scan (≤ 1 min).
+The old stage checklists (M0–M4, ux3) and the separate UX4/RECOG4/LIFE4/HWSTAT files are in [archive/](archive/).
+If something does not work: [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
-## 1. Плитки (ux4: одна модель, без «закрепить»)
-- [ ] 1.1 Старые плитки на месте, в том числе бывшие закреплённые; имена, группы и иконки не изменились. Слов
-      «закрепить/открепить» нет нигде.
-- [ ] 1.2 У всех плиток одинаковый вид: иконка, имя, статус, «Запустить» или «Завершить» (если payload известен) и «Ещё».
-      Иконка из Payload Manager видна у найденных сервисов через несколько секунд после старта.
-- [ ] 1.3 «Ещё» (или □): Открыть, Запустить/Завершить, Изменить, Переместить, Скрыть; у добавленных вручную — Удалить.
-- [ ] 1.4 Скрыть плитку → ✕ подтвердить → её нет. Настройки → Плитки → «Скрытые плитки» → «Вернуть» → снова на главной.
-- [ ] 1.5 Настройки → «Полный поиск» → найденные без имени — в свёрнутой группе «Нераспознанные» внизу. «Ещё» →
-      «Изменить» → сменить только страницу или иконку → сохранить: имя прежнее. Дать имя → плитка переходит к остальным.
-- [ ] 1.6 В форме правки «Дополнительно» → «Отменить мои правки» возвращает исходный вид.
-- [ ] 1.7 Переместить: стрелки двигают, ✕ сохраняет, ○ возвращает как было.
-- [ ] 1.8 Нигде нет «мс», адреса на плитке, карточки Payload Manager; его статус — строка в «О программе».
-- [ ] 1.9 Настройки → «Данные и обслуживание»: «Переустановить» такого же вида и в том же столбце, что и другие кнопки.
-- [ ] 1.10 Подвал: «Created with ♥ by xyzroe © 2026 GPL-3.0» и «GitHub».
-- [ ] 1.11 Крестовина: на главной и в настройках доступны все кнопки; ○ закрывает окно, из настроек — на главную,
-      на главной — выход.
-- [ ] 1.12 Телефон: кнопки шапки с подписями; удержать плитку и перетащить.
+## 1. Tiles (ux4: one model, no "pin")
+- [ ] 1.1 The old tiles are in place, including the formerly pinned ones; names, groups and icons did not change. The words
+      "pin/unpin" are nowhere to be seen.
+- [ ] 1.2 All tiles look the same: icon, name, status, "Launch" or "Stop" (if the payload is known) and "More".
+      The Payload Manager icon is visible on discovered services a few seconds after start.
+- [ ] 1.3 "More" (or □): Open, Launch/Stop, Edit, Move, Hide; for manually added ones — Delete.
+- [ ] 1.4 Hide a tile → ✕ confirm → it is gone. Settings → Tiles → "Hidden tiles" → "Restore" → back on the home page.
+- [ ] 1.5 Settings → "Full search" → discovered ones without a name are in the collapsed "Unrecognized" group at the bottom. "More" →
+      "Edit" → change only the page or the icon → save: the name stays the same. Give it a name → the tile moves to the others.
+- [ ] 1.6 In the edit form "Advanced" → "Discard my edits" returns the original look.
+- [ ] 1.7 Move: arrows move, ✕ saves, ○ returns it to how it was.
+- [ ] 1.8 Nowhere is there "ms", an address on the tile, or Payload Manager cards; its status is a line in "About".
+- [ ] 1.9 Settings → "Data and maintenance": "Reinstall" looks the same and is in the same column as the other buttons.
+- [ ] 1.10 Footer: "Created with ♥ by xyzroe © 2026 GPL-3.0" and "GitHub".
+- [ ] 1.11 D-pad: all buttons are reachable on the home page and in settings; ○ closes the window, from settings — to the home page,
+      on the home page — exit.
+- [ ] 1.12 Phone: header buttons with labels; hold a tile and drag.
 
-## 2. Распознавание (recog4)
-| # | Сервис запущен | Ожидается |
+## 2. Recognition (recog4)
+| # | Service running | Expected |
 |---|---|---|
-| 2.1 | Kraken Mount | Плитка «Kraken Mount» → `:8097` |
-| 2.2 | Transmission | Одна плитка Transmission → `:9091`, на ней кнопка-ссылка на `:9092` (`tile.links`); отдельной неизвестной `:9092` нет |
-| 2.3 | Transmission: остановить только демон, менеджер оставить | Плитка остаётся, ссылка на `:9092` работает |
-| 2.4 | LiveShell | Плитка LiveShell → `:9050`. **Полный скан: LiveShell продолжает работать** (порт 9049 никогда не открывается) |
-| 2.5 | ShadowMount+ вместо Kraken Mount | Плитка «ShadowMountPlus» → `:10101` |
-| 2.6 | Web File Manager, HSM, Leonida, Payload Manager | Плитки на месте |
-| 2.7 | Нераспознанные (полный скан) | `:9295` — «Remote Play (системный)»; у остальных имя из title/баннера; «Возможно, X (:порт)» — совпал только порт |
-| 2.8 | Другие payload'ы с веб-страницей | Плитка с именем; если нет — прислать данные (раздел 5) |
+| 2.1 | Kraken Mount | Tile "Kraken Mount" → `:8097` |
+| 2.2 | Transmission | A single Transmission tile → `:9091`, with a link button to `:9092` on it (`tile.links`); there is no separate unknown `:9092` |
+| 2.3 | Transmission: stop only the daemon, keep the manager | The tile stays, the link to `:9092` works |
+| 2.4 | LiveShell | LiveShell tile → `:9050`. **Full scan: LiveShell keeps working** (port 9049 is never opened) |
+| 2.5 | ShadowMount+ instead of Kraken Mount | Tile "ShadowMountPlus" → `:10101` |
+| 2.6 | Web File Manager, HSM, Leonida, Payload Manager | Tiles are in place |
+| 2.7 | Unrecognized (full scan) | `:9295` — "Remote Play (system)"; the others get a name from the title/banner; "Possibly X (:port)" — only the port matched |
+| 2.8 | Other payloads with a web page | A tile with a name; if not — send the data (section 5) |
 
-Пока работает Kraken Mount, порта ShadowMount+ **не будет**: Kraken отвечает по API ShadowMount+ на `:8097` и на
-`127.0.0.1:10101`, а loopback ps5-dash не сканирует (решение 2026-12-20).
+While Kraken Mount is running, the ShadowMount+ port **will not appear**: Kraken answers on ShadowMount+'s API at `:8097` and on
+`127.0.0.1:10101`, and ps5-dash does not scan loopback (decision 2026-12-20).
 
-## 3. Запуск и остановка (life4)
-- [ ] 3.1 **Медленный запуск.** Завершить Transmission, затем «Запустить». Сразу «Запускается…»; «Доступен» не позже
-      1–2 с после того, как открывается его страница. Повторить с Home Screen Manager и web-file-mgr.
-- [ ] 3.2 **Несколько раз подряд.** Три круга «Завершить» → «Запустить» с одним приложением: плитка становится
-      недоступной сразу после закрытия порта. Transmission может закрываться до 10 с («Останавливается…»).
-- [ ] 3.3 **Скан во время запуска.** «Запустить», через 2–3 с ручной скан: «Запускается…» не сбивается.
-- [ ] 3.4 **Ручной скан обновляет всё.** Запустить или закрыть приложение из Payload Manager, нажать скан: статус верный
-      через 1–3 с.
-- [ ] 3.5 **Запуск из Payload Manager** без ps5-dash: плитка с известным процессом сама переходит в «Запускается…»
-      примерно за 3 с, затем в «Доступен».
-- [ ] 3.6 **Защита.** У Payload Manager и elfldr кнопки «Завершить» нет.
-- [ ] 3.7 **После rest mode**, если получится: один круг «Завершить» → «Запустить».
+## 3. Launch and stop (life4)
+- [ ] 3.1 **Slow launch.** Stop Transmission, then "Launch". "Starting…" immediately; "Available" no later than
+      1–2 s after its page opens. Repeat with Home Screen Manager and web-file-mgr.
+- [ ] 3.2 **Several times in a row.** Three rounds of "Stop" → "Launch" with one app: the tile becomes
+      unavailable right after the port closes. Transmission may take up to 10 s to close ("Stopping…").
+- [ ] 3.3 **Scan during launch.** "Launch", after 2–3 s a manual scan: "Starting…" is not disturbed.
+- [ ] 3.4 **A manual scan updates everything.** Launch or close an app from Payload Manager, press scan: the status is correct
+      after 1–3 s.
+- [ ] 3.5 **Launch from Payload Manager** without ps5-dash: a tile with a known process switches to "Starting…" by itself
+      in about 3 s, then to "Available".
+- [ ] 3.6 **Protection.** Payload Manager and elfldr have no "Stop" button.
+- [ ] 3.7 **After rest mode**, if possible: one round of "Stop" → "Launch".
 
-«Не запустился» = 60 с нет ответа, процесс завершился или Payload Manager вернул ошибку (`stateReason`). Если сервис
-ответит позже, плитка сама станет доступной.
+"Failed to start" = no response for 60 s, the process exited, or Payload Manager returned an error (`stateReason`). If the service
+responds later, the tile becomes available by itself.
 
-## 4. Страница «Статус PS5» (hwstat)
-Датчики читаются только пока страница открыта.
-- [ ] 4.1 **Открыть**: в шапке «Статус PS5». Числа — до 1–2 с, нагрузка ЦП — через 3 с, доли процессов — через 3–6 с.
-      Крестовина проходит по карточкам и прокручивает страницу, ○ возвращает к плиткам.
-- [ ] 4.2 **В меню, без игры** (с телефона). Ориентир 12.60: ЦП 43–46 °C, вентилятор ≈10 %, SoC ≈7 Вт, GPU 900 МГц,
-      «Игра не запущена».
-- [ ] 4.3 **В игре**. Ориентир: вентилятор ≈19 %, SoC ≈30 Вт, GPU 1800–2150 МГц, 3,2 ГГц на ядрах, title id верный,
-      память игры несколько ГБ. Свернуть игру: допустимо «Игра не запущена».
-- [ ] 4.4 **Сверка с probe** (H8–H12, H15, H16, та же сцена): ±2 °C, ±1 % вентилятор, ±10 % мощность. Диски — как в
-      «Настройки → Хранилище» (±1 ГБ); с USB-диском и без (диск появляется в течение минуты).
-- [ ] 4.5 **30 минут в игре** с открытой страницей: нет вылетов, рывков, вентилятор не громче обычного.
-- [ ] 4.6 **Закрыть страницу**, подождать 15 с: в логе `hw: polling stopped after N polls, X ms on average, Y ms at most,
-      period 3 s`. Норма X ≤ 30; `period 6 s` = тики были медленными.
-- [ ] 4.7 **Режим покоя** при открытой странице: после пробуждения нагрузка ЦП сначала «…», без скачков.
-- [ ] 4.8 **Настройки → Система → «Статус PS5»: Нет** — пункт меню исчезает; «Да» — возвращается.
-- [ ] 4.9 Если внизу «Часть датчиков отключена после сбоя»: запустить снова — остальные датчики работают. «Проверить
-      снова» нажимать, только если готовы к повторному падению.
+## 4. "PS5 Status" page (hwstat)
+Sensors are read only while the page is open.
+- [ ] 4.1 **Open**: "PS5 Status" in the header. Numbers within 1–2 s, CPU load after 3 s, process shares after 3–6 s.
+      The D-pad moves through the cards and scrolls the page, ○ returns to the tiles.
+- [ ] 4.2 **In the menu, no game** (from a phone). Reference for 12.60: CPU 43–46 °C, fan ≈10 %, SoC ≈7 W, GPU 900 MHz,
+      "No game running".
+- [ ] 4.3 **In a game**. Reference: fan ≈19 %, SoC ≈30 W, GPU 1800–2150 MHz, 3.2 GHz on the cores, title id correct,
+      game memory a few GB. Minimize the game: "No game running" is acceptable.
+- [ ] 4.4 **Comparison with the probe** (H8–H12, H15, H16, same scene): ±2 °C, ±1 % fan, ±10 % power. Drives — as in
+      "Settings → Storage" (±1 GB); with and without a USB drive (the drive appears within a minute).
+- [ ] 4.5 **30 minutes in a game** with the page open: no crashes, stutters, the fan is not louder than usual.
+- [ ] 4.6 **Close the page**, wait 15 s: the log shows `hw: polling stopped after N polls, X ms on average, Y ms at most,
+      period 3 s`. Normal is X ≤ 30; `period 6 s` = the ticks were slow.
+- [ ] 4.7 **Rest mode** with the page open: after waking, CPU load is first "…", without jumps.
+- [ ] 4.8 **Settings → System → "PS5 Status": No** — the menu item disappears; "Yes" — it comes back.
+- [ ] 4.9 If at the bottom "Some sensors were disabled after a failure": launch again — the other sensors work. Press "Check
+      again" only if you are ready for another crash.
 
-## 5. Что прислать
-1. `http://<ip>:10000/api/v1/state` после полного скана с запущенными сервисами и `http://<ip>:10000/api/v1/diag`.
-2. `/data/ps5-dash/log/ps5-dash.log` (строки `lifecycle:`, `stop:`, `hw:`); файлы `/data/ps5-dash/hw-skip.txt` и
-   `hw-inflight.txt`, если есть.
-3. Для неопознанного сервиса: имя payload'а и что открывается на его порту (`discovery.title` уже в state).
-4. Если остановка не удалась: что показала плитка и что видно в Payload Manager → Active Processes. Важны строки
+## 5. What to send
+1. `http://<ip>:10000/api/v1/state` after a full scan with the services running, and `http://<ip>:10000/api/v1/diag`.
+2. `/data/ps5-dash/log/ps5-dash.log` (lines `lifecycle:`, `stop:`, `hw:`); the files `/data/ps5-dash/hw-skip.txt` and
+   `hw-inflight.txt`, if present.
+3. For an unidentified service: the payload's name and what opens on its port (`discovery.title` is already in state).
+4. If a stop failed: what the tile showed and what is visible in Payload Manager → Active Processes. The important lines are
    `stop: N stopped (… by SIGKILL, … stuck in exit)`.
-5. Снимки «Статус PS5» в меню и в игре. В логе нет серийников, title id и имён процессов.
+5. Screenshots of "PS5 Status" in the menu and in a game. The log has no serial numbers, title ids or process names.

@@ -1,142 +1,142 @@
-# HW-STATUS-SPEC: страница «Статус PS5» (ps5-dash)
+# HW-STATUS-SPEC: "PS5 Status" page (ps5-dash)
 
-Что и почему показываем — `docs/HW-FINDINGS.md`. Формулы, диапазоны, интервалы — `docs/hw/metrics.json`.
-Схема ответа — `docs/schemas/hw.schema.json`, пример — `docs/hw/hw-response.sample.json`.
+What we show and why — `docs/HW-FINDINGS.md`. Formulas, ranges, intervals — `docs/hw/metrics.json`.
+Response schema — `docs/schemas/hw.schema.json`, example — `docs/hw/hw-response.sample.json`.
 
 ## 1. API
-`GET /api/v1/hw` → 200, последний снимок из памяти; обработчик сам датчики не читает. Запрос продлевает опрос на 10 с.
-Первый запрос после паузы возвращает статические поля и `status: "pending"` у остальных групп.
+`GET /api/v1/hw` → 200, the latest in-memory snapshot; the handler does not read sensors itself. A request extends polling by 10 s.
+The first request after a pause returns the static fields and `status: "pending"` for the other groups.
 
-Каждая группа: `status`, `age_ms` и поля. Группы: `temps`, `cooling`, `power`, `clocks`, `cpu`, `memory`, `storage`, `game`, `system`.
+Each group has `status`, `age_ms` and fields. Groups: `temps`, `cooling`, `power`, `clocks`, `cpu`, `memory`, `storage`, `game`, `system`.
 
-| `status` | Когда | Поля |
+| `status` | When | Fields |
 |---|---|---|
-| `ok` | свежие данные | есть |
-| `pending` | ещё не измерено; для ЦП — нужен второй замер | нет |
-| `stale` | возраст больше трёх интервалов группы | последние значения |
-| `unavailable` | функции нет, ошибка, значение вне диапазона, вызов в skip | нет; `reason`: `missing` / `error` / `range` / `skipped` / `hung` |
+| `ok` | fresh data | present |
+| `pending` | not measured yet; for the CPU, a second sample is needed | none |
+| `stale` | age exceeds three group intervals | last values |
+| `unavailable` | no such function, error, value out of range, call in skip | none; `reason`: `missing` / `error` / `range` / `skipped` / `hung` |
 
-- Единицы: °C, Вт, МГц, %, байты, секунды; числа, не строки. Недоступное поле внутри рабочей группы — `null`.
-- `temps.soc_c` — ровно 16 элементов, `cpu.lanes_pct` — 16, `clocks.cores_mhz` — 8; пропуски — `null`.
-- `game.title_id` = `null` при `status: "ok"` значит «игра не запущена».
-- Ошибки: 404 `hw_disabled`, если раздел выключен настройкой `hw_enabled` (по умолчанию `true`).
-- `POST /api/v1/hw/reset` — очистить skip и список проверенных вызовов (обычная CSRF-проверка). Ответ `{ok:true}`.
+- Units: °C, W, MHz, %, bytes, seconds; numbers, not strings. An unavailable field inside a working group is `null`.
+- `temps.soc_c` has exactly 16 elements, `cpu.lanes_pct` 16, `clocks.cores_mhz` 8; gaps are `null`.
+- `game.title_id` = `null` with `status: "ok"` means "no game running".
+- Errors: 404 `hw_disabled` if the section is turned off by the `hw_enabled` setting (default `true`).
+- `POST /api/v1/hw/reset` — clear the skip and the list of verified calls (normal CSRF check). Response `{ok:true}`.
 
 ## 2. SSE
-- `GET /api/v1/events?hw=1` — обычный поток плюс события `hw`. Без параметра события `hw` не приходят.
-- `hw` — объект того же вида, но только с изменившимися группами; клиент заменяет группу целиком. Не чаще раза в 3 с.
-- В `sse.c` нужны маска темы у клиента и у события и счётчик `sse_clients_topic(SSE_HW)`. Кольцо событий общее, поэтому
-  события `hw` не должны вытеснять остальные: хранить только последнее.
-- Уход со страницы или `visibilitychange: hidden` → клиент переоткрывает поток без `hw=1`. Лимит в 6 потоков прежний.
-- Без SSE: `GET /hw` каждые 3 с, пока страница видима.
+- `GET /api/v1/events?hw=1` — the normal stream plus `hw` events. Without the parameter, `hw` events are not delivered.
+- `hw` — an object of the same shape, but only with the changed groups; the client replaces a group as a whole. At most once every 3 s.
+- `sse.c` needs a topic mask on the client and on the event, and a counter `sse_clients_topic(SSE_HW)`. The event ring is shared, so
+  `hw` events must not push out the others: keep only the latest one.
+- Leaving the page or `visibilitychange: hidden` → the client reopens the stream without `hw=1`. The limit of 6 streams is unchanged.
+- Without SSE: `GET /hw` every 3 s while the page is visible.
 
-## 3. Опрос
-Условие работы: `sse_clients_topic(SSE_HW) > 0` или последний `GET /hw` был меньше 10 с назад. Иначе поток спит на condvar.
+## 3. Polling
+Run condition: `sse_clients_topic(SSE_HW) > 0` or the last `GET /hw` was less than 10 s ago. Otherwise the thread sleeps on a condvar.
 
-| Тик | Период | Группы |
+| Tick | Period | Groups |
 |---|---|---|
-| быстрый | 3 с | temps.cpu_c, cooling, power, clocks, cpu |
-| средний | 6 с | temps.soc_c, temps.soc_max_c |
-| медленный | 12 с | memory, game |
-| диски | 60 с | storage |
-| разовый | при старте опроса | system |
+| fast | 3 s | temps.cpu_c, cooling, power, clocks, cpu |
+| medium | 6 s | temps.soc_c, temps.soc_max_c |
+| slow | 12 s | memory, game |
+| disks | 60 s | storage |
+| one-shot | when polling starts | system |
 
-- Один рабочий поток, вызовы последовательно. Периоды кратны 3 с; средний и медленный тики не совпадают (сдвиг 3 с).
-- Нагрузка ЦП: разность между соседними быстрыми тиками. Окно короче 0,5 с или длиннее 10 с → базу сбросить, `pending`.
-  Имена idle-потоков ищутся один раз, tid кэшируются. Буфер 3072×40 Б, как в probe.
-- Буферы вывода — в конце страницы перед PROT_NONE (код `TAIL` из `hw_sce2.c`); питание требует не меньше 0x70 Б.
-- Бюджет ≤ 1 % одной линии ЦП в среднем и ≤ 30 мс на быстрый тик. Если тик дольше 100 мс три раза подряд — удвоить периоды.
-- Первое чтение выполняется сразу, поэтому первые числа появляются до 1 с, нагрузка ЦП — через 3 с.
+- One worker thread, calls run sequentially. Periods are multiples of 3 s; the medium and slow ticks do not coincide (3 s offset).
+- CPU load: the difference between adjacent fast ticks. A window shorter than 0.5 s or longer than 10 s → reset the baseline, `pending`.
+  Idle thread names are looked up once, tids are cached. Buffer 3072×40 B, as in probe.
+- Output buffers sit at the end of a page before PROT_NONE (the `TAIL` code from `hw_sce2.c`); power needs at least 0x70 B.
+- Budget ≤ 1 % of one CPU lane on average and ≤ 30 ms per fast tick. If a tick takes longer than 100 ms three times in a row — double the periods.
+- The first read happens immediately, so the first numbers appear within 1 s, CPU load after 3 s.
 
-### Защита
-1. Все `sce*` — через `ps5_dsym`; нет символа → `missing`, новых импортов нет.
-2. Маркер `hw-inflight.txt` с `fsync` — только при первом вызове функции для пары «прошивка + версия ps5-dash». После
-   успеха функция записывается в `hw-ok.json`. Нашёлся маркер при старте → функция в skip.
-3. Вызов дольше 2 с → `hung`: функция в skip, группы `unavailable`, поток не убиваем и второй не создаём до перезапуска.
-4. Две ошибки подряд → функция опрашивается раз в 60 с; успех возвращает обычный период.
-5. Режим покоя: скачок времени больше 10 с → сброс баз ЦП и процессов.
-6. `/dev/dce`, NVMe, X4/X5-геттеры (кроме двух счётчиков ICC) и все функции идентификаторов в ps5-dash не вызываются.
+### Protection
+1. All `sce*` go through `ps5_dsym`; no symbol → `missing`, no new imports.
+2. The `hw-inflight.txt` marker with `fsync` — only on the first call of a function for a "firmware + ps5-dash version" pair. After
+   success the function is recorded in `hw-ok.json`. A marker found at startup → the function goes into skip.
+3. A call longer than 2 s → `hung`: the function goes into skip, the groups become `unavailable`, we do not kill the thread and do not create a second one until restart.
+4. Two errors in a row → the function is polled once every 60 s; a success restores the normal period.
+5. Rest mode: a time jump of more than 10 s → reset the CPU and process baselines.
+6. `/dev/dce`, NVMe, X4/X5 getters (except two ICC counters) and all identifier functions are not called in ps5-dash.
 
-### Как сделано
-- Код: `src/core/hwstat.c` (опрос, группы, JSON), `src/core/hwdec.c` (расшифровка, общая с probe), `src/ps5/hwstat_ps5.c`
-  (вызовы, общие с probe), `src/core/hwstat_host.c` (мок для хоста), `web/src/status.ts` (страница).
-- Два потока, оба создаются при первом открытии страницы: `poll` делает все вызовы, `watch` ведёт расписание, замечает
-  зависший вызов и отправляет SSE. Второй поток опроса не создаётся никогда.
-- Группы читаются сразу на тике 0, затем: датчики SoC — чётные тики, процессы и подкачка — 1, 5, 9…, диски — 3, 23, 43…
-- Для `statvfs` предел 10 с, а не 2: внешнему диску нужно время на раскрутку.
-- Вызов, который вернулся после объявления `hung`, остаётся в skip, остальной опрос продолжается. Не вернулся — до
-  перезапуска ps5-dash все группы, кроме `system`, `unavailable/hung`; после перезапуска выключен только он.
-- Одна ошибка подряд — остаётся прежнее значение, вторая — `unavailable`.
-- Падение с сигналом внутри уже проверенного вызова тоже оставляет маркер (`hwstat_crash_note`); падение ядра — нет.
-- `uptime_s` пересчитан на момент ответа, прибавлять `age_ms` не нужно.
-- SSE: первым приходит полный документ, дальше только изменившиеся группы; событие идёт на каждом тике, даже пустое
-  (`groups: {}`), по нему страница видит, что данные свежие. Отставший клиент снова получает полный документ.
-- Удвоение периодов — один раз (6/12/24/120 с), чтобы окно ЦП оставалось короче 10 с.
+### Implementation
+- Code: `src/core/hwstat.c` (polling, groups, JSON), `src/core/hwdec.c` (decoding, shared with probe), `src/ps5/hwstat_ps5.c`
+  (calls, shared with probe), `src/core/hwstat_host.c` (mock for the host), `web/src/status.ts` (page).
+- Two threads, both created when the page is first opened: `poll` makes all the calls, `watch` keeps the schedule, notices
+  a hung call and sends SSE. A second polling thread is never created.
+- Groups are read immediately at tick 0, then: SoC sensors — even ticks, processes and swap — 1, 5, 9…, disks — 3, 23, 43…
+- For `statvfs` the limit is 10 s, not 2: an external disk needs time to spin up.
+- A call that returned after being declared `hung` stays in skip, the rest of polling continues. If it never returns, until
+  ps5-dash restarts all groups except `system` are `unavailable/hung`; after the restart only that call is disabled.
+- One error in a row — the previous value is kept, the second — `unavailable`.
+- A crash by signal inside an already verified call also leaves the marker (`hwstat_crash_note`); a kernel crash does not.
+- `uptime_s` is recalculated at response time, there is no need to add `age_ms`.
+- SSE: the full document comes first, then only the changed groups; an event is sent on every tick, even an empty one
+  (`groups: {}`), which tells the page the data is fresh. A lagging client gets the full document again.
+- Doubling the periods happens once (6/12/24/120 s) so the CPU window stays shorter than 10 s.
 
-### Стоимость
-| Что | Значение | Откуда |
+### Cost
+| What | Value | Source |
 |---|---|---|
-| страница закрыта | 0 вызовов, потоки спят | тест `tests/hwstat-api.sh` |
-| своя работа на тик (1500 потоков, 100 процессов) | 0,05–0,09 мс ЦП, ≈0,002–0,003 % одной линии | `test_hwstat`, x64-хост, датчики — мок |
-| вызовов за минуту | 20 тиков × 6 + 10 × 16 SoC + 5 × 3–4 + диски 11 ≈ 310 | расписание |
-| `GET /hw` | ≈1,1 КБ | `test_hwstat` |
-| запись на диск | только при первых вызовах версии: маркер на функцию + `hw-ok.json` | |
-| цена самих вызовов на консоли | **не измерена** | строка `hw: polling stopped after…` в логе: среднее и максимум на тик |
+| page closed | 0 calls, threads sleep | test `tests/hwstat-api.sh` |
+| own work per tick (1500 threads, 100 processes) | 0.05–0.09 ms CPU, ≈0.002–0.003 % of one lane | `test_hwstat`, x64 host, sensors mocked |
+| calls per minute | 20 ticks × 6 + 10 × 16 SoC + 5 × 3–4 + disks 11 ≈ 310 | schedule |
+| `GET /hw` | ≈1.1 KB | `test_hwstat` |
+| disk writes | only on the first calls of a version: a marker per function + `hw-ok.json` | |
+| cost of the calls themselves on the console | **not measured** | the `hw: polling stopped after…` log line: average and maximum per tick |
 
-## 4. Страница
-Вход: пункт «Статус PS5» в меню шапки. Навигация с геймпада как на остальных страницах. Без графиков и истории.
+## 4. Page
+Entry: the "PS5 Status" item in the header menu. Gamepad navigation as on the other pages. No graphs or history.
 
-1. **Обзор** — крупные карточки: ЦП °C, SoC °C (максимум), вентилятор % (бар), мощность SoC Вт, нагрузка ЦП % (бар),
-   GPU МГц, игра (title id или «Игра не запущена»).
-2. **Процессор**: 16 мини-баров нагрузки, 8 частот ядер.
-3. **Температуры и питание**: 16 датчиков SoC, свёрнуто; подпись «расположение датчиков неизвестно»; пик мощности.
-4. **Память**: память игры; подкачка — бар, при нуле — «не используется».
-5. **Накопители**: строка на диск, бар «занято», «свободно N из M». Имена: «Внутренний», «Расширение N», «USB N».
-6. **Процессы**, свёрнуто: доля ЦП игры, топ-5, всего процессов.
-7. **Система**: модель, прошивка, аптайм, включений, наработка.
+1. **Overview** — large cards: CPU °C, SoC °C (maximum), fan % (bar), SoC power W, CPU load % (bar),
+   GPU MHz, game (title id or "No game running").
+2. **Processor**: 16 mini load bars, 8 core frequencies.
+3. **Temperatures and power**: 16 SoC sensors, collapsed; caption "sensor locations unknown"; power peak.
+4. **Memory**: game memory; swap — a bar, at zero — "not in use".
+5. **Storage**: a row per disk, a "used" bar, "N free of M". Names: "Internal", "Extension N", "USB N".
+6. **Processes**, collapsed: the game's CPU share, top 5, total processes.
+7. **System**: model, firmware, uptime, power-ons, runtime.
 
-| Значение | Обычный | Жёлтый | Красный |
+| Value | Normal | Yellow | Red |
 |---|---|---|---|
-| ЦП, SoC °C | < 85 | 85–94 | ≥ 95 |
-| Вентилятор % | < 60 | 60–84 | ≥ 85 |
-| Диск, занято % | < 85 | 85–94 | ≥ 95 |
+| CPU, SoC °C | < 85 | 85–94 | ≥ 95 |
+| Fan % | < 60 | 60–84 | ≥ 85 |
+| Disk, used % | < 85 | 85–94 | ≥ 95 |
 
-Мощность, частоты и нагрузка ЦП не окрашиваются: высокая нагрузка в игре нормальна. Пороги температур — наш выбор,
-не данные Sony: у владельца 37–46 °C, у PEB в тяжёлой игре ЦП 87 °C, поэтому 87 — жёлтый, не красный. Цвет дублируется
-текстом («горячо»). Возврат к прежнему цвету — на 2 °C ниже порога, чтобы карточка не мигала.
+Power, frequencies and CPU load are not colored: high load in a game is normal. The temperature thresholds are our choice,
+not Sony data: the owner sees 37–46 °C, on the PEB the CPU hits 87 °C in a heavy game, so 87 is yellow, not red. The color is duplicated
+by text ("hot"). A card returns to its previous color 2 °C below the threshold so it does not flicker.
 
-Состояния: `pending` — «…»; `stale` — значение приглушено, «N с назад»; `unavailable` — в «Обзоре» прочерк, в остальных
-разделах строка скрыта; если вся группа недоступна — «Недоступно на этой прошивке». При `hung`/`skipped` внизу страницы
-строка «Часть датчиков отключена после сбоя» и кнопка «Проверить снова» (`POST hw/reset`).
+States: `pending` — "…"; `stale` — the value is dimmed, "N s ago"; `unavailable` — a dash in "Overview", in the other
+sections the row is hidden; if the whole group is unavailable — "Unavailable on this firmware". On `hung`/`skipped` the bottom of the page shows
+the line "Some sensors were disabled after a failure" and a "Check again" button (`POST hw/reset`).
 
-## 5. Форматирование
-| Величина | ru | en |
+## 5. Formatting
+| Quantity | ru | en |
 |---|---|---|
-| температура | `45 °C` | `45 °C` |
-| мощность | `29,7 Вт` | `29.7 W` |
-| частота | `1800 МГц`, от 1000 для ЦП: `3,2 ГГц` | `1800 MHz`, `3.2 GHz` |
-| процент | `23 %` | `23%` |
-| объём (десятичный) | `263,8 ГБ`, `3,99 ТБ` | `263.8 GB`, `3.99 TB` |
-| аптайм | `2 д 3 ч`, `5 ч 12 мин`, `5 мин` | `2d 3h`, `5h 12m`, `5m` |
-| наработка | `1 000 ч` | `1,000 h` |
+| temperature | `45 °C` | `45 °C` |
+| power | `29,7 Vt` | `29.7 W` |
+| frequency | `1800 MGts`, from 1000 for the CPU: `3,2 GGts` | `1800 MHz`, `3.2 GHz` |
+| percent | `23 %` | `23%` |
+| size (decimal) | `263,8 GB`, `3,99 TB` | `263.8 GB`, `3.99 TB` |
+| uptime | `2 d 3 ch`, `5 ch 12 min`, `5 min` | `2d 3h`, `5h 12m`, `5m` |
+| runtime | `1 000 ch` | `1,000 h` |
 
-Ключи локалей: `hw.*` в `web/locales/{ru,en}.json`. Числа с сервера не локализованы. Аптайм клиент досчитывает сам.
+Locale keys: `hw.*` in `web/locales/{ru,en}.json`. Numbers from the server are not localized. The client keeps counting uptime itself.
 
-## 6. Приватность
-- В ответе, логах, `diag` и SSE нет серийников, PSID, IDPS, SoC id, MAC, IP, ident, имён дисков, hostname.
-- Диски называются по номеру точки монтирования. Имена процессов есть только в `game.top`; в лог и `diag` не пишутся.
-- API в LAN без авторизации, как и весь ps5-dash: title id и список процессов видны всем в сети.
+## 6. Privacy
+- The response, logs, `diag` and SSE contain no serial numbers, PSID, IDPS, SoC id, MAC, IP, ident, disk names, hostname.
+- Disks are named by mount point number. Process names appear only in `game.top`; they are not written to the log or `diag`.
+- The LAN API has no authorization, like the rest of ps5-dash: the title id and process list are visible to everyone on the network.
 
-## 7. Риски
-| Риск | Мера |
+## 7. Risks
+| Risk | Mitigation |
 |---|---|
-| вызов роняет payload вместе с дашбордом | маркер, skip, `hw_enabled`; только функции, прошедшие probe на 12.60 |
-| другая прошивка или модель (Pro, Slim) | проверка диапазонов, `unavailable` вместо чисел; рельсы 2/3 проверять: слово 26 = их сумма, иначе пик не показывать |
-| опрос мешает игре | работа только при открытой странице, бюджет, удвоение периодов |
-| цена вызовов не измерена | замер в probe до включения в релиз |
+| a call crashes the payload together with the dashboard | marker, skip, `hw_enabled`; only functions that passed probe on 12.60 |
+| another firmware or model (Pro, Slim) | range checks, `unavailable` instead of numbers; check rails 2/3: word 26 = their sum, otherwise do not show the peak |
+| polling interferes with the game | runs only while the page is open, budget, period doubling |
+| cost of the calls not measured | measure in probe before shipping in a release |
 
-## 8. Приёмка
-1. Хост-тесты на mock-датчиках: схема ответа, `pending → ok → stale`, ошибка, зависание, skip, окно ЦП.
-2. Тест: без подписчиков за 15 с не сделано ни одного вызова датчиков.
-3. `check-imports` без новых импортов; ответ `GET /hw` ≤ 4 КБ.
-4. На консоли: 30 мин с открытой страницей в игре без падений; сверка с probe; закрытие страницы останавливает опрос.
+## 8. Acceptance
+1. Host tests with mock sensors: response schema, `pending → ok → stale`, error, hang, skip, CPU window.
+2. Test: with no subscribers, no sensor calls are made in 15 s.
+3. `check-imports` with no new imports; the `GET /hw` response ≤ 4 KB.
+4. On the console: 30 min with the page open in a game without crashes; comparison with probe; closing the page stops polling.

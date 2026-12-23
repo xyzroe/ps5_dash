@@ -57,7 +57,7 @@ below 4.5:1. Unit tests check AA contrast on the light and dark preset colours.
   `history.replaceState` (adds no entry). Dialogs, pickers and move mode never touch the history.
 - **Options (F3)**: superseded in ux3 (owner) — the app does not handle F3 at all (no `preventDefault`, no hint): it
   belongs to the browser. Settings open with the header button (D-pad reachable). The touchpad click code is being
-  measured by the probe (S4 «Тачпад»); no touchpad action until it is known.
+  measured by the probe (S4 "Touchpad"); no touchpad action until it is known.
 - **Cross in cursor mode**: the browser turns Cross into a native click at its (hidden) cursor, which after
   D-pad navigation may sit over any element (probe S4: `click.target = BODY`). Input mode: any mapped key
   (arrows, Enter, Escape, F-keys) -> `pad`; a real pointer movement (>= 6 px between mousemove events; the

@@ -1,284 +1,284 @@
-# ps5-dash — план работы (независимый вариант, GLM 5.4)
+# ps5-dash — work plan (independent variant, GLM 5.4)
 
-Дата: 2026-12-19. Статус: черновик к сверке владельцем. Учитывает решения из `docs/DECISIONS.md`
-(порт 10000, база сигнатур из сторов, исходники приоритетнее бинарников, GPL-3.0-or-later, прошивка 12.60,
-ru+en, локальная разработка до релиза, сборка в Docker, SDK v0.50, плитки только сетевых сервисов,
-«Запустить» скрывается у работающих, ярлык создаётся при запуске, встроенные фоны + загрузка своих).
-Писался без чтения `PLAN.md` — это второй, независимый взгляд.
+Date: 2026-12-19. Status: draft for owner review. Takes into account the decisions from `docs/DECISIONS.md`
+(port 10000, signature database from the stores, sources take priority over binaries, GPL-3.0-or-later, firmware 12.60,
+ru+en, local development until release, Docker build, SDK v0.50, tiles only for network services,
+"Launch" is hidden for running services, the shortcut is created at launch, built-in backgrounds + uploading your own).
+Written without reading `PLAN.md` — this is a second, independent view.
 
-## 1. Резюме, цели, не-цели
+## 1. Summary, goals, non-goals
 
-**Резюме.** Payload для PS5 (один ELF) со встроенным HTTP-сервером на порту 10000. Страница — сетка плиток
-веб-сервисов консоли (веб-UI других payload'ов): у каждой ссылки, иконка и индикатор online/offline.
-Наполнение — тремя путями: автообнаружение на самой консоли, связка с Payload Manager, ручное добавление.
+**Summary.** A PS5 payload (a single ELF) with a built-in HTTP server on port 10000. The page is a grid of tiles
+for the console's web services (the web UIs of other payloads): each has a link, an icon and an online/offline indicator.
+It is populated in three ways: auto-discovery on the console itself, integration with Payload Manager, manual addition.
 
-**Главный принцип: «толстый» сервер, «тонкий» клиент.** Всё, что связано с сетью (скан портов, опрос
-сервисов, обращение к Payload Manager), делает сервер на C. Браузер ходит только на `127.0.0.1:10000`
-и получает готовое состояние. Причины: (а) API Payload Manager отклоняет запросы с чужими Origin/Referer —
-из JS нашей страницы он невозможен в принципе; (б) старый WebKit консоли не надо гонять по fetch'ам
-на десяток портов; (в) телефон/ПК в LAN видят ту же картину без CORS.
+**Main principle: a "thick" server, a "thin" client.** Everything network-related (port scan, service polling,
+calls to Payload Manager) is done by the C server. The browser only talks to `127.0.0.1:10000`
+and receives a ready-made state. Reasons: (a) the Payload Manager API rejects requests with foreign Origin/Referer —
+it is impossible from our page's JS in principle; (b) the console's old WebKit should not be made to run fetches
+against a dozen ports; (c) a phone/PC on the LAN sees the same picture without CORS.
 
-**Цели (v1 = 0.1.0)**
-1. Открыть `http://<console-ip>:10000` (или ярлык на главном экране) и сразу видеть, какие сервисы работают.
-2. Обнаруживать сервисы без ручной работы: список процессов + скан известных портов + HTTP-проба по сигнатурам.
-3. Запускать остановленный сервис плиткой (через Payload Manager), обновлять, если есть обновление.
-4. Работать в браузере PS5 (D-pad, ТВ), в телефоне и в десктопном браузере; ru + en.
-5. Настраивать: порядок, скрытие, группы, фон (встроенный или свой), язык.
-6. База сигнатур — воспроизводимый конвейер из сторов (исходники в приоритете), с доказательствами на каждую запись.
+**Goals (v1 = 0.1.0)**
+1. Open `http://<console-ip>:10000` (or the home-screen shortcut) and immediately see which services are running.
+2. Discover services without manual work: process list + scan of known ports + HTTP probe against signatures.
+3. Launch a stopped service from its tile (via Payload Manager), update it if an update is available.
+4. Work in the PS5 browser (D-pad, TV), on a phone and in a desktop browser; ru + en.
+5. Configure: order, hiding, groups, background (built-in or custom), language.
+6. The signature database is a reproducible pipeline from the stores (sources take priority), with evidence for every entry.
 
-**Не-цели (v1)**
-- Остановка/убийство процессов (Payload Manager не останавливает payload'ы; риск повесить консоль).
-- Управление загрузками/настройками чужих сервисов — только переход в их веб-UI.
-- LAN-устройства, обнаружение mDNS/UPnP, доступ из интернета.
-- PIN/пароль, пользователи, мультаккаунт.
-- Собственный установщик payload'ов из сторов (это делает Payload Manager; мы — только «панель поверх»).
-- Мобильное приложение, облачная синхронизация конфига.
-- Полный скан 1–65535 как регулярная операция — только по отдельной команде (решение владельца).
+**Non-goals (v1)**
+- Stopping/killing processes (Payload Manager does not stop payloads; risk of hanging the console).
+- Managing downloads/settings of other services — only navigating to their web UI.
+- LAN devices, mDNS/UPnP discovery, access from the internet.
+- PIN/password, users, multi-account.
+- Our own payload installer from the stores (Payload Manager does that; we are only a "panel on top").
+- Mobile app, cloud sync of the config.
+- A full 1–65535 scan as a regular operation — only on a separate command (owner's decision).
 
-## 2. Что переиспользуем (пути)
+## 2. What we reuse (paths)
 
-| Что | Где брать | Как используем |
+| What | Where to get it | How we use it |
 | --- | --- | --- |
-| Docker-сборка | `~/ps5work/leonida-enhanced-edition/build/{Dockerfile,build.sh}` | Берём как основу: ubuntu:26.04 + clang-18, образ с тегом по sha256 Dockerfile, checkout в `/src`. Меняем `SDK_TAG` на свежий релиз (в Dockerfile Leonida v0.42 — устарел) и sha256 zip'а. Лишние пакеты Leonida (nasm, cmake, ninja) — по необходимости. |
-| SDK | ps5-payload-sdk, на 2026-12-19 v0.50 | Пинить версию и sha256 в Dockerfile; перед сборкой `gh api repos/ps5-payload-dev/sdk/releases/latest`. |
-| Мини HTTP-сервер на C | `~/ps5work/leonida-enhanced-edition/src/webui_server.h` (236 строк: listen, поток, reply, JSON, настройки) | Скелет сервера: добавить REST-роутер, SSE, статик с gzip. |
-| HTTP + SSE | `~/ps5work/ps5-payload-manager/src/http_server.c` (`/events`, `text/event-stream`, строка ~1141) | Реализация SSE и проверка Origin/Referer для мутаций — переносим подход. |
-| Список процессов | `~/ps5work/ps5-payload-manager/src/process_mgr.c` (`sysctl` kern.proc) | Работает на консоли (проверен Payload Manager) — основа «мгновенного» обнаружения. |
-| Ярлык на главный экран | `~/ps5work/Transmission-PS5/src/icon-helper/ps5tm_icon_helper.c`, `src/manager/icon.cc` | Отдельный короткоживущий процесс: `libSceIpmi` строго раньше `libSceAppInstUtil`, `/user/app/<TITLEID>/sce_sys/{param.json,icon0.png}`, `sceAppInstUtilAppInstallTitleDir` (obfuscated-имя через `kernel_dynlib_resolve`), поток с таймаутом, файлы request/result. `param.json` с `deeplinkUri: http://127.0.0.1:10000/` — готовый механизм веб-ярлыка. |
-| Системные вызовы через dlopen | `~/ps5work/Transmission-PS5/src/manager/syssvc.cc` (+ раздел 8 CLAUDE.md) | Язык консоли (код 8 = русский), порядок загрузки libSce*, защита от зависаний (probe/skip-файлы). Только если нужен авто-выбор языка. |
-| Ввод в браузере PS5 | `~/ps5work/Transmission-PS5/CLAUDE.md` разделы 5 и 8 | Проверенные на консоли факты: D-pad = `ArrowUp/Down/Left/Right`, Square = `keydown F2` (keyCode 113), нет `getGamepads()`, нет `prefers-color-scheme`, нативные `<select>`/file chooser не годятся, свои диалоги вместо `alert()`, на консоли ссылки открывать в том же окне. |
-| Полифиллы и цель сборки | `~/ps5work/ps5-payload-manager/frontend/{src/polyfills.js,vite.config.js,package.json}` | Vite target `es2015, safari11`, `vite-plugin-singlefile` (один HTML в ELF), минимальный набор полифиллов. |
-| Мок-сервер для UI | `~/ps5work/ps5-payload-manager/frontend/mock-server.js` | Идея: фронтенд разрабатывается на ПК против мока API, без консоли. |
-| Хост-тесты ядра | `~/ps5work/Transmission-PS5/src/icon-helper` (`PS5TM_HOST_TEST`), `tests/` | Тот же приём: POSIX-ядро компилируется на Linux/macOS, системные вызовы — стабы. |
-| Сигнатуры портов | `~/ps5work/*/payloads.json`, `~/PS5work/PS5HomeScreenManager/{payloads,icons}.json`; `~/ps5work/Transmission-PS5/docs/payload-safety-notes.md` | Только как **дополнение** к базе из сторов (решение владельца) и как затравка для мок-данных. |
-| Лицензии | GPL-3.0 у Transmission, HSM, Payload Manager (проверить LICENSE каждого при копировании) | Код копируем только из GPL-совместимых проектов, файл-в-файл с шапкой происхождения; всё в `THIRD_PARTY_NOTICES.md`. Не читать/писать `/data/pldmgr/` и `ps5_autoloader/` — только через API. |
+| Docker build | `~/ps5work/leonida-enhanced-edition/build/{Dockerfile,build.sh}` | Take as the basis: ubuntu:26.04 + clang-18, image tagged by the Dockerfile sha256, checkout in `/src`. Change `SDK_TAG` to a fresh release (Leonida's Dockerfile has v0.42 — outdated) and the zip's sha256. Leonida's extra packages (nasm, cmake, ninja) — only if needed. |
+| SDK | ps5-payload-sdk, as of 2026-12-19 v0.50 | Pin the version and sha256 in the Dockerfile; before building run `gh api repos/ps5-payload-dev/sdk/releases/latest`. |
+| Minimal HTTP server in C | `~/ps5work/leonida-enhanced-edition/src/webui_server.h` (236 lines: listen, thread, reply, JSON, settings) | Server skeleton: add a REST router, SSE, static files with gzip. |
+| HTTP + SSE | `~/ps5work/ps5-payload-manager/src/http_server.c` (`/events`, `text/event-stream`, line ~1141) | SSE implementation and Origin/Referer checking for mutations — we carry the approach over. |
+| Process list | `~/ps5work/ps5-payload-manager/src/process_mgr.c` (`sysctl` kern.proc) | Works on the console (verified by Payload Manager) — the basis of "instant" discovery. |
+| Home-screen shortcut | `~/ps5work/Transmission-PS5/src/icon-helper/ps5tm_icon_helper.c`, `src/manager/icon.cc` | A separate short-lived process: `libSceIpmi` strictly before `libSceAppInstUtil`, `/user/app/<TITLEID>/sce_sys/{param.json,icon0.png}`, `sceAppInstUtilAppInstallTitleDir` (obfuscated name via `kernel_dynlib_resolve`), a thread with a timeout, request/result files. `param.json` with `deeplinkUri: http://127.0.0.1:10000/` is a ready-made web-shortcut mechanism. |
+| System calls via dlopen | `~/ps5work/Transmission-PS5/src/manager/syssvc.cc` (+ section 8 of CLAUDE.md) | Console language (code 8 = Russian), libSce* load order, hang protection (probe/skip files). Only if auto language selection is needed. |
+| Input in the PS5 browser | `~/ps5work/Transmission-PS5/CLAUDE.md` sections 5 and 8 | Console-verified facts: D-pad = `ArrowUp/Down/Left/Right`, Square = `keydown F2` (keyCode 113), no `getGamepads()`, no `prefers-color-scheme`, native `<select>`/file chooser are unusable, use our own dialogs instead of `alert()`, open links in the same window on the console. |
+| Polyfills and build target | `~/ps5work/ps5-payload-manager/frontend/{src/polyfills.js,vite.config.js,package.json}` | Vite target `es2015, safari11`, `vite-plugin-singlefile` (a single HTML in the ELF), a minimal set of polyfills. |
+| Mock server for the UI | `~/ps5work/ps5-payload-manager/frontend/mock-server.js` | Idea: the frontend is developed on a PC against a mock API, without the console. |
+| Host tests of the core | `~/ps5work/Transmission-PS5/src/icon-helper` (`PS5TM_HOST_TEST`), `tests/` | The same technique: the POSIX core is compiled on Linux/macOS, system calls are stubs. |
+| Port signatures | `~/ps5work/*/payloads.json`, `~/PS5work/PS5HomeScreenManager/{payloads,icons}.json`; `~/ps5work/Transmission-PS5/docs/payload-safety-notes.md` | Only as a **supplement** to the database from the stores (owner's decision) and as seed data for mocks. |
+| Licenses | GPL-3.0 for Transmission, HSM, Payload Manager (check each LICENSE when copying) | Copy code only from GPL-compatible projects, file-for-file with a provenance header; everything goes in `THIRD_PARTY_NOTICES.md`. Do not read/write `/data/pldmgr/` and `ps5_autoloader/` — only through the API. |
 
-`~/PS5HomeScreenManager` и `~/ps5work/PS5HomeScreenManager` — один и тот же коммит 7110e7c (v2.5.0); дубликат не нужен.
+`~/PS5HomeScreenManager` and `~/ps5work/PS5HomeScreenManager` are the same commit 7110e7c (v2.5.0); a duplicate is not needed.
 
-## 3. Обнаружение сервисов
+## 3. Service discovery
 
-Три независимых источника плиток, сводимых в один реестр. Приоритет при конфликте полей:
-**ручное > автообнаруженное > встроенная сигнатура**.
+Three independent tile sources merged into one registry. Priority on field conflicts:
+**manual > auto-discovered > built-in signature**.
 
-### 3.1. Реестр и «слои» данных
-- `signatures.json` — встроенная в ELF база «что такое сервис и как его узнать» (генерируется конвейером, см. 3.5).
-- `discovered` — runtime-слой в памяти + на диске (`state.json`): что реально найдено на консоли сейчас.
-- `config.json` — ручной слой пользователя (правки, порядок, скрытые, свои плитки).
-- Плитка появляется автоматически, когда сигнатура совпала; пользователь может «закрепить» её (pinned) — тогда она
-  остаётся видимой и offline. Неподкреплённая и пропавшая — уходит через N минут. Плитка без сетевого сервиса
-  (по фильтру конвейера) в базу не попадает — отдельного списка не ведём.
+### 3.1. Registry and data "layers"
+- `signatures.json` — the database built into the ELF of "what a service is and how to recognise it" (generated by the pipeline, see 3.5).
+- `discovered` — a runtime layer in memory + on disk (`state.json`): what is actually found on the console right now.
+- `config.json` — the user's manual layer (edits, order, hidden, own tiles).
+- A tile appears automatically when a signature matches; the user can "pin" it (pinned) — then it
+  stays visible even when offline. An unpinned and vanished one goes away after N minutes. A tile without a network service
+  (per the pipeline filter) does not enter the database — we keep no separate list.
 
-### 3.2. Уровень A — список процессов (мгновенно, без портов)
-`sysctl` kern.proc (как в `process_mgr.c`) каждые ~5 с. Сигнатура может содержать `match.process` (regex по имени
-файла payload'а, напр. `^ftpsrv.*\\.elf$`). Совпадение → «процесс работает», порт берём из сигнатуры, состояние
-ждёт подтверждения пробой. Плюс: ловит сервисы с нестандартным портом и без HTTP. Минус: имя процесса часто
-`payload.elf` — тогда уровень A молчит, работают уровни B/C.
+### 3.2. Level A — process list (instant, no ports)
+`sysctl` kern.proc (as in `process_mgr.c`) every ~5 s. A signature may contain `match.process` (a regex on the payload
+file name, e.g. `^ftpsrv.*\\.elf$`). Match → "process is running", the port is taken from the signature, the state
+awaits confirmation by a probe. Pro: catches services on a non-standard port and without HTTP. Con: the process name is often
+`payload.elf` — then level A is silent, and levels B/C work.
 
-### 3.3. Уровень B — скан известных портов
-- Список портов = объединение `ports[]` всех сигнатур (обычно 20–60 значений) + порты ручных плиток.
-- Неблокирующий `connect()` к `127.0.0.1`, таймаут 250–300 мс, параллелизм 16, только TCP (UDP — вне v1).
-- Периодичность: каждые 60 с + при старте + по команде. Нагрузка на консоль минимальна.
-- Открытый порт → кандидат; дальше уровень C.
+### 3.3. Level B — scan of known ports
+- The port list = the union of `ports[]` of all signatures (usually 20–60 values) + ports of manual tiles.
+- Non-blocking `connect()` to `127.0.0.1`, timeout 250–300 ms, parallelism 16, TCP only (UDP is out of v1).
+- Frequency: every 60 s + at start + on command. The load on the console is minimal.
+- An open port → a candidate; then level C.
 
-### 3.4. Уровень C — HTTP-проба (опознание + health)
-Для кандидата делается 1 запрос `GET <probe.path>` (обычно `/`), таймаут 2 с, считывается максимум ~32 КБ.
-Сигнатура считается подтверждённой при совпадении: статус-код + подстрока в теле + заголовок (`Server`, `Www-Authenticate`)
-— минимум 2 из 3 или явное «уникальное» совпадение (укзанное в сигнатуре как `strong: true`).
-- Несколько сигнатур на одном порту — побеждает та, у которой совпало больше условий; иначе плитка «Неизвестный
-  сервис :порт» с кнопкой «Это …» (выбор из списка) или «Свой сервис».
-- **Health-check делает сервер** (не браузер): интервал 5 с для плиток на экране/закреплённых, 30 с для остальных.
-- Гистерезис: offline только после 2 неудач подряд, online — после 1 успеха; анти-мерцание индикатора.
+### 3.4. Level C — HTTP probe (identification + health)
+For a candidate, 1 request `GET <probe.path>` is made (usually `/`), timeout 2 s, at most ~32 KB is read.
+A signature is considered confirmed when these match: status code + substring in the body + header (`Server`, `Www-Authenticate`)
+— at least 2 of 3, or an explicit "unique" match (marked in the signature as `strong: true`).
+- Several signatures on one port — the one with more matched conditions wins; otherwise an "Unknown
+  service :port" tile with a "This is …" button (choose from a list) or "Custom service".
+- **The health check is done by the server** (not the browser): interval 5 s for on-screen/pinned tiles, 30 s for the rest.
+- Hysteresis: offline only after 2 consecutive failures, online after 1 success; indicator anti-flicker.
 
-### 3.5. Конвейер сигнатур из сторов (этап M3a, отдельно от payload)
-Детали утверждены в DECISIONS.md (`tools/catalog-scan/`: ingest → скрипты без LLM → LLM для неоднозначных →
-`signatures.json` с evidence). Дополняю с точки зрения потребителя:
-- Выход — `signatures.src.json` (коммитится) + собранный `signatures.json` (коммитится, попадает в ELF).
-- Каждая запись обязана иметь хотя бы одно evidence (файл:строка исходника или `strings`-артефакт) и
-  `confidence: high|medium|low`. `low` в релизную базу не попадает — только в список на проверку владельцу.
-- Стартер: 15–20 самых известных сетевых payload'ов вносятся вручную по их README (M2), чтобы не ждать конвейер.
-- Версия схемы базы — в файле; сервер при старте проверяет `schema_version` и отказывается от несовместимой.
-- Юнит-тест на хосте: проба каждой сигнатуры против мок-ответа (сохранённые реальные заголовки/первые байты
-  страниц), чтобы поломку сигнатуры видно было без консоли.
+### 3.5. Signature pipeline from the stores (stage M3a, separate from the payload)
+Details are approved in DECISIONS.md (`tools/catalog-scan/`: ingest → scripts without an LLM → LLM for ambiguous cases →
+`signatures.json` with evidence). I add, from the consumer's point of view:
+- Output — `signatures.src.json` (committed) + the built `signatures.json` (committed, goes into the ELF).
+- Every entry must have at least one piece of evidence (source file:line or a `strings` artifact) and
+  `confidence: high|medium|low`. `low` does not enter the release database — only a list for the owner to review.
+- Starter: 15–20 of the best-known network payloads are entered manually from their READMEs (M2), so as not to wait for the pipeline.
+- The database schema version is in the file; the server checks `schema_version` at start and rejects an incompatible one.
+- Host unit test: a probe of each signature against a mock response (saved real headers/first bytes
+  of pages), so a broken signature is visible without a console.
 
-### 3.6. Payload Manager (системный механизм — оценка)
-Изучено: стабильный HTTP API уровня 1 (`~/ps5work/ps5-payload-manager/PAYLOAD_API.md`), порт 8084:
-- `GET /api/v1/info` — версия, `enabled` (пользователь может выключить API).
-- `GET /api/v1/status?id=<catalog id>` — установленные копии, `update_available`; `refresh=1` — с загрузкой каталога,
-  rate-limit 2 мин. Без refresh — дёшево.
-- `POST /api/v1/update?id=|?slot=` и `POST /api/v1/launch?id=|?slot=` — как кнопки в Payload Manager; нужен заголовок
-  `X-PLDMGR-Request: 1`; запросы с чужими Origin/Referer отклоняются → **звоним только из нашего сервера**.
-- `launch` никогда не останавливает запущенное; повторный запуск = вторая копия → мы скрываем «Запустить» у online.
-- Неофициальные web-эндпоинты (`/processes_list`, `/list_payloads`) не используем: нет контракта стабильности.
+### 3.6. Payload Manager (system mechanism — assessment)
+Studied: the stable level-1 HTTP API (`~/ps5work/ps5-payload-manager/PAYLOAD_API.md`), port 8084:
+- `GET /api/v1/info` — version, `enabled` (the user can disable the API).
+- `GET /api/v1/status?id=<catalog id>` — installed copies, `update_available`; `refresh=1` — with catalog download,
+  rate limit 2 min. Without refresh — cheap.
+- `POST /api/v1/update?id=|?slot=` and `POST /api/v1/launch?id=|?slot=` — like the buttons in Payload Manager; the header
+  `X-PLDMGR-Request: 1` is required; requests with foreign Origin/Referer are rejected → **we call only from our server**.
+- `launch` never stops what is running; a repeated launch = a second copy → we hide "Launch" for online ones.
+- Unofficial web endpoints (`/processes_list`, `/list_payloads`) are not used: no stability contract.
 
-**Вывод — осуществимо, без чтения чужих каталогов.** Осуществимость ограничена: мы не можем перечислить
-«все установленные payload'ы» одним запросом — только `status?id=` по нашим id. Поэтому:
-1. В сигнатуре поле `launch.pldmgr_id` (catalog id; у наших/кастомных — как в репозитории).
-2. При старте и раз в 10 мин: `status` по всем id из базы (без refresh), TTL-кэш. → плитка получает
+**Conclusion — feasible, without reading other people's catalogs.** Feasibility is limited: we cannot list
+"all installed payloads" in one request — only `status?id=` for our ids. Therefore:
+1. In the signature, the field `launch.pldmgr_id` (catalog id; for our/custom ones — as in the repository).
+2. At start and every 10 min: `status` for all ids from the database (without refresh), TTL cache. → the tile gets
    `installed: true/false`, `update_available`.
-3. Кнопки плитки: **Открыть** (есть URL), **Запустить** (offline + установлены в Payload Manager; *скрывается у работающих*),
-   **Обновить** (если `update_available`), **Изменить**. Кнопки «Стоп» нет.
-4. После `update` новый файл не запускается, а старая копия может ещё работать; «Запустить» остаётся скрытым, пока
-   плитка online. Собственный апдейт ps5-dash через этот API — после v1 (нужен свой catalog id в репозитории).
-5. Payload Manager недоступен/API выключен → плитки работают, кнопки запуска/обновления просто не показываются.
+3. Tile buttons: **Open** (there is a URL), **Launch** (offline + installed in Payload Manager; *hidden for running ones*),
+   **Update** (if `update_available`), **Edit**. There is no "Stop" button.
+4. After `update` the new file is not launched, and the old copy may still be running; "Launch" stays hidden while
+   the tile is online. ps5-dash's own update through this API — after v1 (needs its own catalog id in the repository).
+5. Payload Manager unavailable/API disabled → tiles work, the launch/update buttons are simply not shown.
 
-Запуск payload'ов, которых нет в Payload Manager (свой ELF на диске/URL): в v1 — **открытый вопрос** (8.x):
-технически есть loader на :9021 (ему отправляют ELF, как делает Transmission), но нужен доступ к файлу
-и политика доверия. Отложено.
+Launching payloads that are not in Payload Manager (own ELF on disk/URL): in v1 — an **open question** (8.x):
+technically there is a loader on :9021 (an ELF is sent to it, as Transmission does), but file access
+and a trust policy are needed. Deferred.
 
-### 3.7. Ручной режим
-- «Добавить плитку»: имя, URL (или порт — тогда URL собирается сам), иконка (выбор из встроенного набора или
-  загрузка PNG), проба (авто/нет/свой path+подстрока), действие запуска (нет / Payload Manager id).
-- «Изменить»: те же поля для любой плитки; для сигнатурной — только переопределения поверх (override), с кнопкой
-  «Сбросить к базовым».
-- «Скрыть»: плитка не показывается, но сервис остаётся в реестре (можно вернуть из списка скрытых).
-- Импорт/экспорт `config.json` (скачать/загрузить файл) — на случай перестановки консоли.
+### 3.7. Manual mode
+- "Add tile": name, URL (or port — then the URL is built automatically), icon (pick from the built-in set or
+  upload a PNG), probe (auto/none/custom path+substring), launch action (none / Payload Manager id).
+- "Edit": the same fields for any tile; for a signature tile — only overrides on top, with a
+  "Reset to defaults" button.
+- "Hide": the tile is not shown, but the service stays in the registry (can be restored from the hidden list).
+- Import/export of `config.json` (download/upload a file) — in case the console is reinstalled.
 
-## 4. Архитектура
+## 4. Architecture
 
-### 4.1. Состав
-Один ELF `ps5-dash.elf` (C11, без внешних библиотек кроме libc/libkernel/libSceNet) + один короткоживущий
-helper `ps5-dash-icon.elf` (регистрация ярлыка), встроенный в основной ELF как блоб (как в Transmission).
-Процессы: основной сервер (HTTP + сканер + health + PLDMgr-клиент) и helper. Helper нужен отдельным процессом:
-`libSceAppInstUtil` умеет виснуть — пусть виснет только он.
+### 4.1. Composition
+A single ELF `ps5-dash.elf` (C11, no external libraries except libc/libkernel/libSceNet) + one short-lived
+helper `ps5-dash-icon.elf` (shortcut registration), embedded in the main ELF as a blob (as in Transmission).
+Processes: the main server (HTTP + scanner + health + PLDMgr client) and the helper. The helper must be a separate process:
+`libSceAppInstUtil` can hang — let only it hang.
 
 ```
 ps5-dash.elf
-├─ web        статика: index.html (+css,js) gzip, иконки, встроенные фоны — в ELF (web_gen.h)
-├─ icon       ps5-dash-icon.elf — блоб в ELF
-├─ core/      POSIX-ядро, компилируется и на хосте (тесты)
-│  ├─ http.c      мини-сервер: listen, потоки, разбор запроса, роутер, chunked нет, gzip
-│  ├─ api.c       REST (см. 4.3), проверка Origin/Referer для мутаций
-│  ├─ sse.c       /api/v1/events: подписчики, рассылка событий
-│  ├─ config.c    config.json: загрузка, миграции, атомарная запись (tmp+rename+fsync)
-│  ├─ registry.c  сведение сигнатур + discovered + config → реестр плиток
-│  ├─ proclist.c  sysctl kern.proc → имена процессов
-│  ├─ scan.c      скан известных портов / полный
-│  ├─ probe.c     HTTP-проба: connect, GET, разбор статуса/заголовков/тела, таймауты
-│  ├─ health.c    цикл опроса, гистерезис состояний
-│  ├─ pldmgr.c    клиент API Payload Manager (info/status/update/launch), таймауты 30–60 с
-│  ├─ json.c      минимальный парсер/писатель (свой, без зависимостей; массивы/объекты/строки/числа/bool)
-│  ├─ xalloc/strbuf/log  утилиты
-│  └─ platform.h  PS5 vs HOST: пути, dlopen-заглушки, время
-└─ main.c     запуск: одиночная копия, конфиг, скан, health, ярлык (асинхронно), сервер
+├─ web        static: index.html (+css,js) gzip, icons, built-in backgrounds — in the ELF (web_gen.h)
+├─ icon       ps5-dash-icon.elf — blob in the ELF
+├─ core/      POSIX core, also compiled on the host (tests)
+│  ├─ http.c      mini server: listen, threads, request parsing, router, no chunked, gzip
+│  ├─ api.c       REST (see 4.3), Origin/Referer check for mutations
+│  ├─ sse.c       /api/v1/events: subscribers, event broadcast
+│  ├─ config.c    config.json: load, migrations, atomic write (tmp+rename+fsync)
+│  ├─ registry.c  merges signatures + discovered + config → tile registry
+│  ├─ proclist.c  sysctl kern.proc → process names
+│  ├─ scan.c      scan of known ports / full
+│  ├─ probe.c     HTTP probe: connect, GET, parsing status/headers/body, timeouts
+│  ├─ health.c    polling loop, state hysteresis
+│  ├─ pldmgr.c    Payload Manager API client (info/status/update/launch), timeouts 30–60 s
+│  ├─ json.c      minimal parser/writer (our own, no dependencies; arrays/objects/strings/numbers/bool)
+│  ├─ xalloc/strbuf/log  utilities
+│  └─ platform.h  PS5 vs HOST: paths, dlopen stubs, time
+└─ main.c     startup: single instance, config, scan, health, shortcut (async), server
 ```
 
-### 4.2. Потоки и тайминги
-| Поток | Что | Период |
+### 4.2. Threads and timings
+| Thread | What | Period |
 | --- | --- | --- |
-| http | accept + обработка запросов (несколько воркеров, до 8) | по запросу |
-| scanner | список процессов + скан известных портов | 5 с / 60 с |
-| health | HTTP-пробы по приоритету плиток | 5–30 с |
-| pldmgr | info/status по кэшу id | старт + 10 мин |
-| icon | запуск helper и ожидание результата | старт, один раз |
-| monitor | watchdog: зависшие потоки, log-rotation, rest-mode (SIGCONT → рестарт скана) | 10 с |
+| http | accept + request handling (several workers, up to 8) | on request |
+| scanner | process list + scan of known ports | 5 s / 60 s |
+| health | HTTP probes by tile priority | 5–30 s |
+| pldmgr | info/status from the id cache | start + 10 min |
+| icon | launch the helper and wait for the result | start, once |
+| monitor | watchdog: hung threads, log rotation, rest mode (SIGCONT → restart the scan) | 10 s |
 
-Правила: ни один поток не блокирует http; все блокирующие вызовы с таймаутом; после rest mode (payload не
-останавливается — проверено в Transmission) — принудительный рескан.
+Rules: no thread blocks http; all blocking calls have a timeout; after rest mode (the payload is not
+stopped — verified in Transmission) — a forced rescan.
 
-### 4.3. REST API (v1, префикс `/api/v1`)
-| Метод и путь | Назначение |
+### 4.3. REST API (v1, prefix `/api/v1`)
+| Method and path | Purpose |
 | --- | --- |
-| `GET /api/v1/state` | Всё состояние одним документом: плитки (state, rtt, версия, actions), pldmgr, scan, settings. ETag/`If-None-Match`. |
-| `GET /api/v1/events` | SSE: `state` (дифф), `scan`, `log`, `toast`. Fallback — polling `state` раз в 5 с. |
-| `POST /api/v1/scan` | `{"mode":"known"|"full"}` → 202 + прогресс в `scan` событий. Full — по кнопке. |
-| `GET/PUT /api/v1/config` | Чтение/запись config.json (валидация на сервере, версии схем). |
-| `POST /api/v1/tiles` · `PATCH/DELETE /api/v1/tiles/{id}` | Ручные плитки и переопределения. |
-| `POST /api/v1/tiles/{id}/{launch|update}` | Через Payload Manager. 503 + код, если он недоступен. |
-| `POST /api/v1/background` | Загрузка своей картинки (PNG/JPEG/WebP ≤ 5 МБ) в `/data/ps5-dash/backgrounds/`. |
-| `DELETE /api/v1/backgrounds/{name}` | Удалить свою картинку. |
-| `GET /api/v1/export` · `POST /api/v1/import` | Скачать/загрузить config.json. |
-| `GET /api/v1/diag/{version,threads,scan,log}` | Диагностика; отчёт одним файлом (как «Prepare report» в Transmission). |
-| `GET /` · `/assets/*` | Статика из ELF (gzip, cache-control: no-cache для HTML, долгий кэш для хэшированных ассетов). |
+| `GET /api/v1/state` | The whole state in one document: tiles (state, rtt, version, actions), pldmgr, scan, settings. ETag/`If-None-Match`. |
+| `GET /api/v1/events` | SSE: `state` (diff), `scan`, `log`, `toast`. Fallback — polling `state` every 5 s. |
+| `POST /api/v1/scan` | `{"mode":"known"|"full"}` → 202 + progress in `scan` events. Full — by button. |
+| `GET/PUT /api/v1/config` | Read/write config.json (server-side validation, schema versions). |
+| `POST /api/v1/tiles` · `PATCH/DELETE /api/v1/tiles/{id}` | Manual tiles and overrides. |
+| `POST /api/v1/tiles/{id}/{launch|update}` | Via Payload Manager. 503 + code if it is unavailable. |
+| `POST /api/v1/background` | Upload your own image (PNG/JPEG/WebP ≤ 5 MB) to `/data/ps5-dash/backgrounds/`. |
+| `DELETE /api/v1/backgrounds/{name}` | Delete your own image. |
+| `GET /api/v1/export` · `POST /api/v1/import` | Download/upload config.json. |
+| `GET /api/v1/diag/{version,threads,scan,log}` | Diagnostics; a report in one file (like "Prepare report" in Transmission). |
+| `GET /` · `/assets/*` | Static files from the ELF (gzip, cache-control: no-cache for HTML, long cache for hashed assets). |
 
-Безопасность: мутации — только same-origin (Origin или Referer = Host; иначе заголовок `X-PS5Dash-Request: 1`),
-как в Payload Manager. Это CSRF-защита, не аутентификация; PIN не нужен (решение владельца). Доступ из LAN —
-разрешён (телефон должен открывать страницу).
+Security: mutations — same-origin only (Origin or Referer = Host; otherwise the header `X-PS5Dash-Request: 1`),
+as in Payload Manager. This is CSRF protection, not authentication; no PIN needed (owner's decision). Access from the LAN is
+allowed (a phone must be able to open the page).
 
-### 4.4. Конфиг и файлы на консоли
+### 4.4. Config and files on the console
 ```
-/data/ps5-dash/config.json        настройки + плитки + группы (атомарная запись, backup .bak)
-/data/ps5-dash/state.json          discovered-слой (port→signatureId, lastSeen), переживает рестарт
-/data/ps5-dash/backgrounds/<файл>  загруженные фоны
-/data/ps5-dash/log/ps5-dash.log    кольцевой лог (1 МБ, 3 файла)
-/data/ps5-dash/icon/{request,result,registered}   диалог с helper
-/user/app/<TITLEID>/sce_sys/{param.json,icon0.png}  файлы ярлыка (готовит сервер, регистрирует helper)
+/data/ps5-dash/config.json        settings + tiles + groups (atomic write, .bak backup)
+/data/ps5-dash/state.json          discovered layer (port→signatureId, lastSeen), survives a restart
+/data/ps5-dash/backgrounds/<file>  uploaded backgrounds
+/data/ps5-dash/log/ps5-dash.log    ring log (1 MB, 3 files)
+/data/ps5-dash/icon/{request,result,registered}   dialogue with the helper
+/user/app/<TITLEID>/sce_sys/{param.json,icon0.png}  shortcut files (prepared by the server, registered by the helper)
 ```
-TITLEID: формат 4 буквы + 5 цифр (как `TRNS00001`); конкретный ID подобрать агенту после проверки каталога
-сторов на коллизии; предложить `DASH00001`. Ярлык создаётся **при каждом запуске** payload'а идемпотентно:
-есть marker `registered` и param.json совпадает → ничего не делаем; иначе — helper. Категория приложения —
-главный экран (не «Media», как у Transmission; проверить `applicationCategoryType` на консоли).
-Ссылка ярлыка: `deeplinkUri = http://127.0.0.1:10000/`.
+TITLEID: format 4 letters + 5 digits (like `TRNS00001`); the agent picks the concrete ID after checking the stores' catalog
+for collisions; suggest `DASH00001`. The shortcut is created **on every launch** of the payload, idempotently:
+if the `registered` marker exists and param.json matches → do nothing; otherwise — the helper. The application category is
+home screen (not "Media" as in Transmission; check `applicationCategoryType` on the console).
+Shortcut link: `deeplinkUri = http://127.0.0.1:10000/`.
 
-### 4.5. Статика в ELF
-`make frontend` → `web/dist/index.html` (один файл, ≤ ~300 КБ) → `web_gen.h` (gzip + байты) + иконки/фоны
-как отдельные gzip-блобы. Билд воспроизводим: `tools/embed_assets.py`, в ELF только результат. Фоны: 4–6
-встроенных (1920×1080, JPEG q≈80, ≤ 250 КБ каждый; Unsplash/Pexels с записью в CREDITS.md) + свои.
+### 4.5. Static files in the ELF
+`make frontend` → `web/dist/index.html` (a single file, ≤ ~300 KB) → `web_gen.h` (gzip + bytes) + icons/backgrounds
+as separate gzip blobs. The build is reproducible: `tools/embed_assets.py`, only the result goes in the ELF. Backgrounds: 4–6
+built-in (1920×1080, JPEG q≈80, ≤ 250 KB each; Unsplash/Pexels with an entry in CREDITS.md) + your own.
 
-## 5. Фронтенд
+## 5. Frontend
 
-### 5.1. Стек (минимум зависимостей — старый WebKit)
-- Vite + TypeScript, target `['es2015','safari11']` (как Payload Manager), `vite-plugin-singlefile`.
-- **Preact** (или чистый TS + шаблонные строки; решение на M0 по размеру и удобству) — не React 19 + Tailwind:
-  нам нужна одна сетка и одна форма настроек, а каждая зависимость — риск на WebKit консоли.
-- CSS свой: переменные, flexbox-«сетка» (не CSS `gap` в flex — нет в старом Safari; отступы маргинами),
-  без `prefers-color-scheme`, без `:is()`, container queries, `aspect-ratio` под вопросом.
-- Полифиллы: минимум из `polyfills.js` Payload Manager (`globalThis`, `Array.prototype.at`, `Object.hasOwn`
-  и т.п.) — только те, что реально нужны после билда (проверка esbuild-метаданными).
-- i18n: свои `locales/en.json` (исходник) и `ru.json`, плоские ключи, функция `t(key)`; проверка полноты
-  словарей в CI-скрипте (как `tools/` в Transmission). Без i18next.
-- Иконки: SVG inline (спрайт в JS) + PNG для плиток-сигнатур (иконки из стора — PNG/JPEG base64, WebKit консоли
-  emoji-шрифты не рисует — emoji не используем).
-- Разработка: `npm run dev` против `mock-server` (Node, мок REST+SSE с реалистичными состояниями), скриншоты
-  на 1920×1080 и 390×844;(jsdom-тесты на логику навигации и редьюсер состояния.
+### 5.1. Stack (minimum dependencies — old WebKit)
+- Vite + TypeScript, target `['es2015','safari11']` (like Payload Manager), `vite-plugin-singlefile`.
+- **Preact** (or plain TS + template strings; decided at M0 by size and convenience) — not React 19 + Tailwind:
+  we need one grid and one settings form, and every dependency is a risk on the console's WebKit.
+- Our own CSS: variables, a flexbox "grid" (no CSS `gap` in flex — absent in old Safari; spacing via margins),
+  no `prefers-color-scheme`, no `:is()`, container queries, `aspect-ratio` is questionable.
+- Polyfills: the minimum from Payload Manager's `polyfills.js` (`globalThis`, `Array.prototype.at`, `Object.hasOwn`
+  etc.) — only those actually needed after the build (checked via esbuild metadata).
+- i18n: our own `locales/en.json` (source) and `ru.json`, flat keys, a `t(key)` function; completeness check of the
+  dictionaries in a CI script (like `tools/` in Transmission). No i18next.
+- Icons: inline SVG (a sprite in JS) + PNG for signature tiles (store icons — PNG/JPEG base64; the console's WebKit
+  does not render emoji fonts — we do not use emoji).
+- Development: `npm run dev` against `mock-server` (Node, a REST+SSE mock with realistic states), screenshots
+  at 1920×1080 and 390×844;(jsdom tests for the navigation logic and the state reducer.
 
-### 5.2. Старый WebKit — обязательные правила (из проверенного в Transmission)
-1. Свои диалоги/тосты, никаких `alert/confirm/prompt` и нативных `<select>`.
-2. На консоли (UA содержит `PlayStation` → класс `ps5-console` на `<html>`) ссылки открывать в **том же окне**;
-   в другом месте — в новой вкладке.
-3. Не полагаться на `fetch` к чужим портам — только к своему origin (см. принцип «толстого» сервера).
-4. Анимации короткие (≤ 200 мс), отключаемые; лёгкие `transform/opacity`, без `backdrop-filter`.
-5. Первый рендер из одного `state` — без каскада запросов; SSE подключается после отрисовки.
-6. Каждое новое API языка/браузера перед использованием проверяется на консоли владельцем (чек-лист M0).
+### 5.2. Old WebKit — mandatory rules (from what was verified in Transmission)
+1. Our own dialogs/toasts, no `alert/confirm/prompt` and no native `<select>`.
+2. On the console (UA contains `PlayStation` → class `ps5-console` on `<html>`) open links in the **same window**;
+   elsewhere — in a new tab.
+3. Do not rely on `fetch` to other ports — only to our own origin (see the "thick" server principle).
+4. Animations are short (≤ 200 ms) and can be disabled; light `transform/opacity`, no `backdrop-filter`.
+5. The first render comes from a single `state` — no cascade of requests; SSE connects after rendering.
+6. Every new language/browser API is checked on the console by the owner before use (M0 checklist).
 
-### 5.3. D-pad и ТВ (10-foot UI)
-- Фокус: ровно один видимый элемент с фокусом (`tabindex=0`, толстое кольцо 4 px + масштаб 1.06).
-- Навигация: `keydown` Arrow* → ближайший элемент в направлении по геометрии (свой spatial-nav: кандидаты
-  сортируются по проекции на ось, затем по поперечному отклонению); Enter/Space — действие; F2 (Square) —
-  меню плитки (Изменить/Скрыть/Запустить/Обновить); Escape — назад/закрыть диалог.
-- Cross (X) и Circle (O) приходят как обычные click-события указателя; Options — выяснить keyCode на M0.
-- Кольцевая навигация по краям (с последней плитки вниз — в панель действий/настройки, с первой влево — на последнюю).
-- Цифры: плитка ≥ 192×108 CSS-px при 1080p, межплиточный шаг 16–24 px, шрифт базы ≥ 20 px, safe-area 5%.
-- Раскладка: ТВ 6 колонок, планшет 4, телефон 2; порядок плиток = линейный список из конфига.
+### 5.3. D-pad and TV (10-foot UI)
+- Focus: exactly one visible focused element (`tabindex=0`, a thick 4 px ring + scale 1.06).
+- Navigation: `keydown` Arrow* → the nearest element in that direction by geometry (our own spatial-nav: candidates
+  sorted by projection on the axis, then by lateral deviation); Enter/Space — action; F2 (Square) —
+  tile menu (Edit/Hide/Launch/Update); Escape — back/close dialog.
+- Cross (X) and Circle (O) arrive as ordinary pointer click events; Options — find out the keyCode at M0.
+- Wrap-around navigation at the edges (from the last tile down — to the action/settings panel, from the first left — to the last).
+- Numbers: tile ≥ 192×108 CSS px at 1080p, tile pitch 16–24 px, base font ≥ 20 px, safe area 5%.
+- Layout: TV 6 columns, tablet 4, phone 2; tile order = the linear list from the config.
 
-### 5.4. Дизайн
-Минимализм: тёмная база по умолчанию (светлая — настройкой), фон-картинка с затемняющим градиентом-оверлеем
-(оверлей допустим, фон — нет: владелец хочет картинки), плитки — скруглённые карточки (radius 16 px) с крупной
-иконкой, названием и строкой состояния. Индикатор — не только цвет: точка + форма (зелёный круг / серый контур /
-жёлтый ромб «проверка»). Акцентный цвет — настройка. Никаких теней-«стекла», всё плоско и контрастно.
+### 5.4. Design
+Minimalism: dark base by default (light via a setting), a background picture with a darkening gradient overlay
+(an overlay is acceptable, a plain background is not: the owner wants pictures), tiles — rounded cards (radius 16 px) with a large
+icon, a name and a status line. The indicator is not colour only: a dot + shape (green circle / grey outline /
+yellow diamond "checking"). The accent colour is a setting. No "glass" shadows, everything flat and high-contrast.
 
-### 5.5. Состояние плитки и действия
+### 5.5. Tile state and actions
 ```
 tile = { id, name, icon, url, state: online|offline|checking|unknown, rttMs, version,
          source: signature|manual|discovered, signatureId, pinned, hidden, order, groupId,
-         actions: { open, launch, update, edit } }   // actions считает сервер
+         actions: { open, launch, update, edit } }   // actions are computed by the server
 ```
-Клиент только рисует `actions`: «Запустить» рисуется исключительно при `launch: true`, а сервер ставит
-`launch: true` только если плитка offline и установлена в Payload Manager (решение: у работающих — скрывать).
-Офлайн-плитка не закреплена и не видна ≥ 24 ч → переносится в свёрнутую группу «Неактивные».
+The client only draws `actions`: "Launch" is drawn exclusively when `launch: true`, and the server sets
+`launch: true` only if the tile is offline and installed in Payload Manager (decision: hide it for running ones).
+An offline tile that is not pinned and has not been seen for ≥ 24 h → is moved to a collapsed "Inactive" group.
 
-### 5.6. Настройки (`#/settings`, одна страница, карточки-секции)
-1. Внешний вид: тема (тёмная/светлая), акцент, фон (сетка встроенных + свои + «Загрузить»), прозрачность оверлея.
-2. Плитки: список с кнопками ↑ ↓ (D-pad-friendly, без drag&drop), скрыть/показать, группы, «показывать offline».
-3. Сеть: порт (по умолчанию 10000), интервалы скана и health, «Полный скан 1–65535» (кнопка с подтверждением).
-4. Payload Manager: статус API, версия, «обновить список установленных».
-5. Ярлык на главном экране: состояние (установлен/нет), «Переустановить», «Удалить».
-6. Язык: ru/en/«как в консоли» (если системный сервис доступен, иначе `navigator.language`).
-7. Система: версия, «Скачать config», «Загрузить config», «Отчёт» (диагностика), «Перезапустить скан».
-8. О проекте: лицензия, THIRD_PARTY_NOTICES, CREDITS.
+### 5.6. Settings (`#/settings`, a single page, section cards)
+1. Appearance: theme (dark/light), accent, background (a grid of built-in + own + "Upload"), overlay transparency.
+2. Tiles: a list with ↑ ↓ buttons (D-pad-friendly, no drag&drop), hide/show, groups, "show offline".
+3. Network: port (default 10000), scan and health intervals, "Full scan 1–65535" (a button with confirmation).
+4. Payload Manager: API status, version, "refresh the list of installed".
+5. Home-screen shortcut: state (installed/not), "Reinstall", "Remove".
+6. Language: ru/en/"as in the console" (if the system service is available, otherwise `navigator.language`).
+7. System: version, "Download config", "Upload config", "Report" (diagnostics), "Restart scan".
+8. About: license, THIRD_PARTY_NOTICES, CREDITS.
 
-## 6. Модель данных (JSON, схема 1)
+## 6. Data model (JSON, schema 1)
 
-### 6.1. `signatures.json` — встроенная база (генерируется, коммитится)
+### 6.1. `signatures.json` — the built-in database (generated, committed)
 ```json
 {
   "schema_version": 1,
@@ -286,7 +286,7 @@ tile = { id, name, icon, url, state: online|offline|checking|unknown, rttMs, ver
   "sources": ["prosperostore", "pldmgr-official"],
   "signatures": [{
     "id": "ftpsrv",
-    "name": {"en": "FTP Server", "ru": "FTP-сервер"},
+    "name": {"en": "FTP Server", "ru": "FTP server (ru)"},
     "titleid": "FTPS00001",
     "category": "network",
     "homepage": "https://github.com/...",
@@ -304,10 +304,10 @@ tile = { id, name, icon, url, state: online|offline|checking|unknown, rttMs, ver
   }]
 }
 ```
-Правила: `ports` — массив (сервис может слушать несколько); `url` с `{host}` подставляет адрес консоли
-(`127.0.0.1` в браузере консоли, IP консоли — в телефоне); поля сигнатуры неизменяемы на консоли.
+Rules: `ports` is an array (a service may listen on several); `url` with `{host}` substitutes the console's address
+(`127.0.0.1` in the console browser, the console's IP — on a phone); signature fields are immutable on the console.
 
-### 6.2. `config.json` — пользовательский слой
+### 6.2. `config.json` — the user layer
 ```json
 {
   "schema_version": 1,
@@ -317,172 +317,172 @@ tile = { id, name, icon, url, state: online|offline|checking|unknown, rttMs, ver
     "scan_interval_s": 60, "health_interval_s": 5, "show_offline": true,
     "layout": {"tv": 6, "tablet": 4, "phone": 2}
   },
-  "groups": [{"id": "storage", "name": {"en": "Storage", "ru": "Хранилище"}, "order": 1}],
+  "groups": [{"id": "storage", "name": {"en": "Storage", "ru": "Storage (ru)"}, "order": 1}],
   "tiles": [
     {"id": "sig:ftpsrv", "signatureId": "ftpsrv", "pinned": true, "hidden": false, "order": 2, "groupId": "storage",
      "override": {"name": null, "icon": null, "url": null, "probe": null}},
-    {"id": "man:u1", "signatureId": null, "name": {"ru": "Мой сервис"}, "url": "http://127.0.0.1:8080/",
+    {"id": "man:u1", "signatureId": null, "name": {"ru": "My service"}, "url": "http://127.0.0.1:8080/",
      "icon": "uploads/u1.png", "probe": {"path": "/", "status": 200, "contains": null},
      "launch": {"pldmgr_id": null}, "pinned": true, "hidden": false, "order": 9, "groupId": null}
   ],
   "backgrounds": [{"name": "uploads/u1.jpg", "source": "upload", "added": "2026-12-20"}]
 }
 ```
-`override` хранит только не-NULL поля. Валидация: URL только `http(s)`, порт 1–65535, размер файла ≤ 64 КБ.
+`override` stores only non-NULL fields. Validation: URL only `http(s)`, port 1–65535, file size ≤ 64 KB.
 
-### 6.3. `state.json` — discovered-слой (сервер, не для редактирования)
+### 6.3. `state.json` — the discovered layer (server-owned, not for editing)
 ```json
 {"schema_version": 1, "ports": {"2121": {"sig": "ftpsrv", "since": "...", "lastSeen": "..."}},
  "unknown": [{"port": 9099, "since": "..."}], "pldmgr": {"enabled": true, "version": "0.6.5"}}
 ```
 
-### 6.4. Ответы API
+### 6.4. API responses
 - `GET /api/v1/state` → `{ "version": "0.1.0", "now": 1734...,"tiles": [...6.5 tile...], "scan": {"running": false, "mode": "known", "done": 48, "total": 48, "lastRun": ...}, "pldmgr": {"available": true, "enabled": true, "version": "0.6.5"}, "shortcut": {"installed": true, "titleId": "DASH00001"}, "settings": {...} }`
-- SSE-событие: `event: state\ndata: {"tiles": { "<id>": {patch} }}\n\n` — только изменённые плитки;
-  `event: scan` — прогресс; `event: toast` — `{"level": "info|error", "code": "pldmgr_disabled"}` (код, текст — в клиенте).
-- Ошибка: `{"error": {"code": "pldmgr_disabled", "detail": "..."}}` + HTTP-статус. Все коды перечислены в `docs/API.md`.
+- SSE event: `event: state\ndata: {"tiles": { "<id>": {patch} }}\n\n` — only changed tiles;
+  `event: scan` — progress; `event: toast` — `{"level": "info|error", "code": "pldmgr_disabled"}` (a code; the text lives in the client).
+- Error: `{"error": {"code": "pldmgr_disabled", "detail": "..."}}` + HTTP status. All codes are listed in `docs/API.md`.
 
-### 6.5. Состояния плитки (машина состояний на сервере)
+### 6.5. Tile states (a state machine on the server)
 ```
-unknown ──порт открыт + проба ок──▶ online ──2 неудачи──▶ offline
-   │ ▲                              │ 1 успех
-   └─┴── нет пробы/сервис не отвечает──┘
+unknown ──port open + probe ok──▶ online ──2 failures──▶ offline
+   │ ▲                              │ 1 success
+   └─┴── no probe/service not responding──┘
 ```
-`checking` — краткое (во время скана/пробы). `rttMs` — медиана последних 5 замеров. `version` — если проба
-умеет его извлечь (regex по телу, поле `match.version`), иначе — из `status` Payload Manager.
+`checking` is brief (during a scan/probe). `rttMs` is the median of the last 5 measurements. `version` — if the probe
+can extract it (regex on the body, field `match.version`), otherwise from Payload Manager's `status`.
 
-## 7. Майлстоуны M0–M5
+## 7. Milestones M0–M5
 
-Общие условия каждого этапа: хост-тесты зелёные (`make test` в Docker и на macOS), Docker-сборка даёт ELF,
-чек-лист владельца на прошивке 12.60 пройден. Оценки — рабочие дни агента без учёта ожидания проверки владельцем.
+Common conditions for each stage: host tests green (`make test` in Docker and on macOS), the Docker build produces an ELF,
+the owner's checklist on firmware 12.60 passed. Estimates are agent working days, not counting the owner's verification wait.
 
-### M0 — Скелет и спайки на консоли (3–4 дня) — **главный этап снятия рисков**
-- Репо: `build/{Dockerfile,build.sh}` на основе Leonida (SDK v0.50 + sha256), `Makefile`, `src/` скелет,
+### M0 — Skeleton and console spikes (3–4 days) — **the main risk-removal stage**
+- Repo: `build/{Dockerfile,build.sh}` based on Leonida (SDK v0.50 + sha256), `Makefile`, `src/` skeleton,
   `web/` (Vite+TS), `tools/embed_assets.py`, LICENSE (GPL-3.0-or-later), README, `.gitignore`.
-- ELF отдаёт «hello» на :10000; ядро компилируется на хосте, 1-2 юнит-теста.
-- Спайки (по пунктам чек-листа): (a) `sysctl` kern.proc отдаёт имена payload-процессов; (b) попытка
-  `sysctl net.inet.tcp.pcblist` — если работает, уровень B становится бесплатным (все слушающие порты сразу);
-  (c) SSE в браузере PS5 доживает и обновляет плитку; (d) D-pad/F2/Options коды клавиш; (e) flex-сетка, CSS-переменные,
-  `border-radius`, `object-fit` рендерятся; (f) регистрация ярлыка с `deeplinkUri` на главный экран и открытие
-  страницы с ярлыка; (g) Payload Manager: `info`/`status` с нашего сервера проходят.
-- Приёмка: владелец подтверждает каждый пункт; результат (b) определяет архитектуру скана; список нерабочих
-  CSS/JS-фич фиксируется в `docs/WEBKIT.md`.
+- The ELF serves "hello" on :10000; the core compiles on the host, 1-2 unit tests.
+- Spikes (per checklist item): (a) `sysctl` kern.proc returns payload process names; (b) an attempt at
+  `sysctl net.inet.tcp.pcblist` — if it works, level B becomes free (all listening ports at once);
+  (c) SSE in the PS5 browser survives and updates a tile; (d) D-pad/F2/Options key codes; (e) flex grid, CSS variables,
+  `border-radius`, `object-fit` render; (f) registering a shortcut with `deeplinkUri` on the home screen and opening the
+  page from the shortcut; (g) Payload Manager: `info`/`status` from our server go through.
+- Acceptance: the owner confirms each item; the result of (b) determines the scan architecture; the list of non-working
+  CSS/JS features is recorded in `docs/WEBKIT.md`.
 
-### M1 — Ядро сервера + минимальный UI (5–6 дней)
-- http/api/config/json/sse; REST из 4.3 кроме launch/update/scan full; ручные плитки; атомарный конфиг; лог.
-- UI: сетка плиток из `state`, SSE, диалог «Добавить/Изменить», свои диалоги, D-pad-навигация, i18n ru/en.
-- Тесты: хост-юниты (конфиг-миграции, JSON, роутер, CSRF-проверка) + jsdom (spatial-nav, редьюсер state).
-- Чек-лист: добавить плитку с телефона и с консоли; перезапуск payload — плитки на месте; offline/online
-  индикатор переключается после остановки чужого payload'а.
+### M1 — Server core + minimal UI (5–6 days)
+- http/api/config/json/sse; REST from 4.3 except launch/update/scan full; manual tiles; atomic config; log.
+- UI: tile grid from `state`, SSE, an "Add/Edit" dialog, own dialogs, D-pad navigation, i18n ru/en.
+- Tests: host units (config migrations, JSON, router, CSRF check) + jsdom (spatial-nav, state reducer).
+- Checklist: add a tile from a phone and from the console; restart the payload — tiles are in place; the offline/online
+  indicator switches after another payload is stopped.
 
-### M2 — Обнаружение + ярлык (5–7 дней)
-- proclist, scan (известные порты), probe, health с гистерезисом; state.json; starter-база 15–20 сигнатур вручную.
-- Реестр: автоплитки, pinned, «Неизвестный сервис :порт» с выбором сигнатуры, скрытие.
-- Ярлык: helper + иконка (временная любая), создание при запуске, идемпотентность, TITLEID без коллизий.
-- Приёмка: 3–5 реальных payload'ов (Transmission 9091, BFpilot 5905, FTP 2121, веб-файлменеджер 8888, Payload
-  Manager 8084) опознаны автоматически; статус верен при старте/остановке; ярлык на главном экране открывает dash.
+### M2 — Discovery + shortcut (5–7 days)
+- proclist, scan (known ports), probe, health with hysteresis; state.json; a starter database of 15–20 signatures by hand.
+- Registry: auto tiles, pinned, "Unknown service :port" with signature selection, hiding.
+- Shortcut: helper + icon (any temporary one), creation at launch, idempotency, a collision-free TITLEID.
+- Acceptance: 3–5 real payloads (Transmission 9091, BFpilot 5905, FTP 2121, web file manager 8888, Payload
+  Manager 8084) are recognised automatically; the status is correct on start/stop; the home-screen shortcut opens dash.
 
-### M3a — Конвейер сигнатур из сторов (4–6 дней, **параллельно** с M2/M4, отдельный worktree)
-- `tools/catalog-scan/` по DECISIONS.md: ingest ProsperoStore (+ index.json) и payloads.json Payload Manager,
-  фильтр «есть сетевой сервис», скрипты без LLM по исходникам (README, дерево, grep портов), артефакт только
-  как фолбэк (sha256, распаковка вне репо), LLM-шарды для неоднозначных, кэш по titleid+version+sha256,
-  rate-limit GitHub. Выход: `signatures.src.json` + `signatures.json` + `signatures.low-confidence.md`.
-- Хост-тест «проба против мока» на каждую сигнатуру с evidence.
-- Приёмка: ≥ 40 записей high/medium; владелец проверяет 10 random low → повышение/удаление.
+### M3a — Signature pipeline from the stores (4–6 days, **in parallel** with M2/M4, a separate worktree)
+- `tools/catalog-scan/` per DECISIONS.md: ingest of ProsperoStore (+ index.json) and Payload Manager's payloads.json,
+  a "has a network service" filter, scripts without an LLM over the sources (README, tree, grep for ports), the artifact only
+  as a fallback (sha256, unpacked outside the repo), LLM shards for ambiguous cases, a cache by titleid+version+sha256,
+  GitHub rate limit. Output: `signatures.src.json` + `signatures.json` + `signatures.low-confidence.md`.
+- A host test "probe against a mock" for each signature with evidence.
+- Acceptance: ≥ 40 entries high/medium; the owner reviews 10 random low ones → promotion/removal.
 
-### M4 — Интеграции и кастомизация (5–6 дней)
-- pldmgr.c: info/status-кэш, launch, update; кнопки по `actions`.
-- Настройки: тема/акцент/фон (встроенные + загрузка), порядок/группы, порт, интервалы, полный скан по кнопке
-  с прогрессом, язык «как в консоли» (syssvc через dlopen, только если M0 подтвердил).
-- Встроенные фоны (4–6, CREDITS.md), светлая тема.
-- Приёмка: «Запустить» появляется только у offline и установленного; после запуска скрывается; «Обновить»
-  работает; смена фона с телефона; полный скан не вешает страницу и не грузит консоль.
+### M4 — Integrations and customisation (5–6 days)
+- pldmgr.c: info/status cache, launch, update; buttons driven by `actions`.
+- Settings: theme/accent/background (built-in + upload), order/groups, port, intervals, full scan by button
+  with progress, "as in the console" language (syssvc via dlopen, only if M0 confirmed it).
+- Built-in backgrounds (4–6, CREDITS.md), light theme.
+- Acceptance: "Launch" appears only for an offline and installed one; after launch it is hidden; "Update"
+  works; changing the background from a phone; a full scan does not hang the page and does not load the console.
 
-### M5 — Полировка и релиз 0.1.0 (3–4 дня)
-- Rest mode: после пробуждения рескан, SSE переподключение; один payload — одна копия (новая копия останавливает
-  старую, потом открывает порт); watchdog зависших потоков; отчёт диагностики.
-- Производительность: первый рендер ≤ 300 мс на консоли, скан известных портов ≤ 3 с, health 20 плиток ≤ 1 с.
-- README (ru/en), CREDITS, THIRD_PARTY_NOTICES, CHANGELOG; проверка мок-данных; финальный чек-лист владельца.
+### M5 — Polish and release 0.1.0 (3–4 days)
+- Rest mode: rescan after wake-up, SSE reconnect; one payload — one copy (a new copy stops the
+  old one, then opens the port); hung-thread watchdog; diagnostics report.
+- Performance: first render ≤ 300 ms on the console, scan of known ports ≤ 3 s, health of 20 tiles ≤ 1 s.
+- README (ru/en), CREDITS, THIRD_PARTY_NOTICES, CHANGELOG; mock-data check; the owner's final checklist.
 
-### Параллелизация (git worktree, общая объектная база)
-| Worktree | Ветка | Содержимое | Когда |
+### Parallelisation (git worktree, shared object database)
+| Worktree | Branch | Contents | When |
 | --- | --- | --- | --- |
-| основной | `main` | build, ядро C (M0→M1→M2), слияния | всегда |
-| `wt-ui` | `feat/ui` | `web/`, мок-сервер, jsdom-тесты, i18n | после M0 до M5 |
-| `wt-signatures` | `feat/catalog-scan` | `tools/catalog-scan/`, `signatures.*`, docs конвейера | после M0 |
-| `wt-icon` | `feat/shortcut` | helper, icon.cc-подобный код, TITLEID | M2 |
-| `wt-pldmgr` | `feat/pldmgr` | pldmgr.c + тесты с мок-сервером API | M4 |
+| main | `main` | build, C core (M0→M1→M2), merges | always |
+| `wt-ui` | `feat/ui` | `web/`, mock server, jsdom tests, i18n | after M0 until M5 |
+| `wt-signatures` | `feat/catalog-scan` | `tools/catalog-scan/`, `signatures.*`, pipeline docs | after M0 |
+| `wt-icon` | `feat/shortcut` | helper, icon.cc-like code, TITLEID | M2 |
+| `wt-pldmgr` | `feat/pldmgr` | pldmgr.c + tests with a mock API server | M4 |
 
-Контракт между ветками — `docs/API.md` и схема JSON (6.x): их меняет только `main`, ветки догоняют rebase.
-Слияние локальное (`git merge --no-ff` или ff), сборка и юнит-тесты — перед каждым слиянием.
+The contract between branches is `docs/API.md` and the JSON schema (6.x): only `main` changes them, branches catch up by rebase.
+Merging is local (`git merge --no-ff` or ff); build and unit tests before every merge.
 
-### 7.1. Сводный ручной чек-лист владельца (прошивка 12.60)
-| Этап | Что проверить руками | Время |
+### 7.1. Consolidated manual owner checklist (firmware 12.60)
+| Stage | What to check by hand | Time |
 | --- | --- | --- |
-| M0 | 7 спайков (a–g): каждый «работает / не работает» одной строкой; скриншот сетки с консоли | 30 мин |
-| M1 | Открыть с консоли, телефона, ПК; добавить/изменить/удалить плитку; перезапуск payload — всё на месте; D-pad ходит по всем плиткам и в настройки | 30 мин |
-| M2 | Запустить 3–5 payload'ов → плитки появились сами и online; остановить → offline; ярлык на главном экране создан при запуске и открывает dash; перезапуск не дублирует ярлык | 40 мин |
-| M3a | 10 случайных low-confidence записей: подтвердить/опровергнуть порт и пробу | 40 мин |
-| M4 | «Запустить» у offline-плитки запускает и исчезает; «Обновить» обновляет; смена фона/языка/темы; полный скан завершается и показывает результат; API Payload Manager выключен → кнопок нет, ошибок нет | 40 мин |
-| M5 | Rest mode → проснулись, статусы свежие; два запуска payload'а подряд — одна копия; страница открывается быстро; отчёт скачивается | 30 мин |
+| M0 | 7 spikes (a–g): each "works / doesn't work" in one line; a screenshot of the grid from the console | 30 min |
+| M1 | Open from the console, phone, PC; add/edit/delete a tile; restart the payload — everything in place; D-pad walks over all tiles and into settings | 30 min |
+| M2 | Launch 3–5 payloads → tiles appear on their own and are online; stop → offline; the home-screen shortcut is created at launch and opens dash; a restart does not duplicate the shortcut | 40 min |
+| M3a | 10 random low-confidence entries: confirm/refute the port and probe | 40 min |
+| M4 | "Launch" on an offline tile launches it and disappears; "Update" updates; changing background/language/theme; a full scan finishes and shows the result; Payload Manager API off → no buttons, no errors | 40 min |
+| M5 | Rest mode → woke up, statuses fresh; two payload launches in a row — one copy; the page opens quickly; the report downloads | 30 min |
 
-Суммарно ориентировочно 25–33 рабочих дня агента + ~3,5 часа проверки владельцем. Критический путь —
-M0 (спайки) → M2 (обнаружение); конвейер M3a и UI идут параллельно и не блокируют релиз.
+In total roughly 25–33 agent working days + ~3.5 hours of owner verification. The critical path is
+M0 (spikes) → M2 (discovery); the M3a pipeline and the UI run in parallel and do not block the release.
 
-## 8. Риски и открытые вопросы
+## 8. Risks and open questions
 
-### Риски
-| № | Риск | Вероятн. | Влияние | Митигация |
+### Risks
+| # | Risk | Probability | Impact | Mitigation |
 | --- | --- | --- | --- | --- |
-| R1 | Старый WebKit консоли не тянет выбранную связку (Preact/Vite-билд, CSS-фичи) | средняя | высокое | target es2015/safari11, минимум зависимостей, спайк M0(d,e), список нерабочего в `docs/WEBKIT.md`, jsdom + реальные скриншоты |
-| R2 | `sysctl net.inet.tcp.pcblist` запрещён/виснет | высокая | низкое | только скан известных портов (уже решение владельца); вызов — в отдельном потоке с таймаутом и skip-файлом |
-| R3 | Ярлык: system hang при загрузке libSceAppInstUtil (неверный порядок NEEDED) | средняя | высокое | код helper один в один по Transmission (Ipmi раньше AppInstUtil, отдельный поток, таймаут, self-terminate), маркер registered |
-| R4 | Ярлык на главной без jailbreak ведёт на мёртвую страницу | высокая | низкое | ожидаемое поведение; указать в README; autoloader решает; страница-заглушка невозможна без payload |
-| R5 | Двойная копия payload'а после повторного запуска/обновления | средняя | среднее | новая копия останавливает одноимённый процесс до открытия порта (как Payload Manager для себя) |
-| R6 | Payload Manager API выключен или недоступен | средняя | низкое | деградация: плитки и статусы работают, кнопки запуска скрыты |
-| R7 | Сигнатуры ложноположительные (два сервиса на одном порту, одинаковые заголовки) | средняя | среднее | минимум 2 условия, «Неизвестный :порт» вместо угадывания, confidence + evidence, ручной выбор |
-| R8 | Скан/health грузят консоль или сетевой стек | низкая | среднее | только известные порты, параллелизм 16, таймаут 250 мс, частота 60 с; full — по кнопке |
-| R9 | Порт 10000 занят | низкая | низкое | настройка порта; при старте — «первый свободный» с записью в state и отображением в UI (как settings_port в Transmission) |
-| R10 | Конфиг побился (выключение питания) | низкая | среднее | атомарная запись tmp+rename+fsync, .bak, при повреждении — встроенные значения + сообщение |
-| R11 | SDK v0.50 меняет импорты/поведение libc | низкая | среднее | пин версии и sha256, проверка импортов (`allowed-imports` как в Transmission), собирать только в Docker |
-| R12 | Лицензионные претензии на перенесённый код и картинки | низкая | среднее | GPL-совместимые источники, шапки происхождения, THIRD_PARTY_NOTICES, CREDITS для фонов |
+| R1 | The console's old WebKit can't handle the chosen stack (Preact/Vite build, CSS features) | medium | high | target es2015/safari11, minimum dependencies, spike M0(d,e), a list of what doesn't work in `docs/WEBKIT.md`, jsdom + real screenshots |
+| R2 | `sysctl net.inet.tcp.pcblist` is forbidden/hangs | high | low | only a scan of known ports (already the owner's decision); the call runs in a separate thread with a timeout and a skip file |
+| R3 | Shortcut: system hang when loading libSceAppInstUtil (wrong NEEDED order) | medium | high | helper code one-to-one from Transmission (Ipmi before AppInstUtil, a separate thread, timeout, self-terminate), the registered marker |
+| R4 | Without a jailbreak the home-screen shortcut leads to a dead page | high | low | expected behaviour; state it in the README; the autoloader solves it; a placeholder page is impossible without the payload |
+| R5 | A double copy of the payload after a repeated launch/update | medium | medium | the new copy stops the same-named process before opening the port (as Payload Manager does for itself) |
+| R6 | Payload Manager API is disabled or unavailable | medium | low | degradation: tiles and statuses work, launch buttons are hidden |
+| R7 | False-positive signatures (two services on one port, identical headers) | medium | medium | at least 2 conditions, "Unknown :port" instead of guessing, confidence + evidence, manual selection |
+| R8 | Scan/health load the console or the network stack | low | medium | known ports only, parallelism 16, timeout 250 ms, frequency 60 s; full — by button |
+| R9 | Port 10000 is taken | low | low | a port setting; at start — "first free" recorded in state and shown in the UI (like settings_port in Transmission) |
+| R10 | The config is corrupted (power loss) | low | medium | atomic write tmp+rename+fsync, .bak, on corruption — built-in values + a message |
+| R11 | SDK v0.50 changes imports/libc behaviour | low | medium | pin the version and sha256, import check (`allowed-imports` as in Transmission), build only in Docker |
+| R12 | Licence claims over the carried-over code and images | low | medium | GPL-compatible sources, provenance headers, THIRD_PARTY_NOTICES, CREDITS for backgrounds |
 
-### Открытые вопросы (владельцу)
-1. TITLEID для ярлыка: предложить `DASH00001`; проверить коллизии с каталогом сторов — подтвердить?
-2. Категория ярлыка: главный экран (не «Media»)? Если система позволяет только «Media» — устраивает?
-3. Запуск payload'ов вне Payload Manager (свой ELF по пути/URL через loader :9021) — в v1 или позже?
-4. Полный скан: по кнопке в настройках или отдельным пунктом на главной? Показывать ли найденные без сигнатуры
-   порты как «Неизвестный сервис» или скрывать?
-5. Отображать ли версии сервисов на плитке (если удалось извлечь) или только в меню?
-6. Светлая тема: нужна в v1 или достаточно тёмной?
-7. Автовыбор языка по языку консоли (нужен syssvc/dlopen, риск зависаний) — или достаточно `navigator.language`?
-8. Хранить ли иконки стора (PNG base64 из `icons.json`) в ELF (рост размера) или только встроенный набор SVG?
-9. Доступ из LAN без PIN — подтверждено решением; ограничить мутации (запуск/настройки) только localhost консоли?
+### Open questions (for the owner)
+1. TITLEID for the shortcut: suggest `DASH00001`; check collisions with the stores' catalog — confirm?
+2. Shortcut category: home screen (not "Media")? If the system only allows "Media" — is that acceptable?
+3. Launching payloads outside Payload Manager (own ELF by path/URL via the :9021 loader) — in v1 or later?
+4. Full scan: by a button in settings or as a separate item on the main page? Should ports found without a signature
+   be shown as "Unknown service" or hidden?
+5. Show service versions on the tile (if extraction succeeded) or only in the menu?
+6. Light theme: needed in v1 or is dark enough?
+7. Auto language selection from the console language (needs syssvc/dlopen, hang risk) — or is `navigator.language` enough?
+8. Store icons (PNG base64 from `icons.json`) in the ELF (size growth) or only the built-in SVG set?
+9. LAN access without a PIN is confirmed by the decision; restrict mutations (launch/settings) to the console's localhost only?
 
-## 9. Принципы репо
+## 9. Repo principles
 
-- **Локальная разработка до первого релиза** (решение владельца): репозиторий `~/ps5-dash`, без GitHub-remote,
-  PR и CI, пока владелец не решит иначе. Работа — ветки в git worktree, локальные слияния в `main`.
-- **После появления remote:** одна логическая группа = один PR, всегда на `main` (не стекировать); если стек
-  неизбежен — верхний PR перенацелить на `main` после мержа нижнего и проверить `git log origin/main`.
+- **Local development until the first release** (owner's decision): the repository `~/ps5-dash`, no GitHub remote,
+  PRs and CI until the owner decides otherwise. Work is branches in git worktrees, local merges into `main`.
+- **Once a remote appears:** one logical group = one PR, always on `main` (do not stack); if a stack
+  is unavoidable — re-point the top PR to `main` after the bottom one is merged and check `git log origin/main`.
 - **Conventional Commits** (`feat:`, `fix:`, `docs:`, `build:`, `chore:`; `feat!`/`BREAKING CHANGE` — major).
-  Версию не редактировать вручную: релиз-воркфлоу считает её из коммитов.
-- **Автор и коммиттер всех коммитов: `xyzroe <i@xyzroe.cc>`** (глобальный git config; никогда не ставить
-  per-repo user.name/email). Проверка после коммита: `git log -1 --format='%an <%ae> | %cn <%ce>'`.
-  GitHub squash-merge — с `--author-email i@xyzroe.cc`.
-- **GitHub Actions** (когда появятся): только свежие мажоры actions (проверять `gh api repos/actions/<name>/releases/latest`),
-  никаких Node 20-deprecated версий; после первого прогона смотреть annotations.
-- **Что коммитим, что нет:** коммитим исходники, `web/dist` только как артефакт сборки ELF (решить: держать в git или
-  пересобирать в Docker — рекомендуем пересобирать, `dist/` в .gitignore), `signatures.json` и `signatures.src.json` —
-  коммитим; скачанные артефакты сторов, кэш LLM, логи — нет. Никогда `git add -A`/`.` — только именованные файлы.
-- **Сборка:** только Docker (`build/build.sh`), SDK пинится по версии и sha256; на macOS сборка не гарантируется.
-  Хост-тесты (`make test`) — в контейнере и локально.
-- **Лицензия:** GPL-3.0-or-later; файл LICENSE + шапки в исходниках; `THIRD_PARTY_NOTICES.md` + `CREDITS.md`.
-- **Тестирование на консоли:** агентам тестовая консоль не нужна — владелец тестирует сам по чек-листам (7.1);
-  агент передаёт ELF (путь/sha256) и список шагов. Целевая прошивка — 12.60.
-- **Документация:** `README.md` (ru/en), `docs/API.md` (контракт), `docs/WEBKIT.md` (что работает в браузере PS5),
-  `docs/DECISIONS.md` (решения), `CHANGELOG.md`. План (`docs/PLAN*.md`) обновляется по мере прохождения майлстоунов.
-- **Безопасность данных:** не читать/писать `/data/pldmgr/` и `ps5_autoloader/`; чужие каталоги только через их API.
+  Do not edit the version by hand: the release workflow computes it from commits.
+- **Author and committer of all commits: `xyzroe <i@xyzroe.cc>`** (global git config; never set
+  per-repo user.name/email). Check after a commit: `git log -1 --format='%an <%ae> | %cn <%ce>'`.
+  GitHub squash-merge — with `--author-email i@xyzroe.cc`.
+- **GitHub Actions** (when they appear): only fresh major versions of actions (check `gh api repos/actions/<name>/releases/latest`),
+  no Node 20-deprecated versions; after the first run look at the annotations.
+- **What we commit and what we don't:** we commit sources, `web/dist` only as a build artifact of the ELF (decide: keep in git or
+  rebuild in Docker — we recommend rebuilding, `dist/` in .gitignore), `signatures.json` and `signatures.src.json` —
+  we commit; downloaded store artifacts, the LLM cache, logs — no. Never `git add -A`/`.` — only named files.
+- **Build:** Docker only (`build/build.sh`), the SDK is pinned by version and sha256; a macOS build is not guaranteed.
+  Host tests (`make test`) — in the container and locally.
+- **License:** GPL-3.0-or-later; a LICENSE file + headers in the sources; `THIRD_PARTY_NOTICES.md` + `CREDITS.md`.
+- **Testing on the console:** agents do not need a test console — the owner tests by himself using the checklists (7.1);
+  the agent hands over the ELF (path/sha256) and a list of steps. The target firmware is 12.60.
+- **Documentation:** `README.md` (ru/en), `docs/API.md` (contract), `docs/WEBKIT.md` (what works in the PS5 browser),
+  `docs/DECISIONS.md` (decisions), `CHANGELOG.md`. The plan (`docs/PLAN*.md`) is updated as milestones are passed.
+- **Data safety:** do not read/write `/data/pldmgr/` and `ps5_autoloader/`; other people's catalogs only through their API.
 
 
 

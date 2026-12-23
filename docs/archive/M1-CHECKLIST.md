@@ -1,40 +1,40 @@
-# M1 — ручная проверка владельцем (PS5 12.60 + телефон)
+# M1 — manual owner check (PS5 12.60 + phone)
 
-ELF: `build/ps5-dash.elf` (sha256 в отчёте агента). Загрузка как обычно (elfldr :9021 / Payload Manager).
-Логи: `/data/ps5-dash/log/ps5-dash.log` (кольцо 1 МБ × 3). Отчёт: Настройки → Система → «Диагностический отчёт».
+ELF: `build/ps5-dash.elf` (sha256 in the agent's report). Load as usual (elfldr :9021 / Payload Manager).
+Logs: `/data/ps5-dash/log/ps5-dash.log` (ring 1 MB × 3). Report: Settings → System → "Diagnostic report".
 
-## Старт
-- [ ] После загрузки — уведомление `ps5-dash <версия>: http://<IP>:10000/`.
-- [ ] Открыть адрес в браузере консоли и на телефоне — пустая панель «Плиток пока нет…», индикатор «Онлайн» (зелёная точка).
-- [ ] Повторная загрузка того же ELF: старая копия уходит, новая занимает 10000 (в «О программе» порт 10000; в Диагностике `took_over: true`).
-- [ ] Занять 10000 чужим сервисом (или оставить другой payload на 10000), загрузить — порт 10001, уведомление «(port busy, fallback)» и жёлтая плашка в UI.
-- [ ] Если порт не получилось занять вовсе — уведомление «ps5-dash NOT started: …» (проверять не обязательно).
+## Start
+- [ ] After loading — the notification `ps5-dash <version>: http://<IP>:10000/`.
+- [ ] Open the address in the console browser and on the phone — an empty panel "No tiles yet…", the "Online" indicator (green dot).
+- [ ] Reloading the same ELF: the old copy leaves, the new one takes 10000 (in "About" port 10000; in Diagnostics `took_over: true`).
+- [ ] Occupy 10000 with someone else's service (or leave another payload on 10000), load — port 10001, the notification "(port busy, fallback)" and a yellow banner in the UI.
+- [ ] If the port could not be taken at all — the notification "ps5-dash NOT started: …" (checking is optional).
 
-## Плитки (PS5, только D-pad)
-- [ ] «Добавить»: имя, адрес `http://{host}:<порт>/` известного сервиса (напр. Payload Manager 8084, ftpsrv 2121 + проверка TCP). Сохранить — плитка появилась, через ≤5 с «Работает · N мс».
-- [ ] Стрелки ходят по сетке и в шапку; кольцо фокуса видно; Enter открывает сервис в том же окне.
-- [ ] Квадрат (если браузер шлёт F2) или режим «Правка» → Enter: изменить имя/порт, удалить (с подтверждением). Circle/Escape закрывает диалог.
-- [ ] Ввод текста в поля диалога с экранной клавиатуры работает; ошибка валидации показана текстом (пустое имя, адрес не `http://`).
-- [ ] Записать: какие коды клавиш дают Квадрат/Options (для S4, если ещё не сделано).
+## Tiles (PS5, D-pad only)
+- [ ] "Add": name, address `http://{host}:<port>/` of a known service (e.g. Payload Manager 8084, ftpsrv 2121 + TCP check). Save — the tile appeared, within ≤5 s "Running · N ms".
+- [ ] Arrows move around the grid and into the header; the focus ring is visible; Enter opens the service in the same window.
+- [ ] Square (if the browser sends F2) or "Edit" mode → Enter: change name/port, delete (with confirmation). Circle/Escape closes the dialog.
+- [ ] Text input into the dialog fields from the on-screen keyboard works; a validation error is shown as text (empty name, address not `http://`).
+- [ ] Write down: which key codes Square/Options produce (for S4, if not done yet).
 
-## Плитки (телефон)
-- [ ] То же с телефона: добавить, изменить, удалить; изменение сразу видно на PS5 (без перезагрузки страницы).
-- [ ] Ссылка плитки открывается в новой вкладке с IP консоли вместо `{host}`.
+## Tiles (phone)
+- [ ] The same from the phone: add, edit, delete; the change is immediately visible on the PS5 (without reloading the page).
+- [ ] The tile link opens in a new tab with the console IP instead of `{host}`.
 
-## Статусы
-- [ ] Остановить сервис, на который смотрит плитка — точка становится серым контуром «Недоступен» за ≤ интервал + ~3 с (по умолчанию ≤ 8 с).
-- [ ] Запустить снова — «Работает» в течение ~30 с (недоступные проверяются раз в 30 с).
-- [ ] Настройки → «Интервал проверки» 10 — сохраняется.
+## Statuses
+- [ ] Stop the service the tile points to — the dot becomes a gray outline "Unavailable" within ≤ interval + ~3 s (by default ≤ 8 s).
+- [ ] Start it again — "Running" within ~30 s (unavailable ones are checked every 30 s).
+- [ ] Settings → "Check interval" 10 — is saved.
 
-## Сохранение
-- [ ] Перезагрузить payload (повторная загрузка ELF) — все плитки и настройки на месте.
-- [ ] Перезагрузить консоль, загрузить снова — всё на месте (`/data/ps5-dash/config.json`, рядом `config.json.bak`).
-- [ ] Экспорт настроек → удалить плитку → Импорт (на телефоне, файл) — плитка вернулась.
+## Persistence
+- [ ] Reload the payload (load the ELF again) — all tiles and settings are in place.
+- [ ] Restart the console, load again — everything is in place (`/data/ps5-dash/config.json`, with `config.json.bak` next to it).
+- [ ] Export settings → delete a tile → Import (on the phone, file) — the tile came back.
 
-## Язык/вид
-- [ ] Настройки → Язык: Русский/English — интерфейс переключается сразу; «Авто» — по языку браузера.
-- [ ] Тема светлая/тёмная, размер плиток S/M/L — на ТВ (1080p и 4K) текст читается, отступы от краёв экрана есть, ничего не обрезано.
-- [ ] Телефон (портрет): 2 колонки, кнопки шапки иконками, диалог помещается.
+## Language/look
+- [ ] Settings → Language: Russian/English — the interface switches immediately; "Auto" — by the browser language.
+- [ ] Light/dark theme, tile size S/M/L — on the TV (1080p and 4K) the text is readable, there are margins from the screen edges, nothing is cut off.
+- [ ] Phone (portrait): 2 columns, header buttons as icons, the dialog fits.
 
-## Что прислать агенту при проблеме
-Диагностический отчёт (Настройки → Система) или `/data/ps5-dash/log/ps5-dash.log`, фото экрана, версия из «О программе».
+## What to send the agent in case of a problem
+The diagnostic report (Settings → System) or `/data/ps5-dash/log/ps5-dash.log`, a photo of the screen, the version from "About".
