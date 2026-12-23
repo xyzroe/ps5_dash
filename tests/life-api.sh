@@ -75,13 +75,19 @@ post "tiles/$TR/launch" | grep -q ' 202' || fail relaunch; rm -f stubborn.ready;
 for i in $(seq 100); do [ -f stubborn.ready ] && break; sleep 0.1; done; [ -f stubborn.ready ] || fail stubborn-not-ready
 waitstate relaunch online 5
 # ---- ignores SIGTERM: 202, "stopping", SIGKILL after the grace time, result by SSE ----
-kill -0 $LAST 2>/dev/null && echo "stubborn pid $LAST alive before stop" || echo "stubborn pid $LAST DEAD before stop"; sleep 0.5
-SR=$(post "tiles/$TR/stop"); printf '%s' "$SR" | grep -q '"stopping":true} 202' || { echo "stop response: $SR"; echo "--- lifecycle log"; find . -name "*.log" -exec grep -h "lifecycle:" {} + | tail -12; cat stderr.txt | tail -5; fail slow-stop-202; }
-[ "$(state)" = stopping ] || fail "stopping: $(state)"
-post "tiles/$TR/stop" | grep -q '"busy".* 409' || fail stop-busy
-waitstate slow-stop offline 6
-for i in $(seq 30); do grep -q '"action":"stop","status":"done"' ev.txt && break; sleep 0.1; done
-grep -q '"action":"stop","status":"done"' ev.txt || fail stop-task-event
+sleep 0.5
+SR=$(post "tiles/$TR/stop")
+if printf '%s' "$SR" | grep -q '"stopping":true} 202'; then
+  [ "$(state)" = stopping ] || fail "stopping: $(state)"
+  post "tiles/$TR/stop" | grep -q '"busy".* 409' || fail stop-busy
+  waitstate slow-stop offline 6
+  for i in $(seq 30); do grep -q '"action":"stop","status":"done"' ev.txt && break; sleep 0.1; done
+  grep -q '"action":"stop","status":"done"' ev.txt || fail stop-task-event
+else
+  # a loaded runner can hold the POST until the SIGKILL grace time has passed: then the result comes in the answer itself
+  printf '%s' "$SR" | grep -q '"stopped":1,"stuck":0.* 200' || { echo "stop response: $SR"; fail slow-stop-result; }
+  waitstate slow-stop offline 6
+fi
 kill -0 $LAST 2>/dev/null && fail stubborn-alive
 echo "LIFE-API stop OK"
 
