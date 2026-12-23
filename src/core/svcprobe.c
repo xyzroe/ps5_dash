@@ -182,8 +182,9 @@ static int rx_field(const jnode_t *o, const char *key, const char *text, int *nc
     return mre_match(v->s, text, strlen(text));
 }
 
-static int proc_hit(const jnode_t *m, const char *const *procs, int nprocs) {
-    const char *pr = jp_str(m, "process", NULL);
+static int proc_hit(const jnode_t *m, const jnode_t *pe, const char *const *procs, int nprocs) {
+    const char *pr = jp_str(pe, "process", NULL);        /* a port of its own process (Transmission 9091 / 9092) */
+    if (!pr || !*pr) pr = jp_str(m, "process", NULL);
     if (pr && *pr && procs)
         for (int i = 0; i < nprocs; i++) if (procs[i] && mre_match(pr, procs[i], strlen(procs[i]))) return 1;
     return 0;
@@ -201,7 +202,7 @@ int probe_score(const jnode_t *sig, const probe_res_t *r, const char *const *pro
         if (in_ports) { *ok = PM_KNOWN; return score + 1; }
         return 0;
     }
-    int proc = proc_hit(m, procs, nprocs);
+    int proc = proc_hit(m, pe, procs, nprocs);
     const jnode_t *http = jp_get(m, "http");
     if (http && http->t != JN_OBJ) http = NULL;
     const char *banner = jp_str(m, "banner", NULL);
@@ -222,6 +223,9 @@ int probe_score(const jnode_t *sig, const probe_res_t *r, const char *const *pro
             return 0;                                          /* a page of something else on this port */
         } else if (child) {
             if (r->status > 0 && r->status < 500) score++;     /* the main port's conditions do not apply here */
+        } else if (strcmp(path, r->path) && !strcmp(r->path, "/")) {
+            if (r->status > 0 && r->status < 500) score++;     /* the page of a service whose proof is elsewhere (Kraken
+                                                                  Mount's /kraken.appcache): a sane reply, no evidence */
         } else if (!strcmp(path, r->path)) {
             int met = 0, failed = 0;
             const jnode_t *st = jp_get(http, "status");

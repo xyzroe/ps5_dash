@@ -3,6 +3,7 @@
    interface address only (never loopback), the quiet "elfldr" target (fails the test if it receives a byte),
    timeouts, discovery merge, shortcut param.json and idempotency. */
 #include "../src/core/discovery.h"
+#include "../src/core/registry.h"
 #include "../src/core/health.h"
 #include "../src/core/jsonp.h"
 #include "../src/core/log.h"
@@ -252,7 +253,62 @@ static void t_autoname(void) {
     }
 }
 
-/* parent + child port = one tile with a link; only the child open = the tile points at the child; a nameless service
+/* recog5: Kraken Mount gzips "/" (no title): recognised by /kraken.appcache; Transmission's ports are two processes;
+   every port resolves to its own name / process / pm_id; hand-made tiles with a placeholder name take the signature's */
+static void t_recog5(void) {
+    jnode_t *d = jp_parse((const char *)g_signatures_json, g_signatures_json_len, NULL, 0);
+    const jnode_t *s = jp_get(d, "signatures");
+    probe_res_t r; char body[] = "CACHE MANIFEST\n# 1.9.0 0123456789abcdef\nCACHE:\n/\n";
+    fake_res(&r, 8097, PR_HTTP, 200, "Content-Type: text/cache-manifest\r\n", "", NULL);
+    snprintf(r.path, sizeof r.path, "/kraken.appcache"); r.body = body; r.blen = strlen(body);
+    CHECK(!strcmp(m_id(s, &r, NULL, 0, PM_KNOWN), "kraken-mount"));
+    char nf[] = "Not found"; r.body = nf; r.blen = strlen(nf); r.status = 404;
+    CHECK(strcmp(m_id(s, &r, NULL, 0, PM_KNOWN), "kraken-mount"));   /* another server on 8097 */
+    fake_res(&r, 8097, PR_HTTP, 200, "Content-Encoding: gzip\r\n", "", NULL);   /* the gzip page alone: only a guess */
+    CHECK(!m_id(s, &r, NULL, 0, PM_KNOWN)[0]);
+    const char *paths[6]; int np = probe_paths_for_port(s, 8097, paths, 6), has = 0;
+    for (int i = 0; i < np; i++) has |= !strcmp(paths[i], "/kraken.appcache");
+    CHECK(has);
+    /* the manager process alone does not prove the daemon's port */
+    fake_res(&r, 9091, PR_HTTP, 200, "", "", NULL);
+    const char *mgr[] = { "Transmission.elf" }, *dmn[] = { "transmission_d.elf" };
+    CHECK(strcmp(m_id(s, &r, mgr, 1, PM_KNOWN), "transmission"));
+    CHECK(!strcmp(m_id(s, &r, dmn, 1, PM_KNOWN), "transmission"));
+    fake_res(&r, 9092, PR_HTTP, 200, "", "", NULL);
+    CHECK(!strcmp(m_id(s, &r, mgr, 1, PM_KNOWN), "transmission"));
+    CHECK(registry_load_signatures((const char *)g_signatures_json, g_signatures_json_len) > 101);
+    char pat[96];
+    CHECK(registry_sig_process("transmission", 9091, pat, sizeof pat) && !strcmp(pat, "^transmission_d"));
+    CHECK(registry_sig_process("transmission", 9092, pat, sizeof pat) && !strcmp(pat, "^transmission\\.elf"));
+    CHECK(registry_sig_process("transmission", 0, pat, sizeof pat) && !strcmp(pat, "^transmission"));
+    CHECK(registry_sig_process("kraken-mount", 8097, pat, sizeof pat) && !strcmp(pat, "^kraken-mount"));
+    CHECK(registry_id_port("sig:transmission:9092") == 9092 && registry_id_port("sig:transmission") == 0 && registry_id_port("man:u1") == 0);
+    cfg_tile_t t, o; memset(&t, 0, sizeof t);
+    snprintf(t.id, sizeof t.id, "sig:transmission:9092"); snprintf(t.sig, sizeof t.sig, "transmission");
+    registry_resolve(&t, &o);
+    CHECK(o.check_port == 9092 && !strcmp(o.check_path, "/") && !strcmp(o.pm_id, "transmission-ps5") &&
+          strstr(o.name, "Transmission") && strstr(o.name, "Settings") && !strcmp(o.url, "http://{host}:9092/"));
+    snprintf(t.id, sizeof t.id, "sig:transmission");
+    registry_resolve(&t, &o);
+    CHECK(o.check_port == 9091 && !strcmp(o.check_path, "/transmission/rpc") && !strcmp(o.name, "{\"en\":\"Transmission\"}"));
+    memset(&t, 0, sizeof t);                                   /* man:u2 on 8097 once recognised */
+    snprintf(t.id, sizeof t.id, "man:u2"); snprintf(t.sig, sizeof t.sig, "kraken-mount");
+    t.check_type = CHECK_HTTP; t.check_port = 8097;
+    registry_resolve(&t, &o);
+    CHECK(!strcmp(o.pm_id, "kraken-mount") && !strcmp(o.icon, "kraken-mount") && strstr(o.name, "Kraken Mount"));
+    CHECK(disc_placeholder_name("", 8097, NULL));
+    CHECK(disc_placeholder_name("{\"en\":\"Service :8097\"}", 8097, NULL));
+    CHECK(disc_placeholder_name("{\"en\":\"Service :9092\",\"ru\":\"\xd0\xa1\xd0\xb5\xd1\x80\xd0\xb2\xd0\xb8\xd1\x81 :9092\"}", 9092, NULL));
+    CHECK(disc_placeholder_name("{\"en\":\"Maybe Kraken Mount (:8097)\"}", 8097, NULL));
+    CHECK(disc_placeholder_name("{\"en\":\"thing 7\"}", 8097, "thing 7"));
+    CHECK(!disc_placeholder_name("{\"en\":\"Service :8097\"}", 9092, NULL));
+    CHECK(!disc_placeholder_name("{\"en\":\"My mounts\"}", 8097, NULL));
+    CHECK(!disc_placeholder_name("{\"en\":\"Service :8097\",\"ru\":\"Mine\"}", 8097, NULL));
+    { const char *e = "{\"schema_version\":1,\"signatures\":[]}"; registry_load_signatures(e, strlen(e)); }
+    jp_free(d);
+}
+
+/* parent + child port = two tiles (recog5: one per port, "sig:<id>:<port>" for the child); a nameless service
    is asked for /api etc. once; LiveShell's stop port is never connected to */
 static void t_child_net(void) {
     char ip[48];
@@ -275,12 +331,12 @@ static void t_child_net(void) {
     static cfg_tile_t t[DISC_MAX]; static disc_meta_t m[DISC_MAX];
     CHECK(disc_scan_now(0) == 3);
     int n = disc_tiles(c, t, m, DISC_MAX), k = -1;
-    CHECK(n == 2);
+    CHECK(n == 3);                                           /* recog5: one tile per port, no links */
     for (int i = 0; i < n; i++) if (!strcmp(t[i].id, "sig:tr")) k = i;
     CHECK(k >= 0 && m[k].port == pa.port && !t[k].url[0]);
-    jbuf_t j; jb_init(&j); disc_links_json(&j, "tr", pa.port);
     char want[64]; snprintf(want, sizeof want, "http://{host}:%d/s", ch.port);
-    CHECK(strstr(j.buf, want) && strstr(j.buf, "Settings")); jb_free(&j);
+    char cid[40]; snprintf(cid, sizeof cid, "sig:tr:%d", ch.port);
+    CHECK(disc_get(c, cid, &t[0], &m[0]) && m[0].port == ch.port && t[0].check_port == ch.port && !strcmp(t[0].url, want));
     char un[16]; snprintf(un, sizeof un, "unk:%d", anon.port);
     CHECK(disc_get(c, un, &t[0], &m[0]) && !strcmp(m[0].title, "thing 7") && strstr(t[0].name, "thing 7"));
     int conns = anon.conns;
@@ -288,7 +344,8 @@ static void t_child_net(void) {
     CHECK(anon.conns - conns <= 2);                          /* connect scan + "/": no second round of /api ... */
     fake_stop(&pa);
     disc_scan_now(0);
-    CHECK(disc_get(c, "sig:tr", &t[0], &m[0]) && m[0].present && m[0].port == ch.port && !strcmp(t[0].url, want));
+    CHECK(disc_get(c, cid, &t[0], &m[0]) && m[0].present && m[0].port == ch.port && !strcmp(t[0].url, want));
+    CHECK(!disc_get(c, "sig:tr", &t[0], &m[0]) || !m[0].present);
     CHECK(probe_port_is_never(9049) && !probe_port_is_never(9050));
     probe_res_t r; CHECK(probe_port(9049, 0, "/", 300, &r) == PR_CLOSED); probe_free(&r);
     fake_stop(&ch); fake_stop(&anon); free(c); disc_init(dir, NULL); jp_free(d);
@@ -514,6 +571,7 @@ int main(void) {
     t_proc_names_1260();
     t_known_services();
     t_autoname();
+    t_recog5();
     t_child_net();
     t_shortcut();
     t_net();

@@ -456,36 +456,6 @@
         "description": "present (true) only for a console system port; such tiles are not offered as services"
        }
       }
-     },
-     "links": {
-      "type": "array",
-      "description": "child ports of the service a browser can open (signature links, recog4); shown as link buttons on the tile; empty when none",
-      "items": {
-       "type": "object",
-       "required": [
-        "port",
-        "url",
-        "name"
-       ],
-       "additionalProperties": false,
-       "properties": {
-        "port": {
-         "type": "integer",
-         "minimum": 1,
-         "maximum": 65535
-        },
-        "url": {
-         "type": "string"
-        },
-        "name": {
-         "type": [
-          "object",
-          "null"
-         ],
-         "description": "LangMap {en, ru, ...}"
-        }
-       }
-      }
      }
     }
    }
@@ -938,36 +908,6 @@
     "edited": {
      "type": "boolean",
      "description": "a found service with user changes (DELETE drops them)"
-    },
-    "links": {
-     "type": "array",
-     "description": "child ports of the service a browser can open (signature links, recog4); shown as link buttons on the tile; empty when none",
-     "items": {
-      "type": "object",
-      "required": [
-       "port",
-       "url",
-       "name"
-      ],
-      "additionalProperties": false,
-      "properties": {
-       "port": {
-        "type": "integer",
-        "minimum": 1,
-        "maximum": 65535
-       },
-       "url": {
-        "type": "string"
-       },
-       "name": {
-        "type": [
-         "object",
-         "null"
-        ],
-        "description": "LangMap {en, ru, ...}"
-       }
-      }
-     }
     }
    }
   },

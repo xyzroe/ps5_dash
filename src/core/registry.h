@@ -34,7 +34,10 @@ int registry_transitions(void);
 /* publish the tile again (something besides its health changed) */
 void registry_touch(const char *id);
 /* match.process regex of a signature into out; 1 if it has one */
-int registry_sig_process(const char *sig, char *out, size_t cap);
+/* process pattern of one port of a signature (port entry "process", else match.process); port <= 0: the signature's */
+int registry_sig_process(const char *sig, int port, char *out, size_t cap);
+/* port of a found further-port tile id "sig:<id>:<port>", 0 otherwise */
+int registry_id_port(const char *id);
 /* effective tile: signature fields fill what the tile leaves empty (name, url, check, icon, pm_id) */
 void registry_resolve(const cfg_tile_t *t, cfg_tile_t *out);
 

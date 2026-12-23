@@ -422,7 +422,12 @@ static void build(const dentry_t *d, cfg_tile_t *t, disc_meta_t *m, long long no
         t->check_type = CHECK_HTTP; snprintf(t->check_path, sizeof t->check_path, "/api/v1/info");
         snprintf(t->icon, sizeof t->icon, "glyph:grid");
     } else if (s && !jp_bool(s, "system", 0)) {
-        snprintf(t->id, sizeof t->id, "sig:%.35s", d->sig);
+        int idx0 = sig_index(s, d->port);
+        /* one tile per port (owner decision recog5): the signature's first port is "sig:<id>", every other port
+           "sig:<id>:<port>" with its own name, health check, process and pm_id (registry_resolve). A port the signature
+           does not list (found by its title in a full scan) is the service itself: "sig:<id>" */
+        if (idx0 == 0 || idx0 == 99) snprintf(t->id, sizeof t->id, "sig:%.35s", d->sig);
+        else snprintf(t->id, sizeof t->id, "sig:%.29s:%d", d->sig, d->port);
         snprintf(t->sig, sizeof t->sig, "%s", d->sig);
         const jnode_t *http = jp_get(jp_get(s, "match"), "http");
         int is_http = d->kind == PR_HTTP;
@@ -463,6 +468,15 @@ static int id_port(const char *id) {
     return !strncmp(id, "unk:", 4) ? atoi(id + 4) : !strncmp(id, "self:", 5) ? atoi(id + 5) : 0;
 }
 
+/* lock held: a "sig:" config tile is about one port: "sig:<id>:<port>" that port, "sig:<id>" the signature's first (or an unlisted one) */
+static int same_port(const cfg_tile_t *raw, const dentry_t *d) {
+    int want = registry_id_port(raw->id);
+    if (want) return d->port == want;
+    const jnode_t *s = sig_by_id(d->sig);
+    int i = s ? sig_index(s, d->port) : 0;
+    return i == 0 || i == 99;
+}
+
 /* lock held: the found service a config tile is about, or NULL. A tile added by hand is matched by its port (only for
    links to this console), so it gets the payload's icon and launch/stop as well. */
 static const dentry_t *live_of(const cfg_tile_t *raw) {
@@ -471,10 +485,31 @@ static const dentry_t *live_of(const cfg_tile_t *raw) {
     if (manual && (strncmp(raw->url, "http://{host}", 13) || raw->check_port <= 0)) return NULL;
     for (int i = 0; i < g_nd; i++) {
         const dentry_t *d = &g_d[i];
-        int hit = p ? d->port == p : manual ? d->port == raw->check_port && d->sig[0] && strcmp(d->sig, DISC_SELF_SIG) : !strcmp(d->sig, raw->sig);
+        int hit = p ? d->port == p : manual ? d->port == raw->check_port && d->sig[0] && strcmp(d->sig, DISC_SELF_SIG)
+                : !strcmp(d->sig, raw->sig) && same_port(raw, d);
         if (hit && (!best || (d->present && !best->present))) best = d;
     }
     return best;
+}
+
+/* 1 = a name the user never chose: "Service :<port>" / "Сервис :<port>", "Maybe X (:<port>)" / "Возможно, X (:<port>)",
+   the page title an unknown service was shown with, or no name. Such a hand-made tile takes the signature's name. */
+int disc_placeholder_name(const char *name, int port, const char *title) {
+    if (!name || !name[0]) return 1;
+    jnode_t *n = jp_parse(name, strlen(name), NULL, 0);
+    if (!n) return 0;
+    int all = n->t == JN_OBJ && n->count > 0;
+    char a[32], b[32], c[24];
+    snprintf(a, sizeof a, "Service :%d", port); snprintf(b, sizeof b, "\xd0\xa1\xd0\xb5\xd1\x80\xd0\xb2\xd0\xb8\xd1\x81 :%d", port);
+    snprintf(c, sizeof c, "(:%d)", port);
+    for (const jnode_t *e = n->t == JN_OBJ ? n->child : NULL; e && all; e = e->next) {
+        if (e->t != JN_STR) { all = 0; break; }
+        size_t l = strlen(e->s), cl = strlen(c);
+        int maybe = l > cl && !strcmp(e->s + l - cl, c) && (!strncmp(e->s, "Maybe ", 6) || !strncmp(e->s, "\xd0\x92\xd0\xbe\xd0\xb7\xd0\xbc\xd0\xbe\xd0\xb6\xd0\xbd\xd0\xbe, ", 18));
+        all = !strcmp(e->s, a) || !strcmp(e->s, b) || maybe || (title && title[0] && !strcmp(e->s, title));
+    }
+    jp_free(n);
+    return all;
 }
 
 /* lock held; see disc_overlay */
@@ -490,7 +525,11 @@ static int overlay(const cfg_tile_t *raw, cfg_tile_t *out, disc_meta_t *meta, lo
         if (!out->check_port) { out->check_port = p; out->check_type = CHECK_HTTP; strcpy(out->check_path, "/"); }
     }
     if (!d) return 0;
-    if (manual && !raw->sig[0]) { snprintf(out->sig, sizeof out->sig, "%s", d->sig); return 0; }
+    if (manual && !raw->sig[0]) {
+        snprintf(out->sig, sizeof out->sig, "%s", d->sig);
+        if (disc_placeholder_name(out->name, d->port, d->title)) out->name[0] = 0;   /* the signature names it */
+        return 0;
+    }
     cfg_tile_t b;
     build(d, &b, meta, now);
     if (edited) meta->inactive = 0;
@@ -514,7 +553,7 @@ static int covered(const cfg_t *c, const dentry_t *d) {
     for (int i = 0; i < c->ntiles; i++) {
         cfg_tile_t eff, t; disc_meta_t m;
         if (overlay(&c->tiles[i], &eff, &m, 0) < 0) continue;
-        if (d->sig[0] && !strcmp(c->tiles[i].sig, d->sig)) return 1;
+        if (d->sig[0] && !strcmp(c->tiles[i].sig, d->sig) && !id_port(c->tiles[i].id) && same_port(&c->tiles[i], d)) return 1;
         registry_resolve(&eff, &t);
         if (t.check_port == d->port) return 1;
     }
@@ -527,47 +566,12 @@ int disc_tiles(const cfg_t *c, cfg_tile_t *out, disc_meta_t *meta, int max) {
     pthread_mutex_lock(&mu);
     for (int i = 0; i < g_nd && n < max; i++) {
         if (covered(c, &g_d[i])) continue;
-        /* one tile per service: the present port that comes first in the signature; the rest are its links.
-           Other ps5-dash copies (DISC_SELF_SIG): one tile per port. Ports already covered by a tile do not count. */
-        const jnode_t *si = g_d[i].sig[0] && strcmp(g_d[i].sig, DISC_SELF_SIG) ? sig_by_id(g_d[i].sig) : NULL;
-        int dup = 0, mine = si ? sig_index(si, g_d[i].port) : 0;
-        for (int k = 0; si && k < g_nd && !dup; k++) {
-            if (k == i || strcmp(g_d[k].sig, g_d[i].sig) || covered(c, &g_d[k])) continue;
-            int other = sig_index(si, g_d[k].port);
-            if (g_d[k].present != g_d[i].present) dup = g_d[k].present;
-            else dup = other < mine || (other == mine && k < i);
-        }
-        if (dup) continue;
+        /* one tile per port: a service of several ports (Transmission 9091 UI / 9092 manager) shows each as its own tile */
         build(&g_d[i], &out[n], &meta[n], now);
         n++;
     }
     pthread_mutex_unlock(&mu);
     return n;
-}
-
-void disc_links_json(jbuf_t *j, const char *sig, int main_port) {
-    jb_arr_begin(j);
-    pthread_mutex_lock(&mu);
-    const jnode_t *s = sig[0] ? sig_by_id(sig) : NULL;
-    const jnode_t *ps = jp_get(s, "ports");
-    for (const jnode_t *p = ps ? ps->child : NULL; p; p = p->next) {
-        int port = (int)jp_num(p, "port", 0);
-        for (int k = 0; port != main_port && k < g_nd; k++) {
-            char url[160];
-            if (g_d[k].port != port || !g_d[k].present || strcmp(g_d[k].sig, sig)) continue;
-            child_url(p, &g_d[k], url, sizeof url);
-            if (!url[0]) continue;                 /* nothing a browser can open */
-            jbuf_t n; jb_init(&n);
-            const jnode_t *nm = jp_get(p, "name");
-            if (nm) jp_write(&n, nm);
-            jb_val_comma(j); jb_obj_begin(j);
-            jb_kv_int(j, "port", port); jb_kv_str(j, "url", url); jb_kv_raw(j, "name", nm && !n.oom ? n.buf : NULL);
-            jb_obj_end(j);
-            jb_free(&n);
-        }
-    }
-    pthread_mutex_unlock(&mu);
-    jb_arr_end(j);
 }
 
 int disc_get(const cfg_t *c, const char *id, cfg_tile_t *out, disc_meta_t *meta) {

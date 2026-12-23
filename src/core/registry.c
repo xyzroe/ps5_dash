@@ -5,6 +5,7 @@
 #include "jsonp.h"
 #include "log.h"
 #include "svcprobe.h"
+#include "json.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,16 +43,42 @@ void registry_bump(void) { pthread_mutex_lock(&mu); g_rev++; pthread_mutex_unloc
 void registry_set_interval(int s) { pthread_mutex_lock(&mu); g_iv = s < 2 ? 2 : s; pthread_mutex_unlock(&mu); }
 int registry_sig_count(void) { return g_nsigs; }
 static const jnode_t *sig_find(const char *id);
-int registry_sig_process(const char *sig, char *out, size_t cap) {
+int registry_id_port(const char *id) {
+    if (!id || strncmp(id, "sig:", 4)) return 0;
+    const char *c = strrchr(id + 4, ':');
+    return c && c[1] ? atoi(c + 1) : 0;
+}
+
+/* the process of one port: the port entry's own "process" (a service of several processes, e.g. Transmission's
+   daemon on 9091 and manager on 9092), else the signature's match.process */
+int registry_sig_process(const char *sig, int port, char *out, size_t cap) {
     int ok = 0;
     out[0] = 0;
     if (!sig || !sig[0]) return 0;
     pthread_mutex_lock(&mu);
     const jnode_t *s = sig_find(sig);
-    const char *p = s ? jp_str(jp_get(s, "match"), "process", "") : "";
+    const jnode_t *pe = s && port > 0 ? probe_sig_port(s, port, NULL) : NULL;
+    const char *p = jp_str(pe, "process", "");
+    if (!p[0]) p = s ? jp_str(jp_get(s, "match"), "process", "") : "";
     if (p[0]) { snprintf(out, cap, "%s", p); ok = 1; }
     pthread_mutex_unlock(&mu);
     return ok;
+}
+
+/* "Service - port name" per language of the port name (signature name: same language, else English) */
+static void child_name(const jnode_t *sn, const jnode_t *pn, char *out, size_t cap) {
+    jbuf_t j; jb_init(&j); jb_obj_begin(&j);
+    for (const jnode_t *e = pn->child; e; e = e->next) {
+        if (e->t != JN_STR) continue;
+        const char *b = jp_str(sn, e->key, NULL);
+        if (!b) b = jp_str(sn, "en", "");
+        char v[160];
+        if (b[0]) snprintf(v, sizeof v, "%s \xe2\x80\x94 %s", b, e->s); else snprintf(v, sizeof v, "%s", e->s);
+        jb_kv_str(&j, e->key, v);
+    }
+    jb_obj_end(&j);
+    if (!j.oom && j.len < cap) memcpy(out, j.buf, j.len + 1);
+    jb_free(&j);
 }
 
 int registry_load_signatures(const char *json, size_t len) {
@@ -82,21 +109,32 @@ void registry_resolve(const cfg_tile_t *t, cfg_tile_t *out) {
     pthread_mutex_lock(&mu);
     const jnode_t *s = sig_find(t->sig);
     if (s) {
-        if (!out->name[0]) {
-            const jnode_t *nm = jp_get(s, "name");
-            jbuf_t j; jb_init(&j); jp_write(&j, nm);
-            if (!j.oom && j.len < sizeof out->name) memcpy(out->name, j.buf, j.len + 1);
-            jb_free(&j);
-        }
-        if (!out->url[0]) snprintf(out->url, sizeof out->url, "%s", jp_str(s, "url", ""));
-        if (!out->icon[0]) snprintf(out->icon, sizeof out->icon, "%s", jp_str(s, "icon", ""));
-        if (!out->pm_id[0]) snprintf(out->pm_id, sizeof out->pm_id, "%s", jp_str(s, "pm_id", ""));
+        /* the tile's port: its check port, the port in its id ("sig:<id>:<port>"), else the signature's first */
         const jnode_t *p0 = jp_at(jp_get(s, "ports"), 0);
-        if (out->check_type == CHECK_NONE && out->check_port <= 0 && p0 && jp_num(p0, "port", 0) > 0) {
-            out->check_port = (int)jp_num(p0, "port", 0);
+        int port = out->check_port > 0 ? out->check_port : registry_id_port(t->id), idx = 0;
+        if (port <= 0) port = (int)jp_num(p0, "port", 0);
+        const jnode_t *pe = port > 0 ? probe_sig_port(s, port, &idx) : NULL;
+        if (!pe || idx == 0) pe = NULL;                 /* only a further port has its own name, url and pm_id */
+        if (!out->name[0]) {
+            const jnode_t *nm = jp_get(s, "name"), *pn = jp_get(pe, "name");
+            if (pn && pn->t == JN_OBJ && pn->count) child_name(nm, pn, out->name, sizeof out->name);
+            else {
+                jbuf_t j; jb_init(&j); jp_write(&j, nm);
+                if (!j.oom && j.len < sizeof out->name) memcpy(out->name, j.buf, j.len + 1);
+                jb_free(&j);
+            }
+        }
+        if (!out->url[0]) {
+            if (pe) snprintf(out->url, sizeof out->url, "http://{host}:%d%s", port, jp_str(pe, "path", "/"));
+            else snprintf(out->url, sizeof out->url, "%s", jp_str(s, "url", ""));
+        }
+        if (!out->icon[0]) snprintf(out->icon, sizeof out->icon, "%s", jp_str(s, "icon", ""));
+        if (!out->pm_id[0]) snprintf(out->pm_id, sizeof out->pm_id, "%s", jp_str(pe, "pm_id", jp_str(s, "pm_id", "")));
+        if (out->check_type == CHECK_NONE && out->check_port <= 0 && port > 0) {
+            out->check_port = port;
             const jnode_t *http = jp_get(jp_get(s, "match"), "http");
             out->check_type = CHECK_HTTP;
-            snprintf(out->check_path, sizeof out->check_path, "%s", jp_str(http, "path", "/"));
+            snprintf(out->check_path, sizeof out->check_path, "%s", pe ? jp_str(pe, "path", "/") : jp_str(http, "path", "/"));
             out->nexpect = 0;
         }
     }
@@ -127,7 +165,7 @@ void registry_sync(const cfg_t *c) {
         snprintf(e->job.path, sizeof e->job.path, "%s", t.check_path);
         e->job.nexpect = t.nexpect; memcpy(e->job.expect, t.expect, sizeof e->job.expect);
         e->h.state = HS_CHECKING; e->h.rtt_ms = -1;
-        registry_sig_process(t.sig, e->proc, sizeof e->proc);
+        registry_sig_process(t.sig, t.check_port, e->proc, sizeof e->proc);
     }
     pthread_mutex_lock(&mu);
     g_gen++;
