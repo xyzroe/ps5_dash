@@ -4,17 +4,17 @@
 
 <a href="https://github.com/xyzroe/ps5_dash/releases"><img src="https://img.shields.io/github/v/release/xyzroe/ps5_dash" alt="GitHub version"></img></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-orange" alt="License"></img></a>
-<a href="README.md"><img src="https://img.shields.io/badge/platform-PS5%20%7C%20FW%2012.60-blue" alt="Platform"></img></a>
+<a href="README.md"><img src="https://img.shields.io/badge/platform-PS5-blue" alt="Platform"></img></a>
 
 </div>
 
 ## 📖 О проекте
 
-Payload-дашборд для PS5 (прошивка 12.60): одна страница с плитками всех веб-сервисов на консоли (Transmission,
+Payload-дашборд для PS5: одна страница с плитками всех веб-сервисов на консоли (Transmission,
 LiveShell, Kraken Mount, Web File Manager, Payload Manager и др.), статус «доступен/недоступен» в реальном времени,
 запуск и остановка через Payload Manager и страница «Статус PS5» (температуры, вентилятор, мощность, частоты, ЦП,
 память, диски). Открывается в браузере PS5 (ярлык на главном экране) или с телефона: `http://<ip-консоли>:10000/`.
-Лицензия: GPL-3.0-or-later ([LICENSE](LICENSE)). Полное описание на английском: [README.md](README.md).
+Работает на прошивках, которые поддерживает ps5-payload-sdk, которым собран payload (v0.50: от 1.00 до 14.22, таблицы смещений ядра в `crt/kernel.c`); проверено на 12.60 (FAT). Лицензия: GPL-3.0-or-later ([LICENSE](LICENSE)). Полное описание на английском: [README.md](README.md).
 
 - **Поиск сервисов** только на самой консоли (не 127.0.0.1 и не другие устройства в сети): процессы, порты, проба
   порта, база сигнатур из сторов homebrew. Нераспознанные — в свёрнутой группе.
