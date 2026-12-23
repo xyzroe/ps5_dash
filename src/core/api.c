@@ -620,7 +620,6 @@ void api_background_removed(const char *value) {
 }
 
 static void h_diag(http_conn_t *c, const http_req_t *r) {
-    char *tail = malloc(8192);
     jbuf_t j; jb_init(&j);
     pthread_mutex_lock(&g_mu);
     jb_obj_begin(&j);
@@ -630,9 +629,12 @@ static void h_diag(http_conn_t *c, const http_req_t *r) {
     jb_kv_int(&j, "sse_clients", sse_clients());
     pthread_mutex_unlock(&g_mu);
     jb_key(&j, "lifecycle"); life_events_json(&j);
-    if (tail) { log_tail(tail, 8192); jb_kv_str(&j, "log", tail); }
+    char *cur = log_file_read(0, NULL), *prev = log_file_read(1, NULL);
+    if (!cur) { cur = malloc(8192); if (cur) log_tail(cur, 8192); }   /* no log file: in-memory tail */
+    if (cur) jb_kv_str(&j, "log", cur);
+    if (prev) jb_kv_str(&j, "log_prev", prev);   /* the previous run */
     jb_obj_end(&j);
-    free(tail);
+    free(cur); free(prev);
     send_jbuf(c->fd, 200, &j, "Content-Disposition: attachment; filename=\"ps5-dash-diag.json\"\r\n");
 }
 

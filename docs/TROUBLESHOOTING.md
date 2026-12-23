@@ -1,8 +1,8 @@
 # Troubleshooting
 
 First collect the two files every report needs: `http://<console-ip>:10000/api/v1/diag` (attachment
-`ps5-dash-diag.json`: server info, notices, tile count, SSE clients, last 32 lifecycle events, log tail) and the log
-`/data/ps5-dash/log/ps5-dash.log`. Both contain no serial numbers or other console identifiers.
+`ps5-dash-diag.json`: server info, notices, tile count, SSE clients, last 32 lifecycle events, `log` = this run's log file, `log_prev` = the previous run's) and the log
+`/data/ps5-dash/log/ps5-dash.log` (current run) and `ps5-dash.log.prev` (previous run; replaced at every start). Both contain no serial numbers or other console identifiers.
 
 ## Port 10000 is busy
 Notice: *"Port 10000 is busy, for now the dashboard works on port 1000N"*. An older ps5-dash on 10000 is replaced
@@ -45,3 +45,10 @@ online by itself if the service answers later. `lifecycle:` lines in the log and
 After a crash or hang in a sensor reader, that sensor is skipped (`/data/ps5-dash/hw-skip.txt`); the page shows
 "Some sensors were switched off after a failure". "Check again" (`POST /api/v1/hw/reset`) retries them. The page can
 be disabled in Settings → System.
+
+## Log files
+Only two files exist: `ps5-dash.log` (this run) and `ps5-dash.log.prev` (the run before; overwritten at the next start).
+The current file is capped at 512 KB: when it grows past that, the middle is cut and the first 200 lines of the run
+and the newest ~256 KB stay (a `[ ... bytes of older log dropped ... ]` marker shows the cut). Repeating lines are
+summarised: a quick scan that finds nothing new is logged once per 10 minutes, and `health:` changes of one tile are
+limited to 4 per 10 minutes (`N similar lines suppressed` follows).
