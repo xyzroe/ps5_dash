@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Level C (docs/PLAN.md §3.4): identify what listens on an open port and match it against signatures.json.
+/* Level C (docs/archive/PLAN.md §3.4): identify what listens on an open port and match it against signatures.json.
    I/O: quiet ports get a connect only (nothing sent, nothing read: elfldr 9020/9021 would run received bytes as an
    ELF); other ports: wait PROBE_BANNER_MS for a banner without sending (FTP "220", telnet), else one
    "GET <path> HTTP/1.0", reply read up to PROBE_MAX_BODY within PROBE_TIMEOUT_MS.

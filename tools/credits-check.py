@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """credits-check.py: every shipped asset (assets/**) has a line in CREDITS.md naming its path; patterns are SVG
 without scripts, <= 8 KB, with an integer width/height on the root (pattern scaling). Built-in photos were removed
-(docs/M4-NOTES.md): any raster picture under assets/bg/ or assets/patterns/ and any photo credit left in CREDITS.md
+(docs/archive/M4-NOTES.md): any raster picture under assets/bg/ or assets/patterns/ and any photo credit left in CREDITS.md
 fail the check. Exit 1 on problems."""
 import glob, os, re, sys
 

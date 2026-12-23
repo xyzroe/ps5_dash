@@ -1,4 +1,4 @@
-# ps5-dash REST API `/api/v1` (contract, M1 + M2 + M4 + ux3 + ux4)
+# ps5-dash REST API `/api/v1` (contract, current main: M1–M4, ux3, ux4, recog4, life4, hwstat)
 
 Changed only in `main`. Types: `web/src/types.ts` (UI + mock server), JSON schemas: `docs/schemas/`.
 Base: `http://<console-ip>:<port>/api/v1/`, port 10000 (fallback 10001–10009 only while a foreign service holds 10000, see `server.fallback_port`; the copy moves back to 10000 by itself when it is free, the `fallback_port` notice disappears and the shortcut is rewritten).
@@ -198,7 +198,7 @@ used only when no interface exists. Tile links: the UI replaces `{host}` with th
 `server.host_ip` when the page itself was opened via loopback. The home-screen deeplink is
 `http://<interface ip>:<port>/` and is rewritten when the address or the port changes.
 
-## Discovery (M2, docs/PLAN.md §3)
+## Discovery (M2, recog4; history: docs/archive/PLAN.md §3)
 - Level A: process names (`sysctl KERN_PROC`) every 5 s - adds one match point when `match.process` fits.
 - Level A' (listening ports per process, `KERN_PROC_FILEDESC`) was removed: on PS5 12.60 it failed for 99 of 101
   processes and `net.inet.tcp.pcblist` returned ENOENT (`docs/probe-12.60.json`). Only the probe keeps the spike.
