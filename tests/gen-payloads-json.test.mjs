@@ -38,4 +38,9 @@ test('CLI hashes the ELF and writes the file', () => {
   const j = JSON.parse(readFileSync(out, 'utf8'));
   assert.equal(j.payloads[0].checksum, createHash('sha256').update('ELF-bytes').digest('hex'));
   assert.equal(j.payloads[0].version, 'v0.1.0');
+  // Payload Manager shows an icon only through icons_url + icon_key
+  const icons = JSON.parse(readFileSync(join(d, j.icons_url), 'utf8')).icons;
+  const uri = icons[j.payloads[0].icon_key];
+  assert.match(uri, /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+=*$/);
+  assert.ok(uri.length <= 12288);
 });
