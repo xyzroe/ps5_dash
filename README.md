@@ -74,7 +74,7 @@ copy (see *Single instance*).
 
 Releases are made by `.github/workflows/release.yml` on every push to `main`: tests, Docker build, version from
 commit messages (`feat:` minor, `fix:` patch, `feat!:`/`BREAKING CHANGE` major), tag `vX.Y.Z`, assets
-`ps5-dash.elf`, `ps5-dash-probe.elf`, `SHA256SUMS`, `payloads.json` (`scripts/gen-payloads-json.mjs`).
+`ps5-dash.elf`, `ps5-dash-probe.elf`, `SHA256SUMS`, `payloads.json`, `icons.json` (`scripts/gen-payloads-json.mjs`).
 
 ## 🛠 Build
 

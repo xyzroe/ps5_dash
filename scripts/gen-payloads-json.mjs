@@ -6,7 +6,15 @@
 // url points to the release asset of that tag; checksum = sha256 of the ELF.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+
+// Payload Manager takes icons only from a separate catalog of data URIs, each at most 12288 chars.
+export function buildIcons(svg = readFileSync(new URL('../assets/icon.svg', import.meta.url))) {
+  const uri = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+  if (uri.length > 12288) throw new Error(`icon too big for Payload Manager: ${uri.length}`);
+  return { icons: { 'ps5-dash': uri } };
+}
 
 export function buildCatalog({ version, sha256, date, repo = 'xyzroe/ps5_dash' }) {
   if (!/^v\d+\.\d+\.\d+$/.test(version)) throw new Error(`bad version: ${version}`);
@@ -15,6 +23,7 @@ export function buildCatalog({ version, sha256, date, repo = 'xyzroe/ps5_dash' }
   const base = `https://github.com/${repo}`;
   return {
     name: 'ps5-dash',
+    icons_url: 'icons.json', // relative to the catalog URL
     payloads: [{
       id: 'ps5-dash',
       name: 'PS5 Dash',
@@ -26,6 +35,7 @@ export function buildCatalog({ version, sha256, date, repo = 'xyzroe/ps5_dash' }
       category: 'Networking & Servers',
       description: 'Dashboard of all web services on the console (tiles with online/offline status), port 10000',
       author: 'xyzroe',
+      icon_key: 'ps5-dash',
       source: `${base}/releases`,
       source_direct: `${base}/releases/download/${version}/ps5-dash.elf`,
     }],
@@ -48,7 +58,10 @@ export function main(argv) {
   });
   const json = JSON.stringify(cat, null, 2) + '\n';
   const out = arg(argv, 'out', '');
-  if (out) writeFileSync(out, json); else process.stdout.write(json);
+  if (out) {
+    writeFileSync(out, json);
+    writeFileSync(join(dirname(out), 'icons.json'), JSON.stringify(buildIcons(), null, 2) + '\n');
+  } else process.stdout.write(json);
   return cat;
 }
 

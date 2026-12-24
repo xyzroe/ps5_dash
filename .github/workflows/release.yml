@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Release on every push to main: tests, Docker build of the ELFs, version from commit messages
 # (feat: minor, fix:/other: patch, feat!:/BREAKING CHANGE major, Release-As: X.Y.Z exact), tag vX.Y.Z,
-# GitHub Release with ps5-dash.elf, ps5-dash-probe.elf, SHA256SUMS and payloads.json (Payload Manager catalog).
+# GitHub Release with ps5-dash.elf, ps5-dash-probe.elf, SHA256SUMS and payloads.json + icons.json (Payload Manager catalog).
 name: release
 on:
   push:
@@ -58,7 +58,7 @@ jobs:
           cp build/ps5-dash.elf build/ps5-dash-probe.elf dist/
           node scripts/gen-payloads-json.mjs --version "${{ steps.ver.outputs.version }}" \
             --elf dist/ps5-dash.elf --repo "$GITHUB_REPOSITORY" --out dist/payloads.json
-          (cd dist && sha256sum ps5-dash.elf ps5-dash-probe.elf payloads.json > SHA256SUMS && cat SHA256SUMS)
+          (cd dist && sha256sum ps5-dash.elf ps5-dash-probe.elf payloads.json icons.json > SHA256SUMS && cat SHA256SUMS)
       - name: Tag and release
         if: steps.ver.outputs.skip != '1'
         env:
