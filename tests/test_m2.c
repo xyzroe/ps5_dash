@@ -484,6 +484,9 @@ static void t_net(void) {
     }
     if (n != 5 || seen != 31) { printf("n=%d seen=%d\n", n, seen); for (int i = 0; i < n; i++) printf("  %s port=%d hidden=%d url=%s title=%s new=%d ct=%d\n", t[i].id, m[i].port, t[i].hidden, t[i].url, m[i].title, m[i].is_new, t[i].check_type); }
     CHECK(n == 5 && seen == 31);
+    /* found services come out by port, not in discovery order (fake ports are random) */
+    for (int i = 1; i < n; i++) CHECK(m[i - 1].port < m[i].port);
+    for (int i = 0; i < n; i++) CHECK(t[i].order == 1000 + m[i].port);
     /* a config tile with the signature covers the found one */
     snprintf(c->tiles[0].id, sizeof c->tiles[0].id, "sig:tr"); snprintf(c->tiles[0].sig, sizeof c->tiles[0].sig, "tr"); c->ntiles = 1;
     CHECK(disc_tiles(c, t, m, DISC_MAX) == 4);

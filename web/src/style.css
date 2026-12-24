@@ -32,7 +32,7 @@ button, input, a.btn { font: inherit; color: inherit; }
 .top { display: flex; flex-wrap: wrap; align-items: center; margin-bottom: 1.2rem; }
 .brand { display: flex; align-items: center; margin-right: auto; }
 .brand h1 { font-size: 1.4rem; margin: 0 0.8rem 0 0.5rem; font-weight: 650; letter-spacing: 0.01em; }
-.logo { width: 1.6rem; height: 1.6rem; border-radius: 0.45rem; background: var(--accent); display: inline-block; }
+.logo { width: 1.6rem; height: 1.6rem; border-radius: 0.35rem; background: url("/logo.svg") center / contain no-repeat; display: inline-block; }
 .live { display: inline-flex; align-items: center; font-size: 0.8rem; color: var(--muted); }
 .actions { display: flex; }
 .actions > * { margin-left: 0.5rem; }
