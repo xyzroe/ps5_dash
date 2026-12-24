@@ -162,7 +162,7 @@ test('setting off: no menu entry, #/status shows the tiles', async () => {
   await until(() => d.getElementById('btn-settings'));
   assert.equal(d.getElementById('btn-status'), null); assert.equal(d.querySelector('.hw'), null);
   d.getElementById('btn-settings').click();
-  Array.from(d.querySelectorAll('[data-name="hw"] [data-value="1"], [data-name="hw"] button')).filter((b) => b.textContent.trim() === 'Yes' || b.textContent.trim() === RUJ['common.yes'])[0].click();
+  (await until(() => Array.from(d.querySelectorAll('[data-name="hw"] [data-value="1"], [data-name="hw"] button')).filter((b) => b.textContent.trim() === 'Yes' || b.textContent.trim() === RUJ['common.yes'])[0])).click();   // the form renders after the click: wait for the button
   await until(() => mock.state.log.some((x) => x.m === 'PUT settings' && x.b.hw_enabled === true));
   assert.ok(!mock.state.log.some((x) => /hw/.test(x.m)));
   w.close(); mock.close();
