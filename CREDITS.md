@@ -2,7 +2,9 @@
 
 | Asset | Author | License |
 |---|---|---|
-| `assets/icon0.png` (temporary tile icon) | ps5-dash authors, generated | GPL-3.0-or-later |
+| `assets/icon.svg` (app icon: lighthouse over the console's ports) | ps5-dash authors, original drawing | GPL-3.0-or-later |
+| `assets/icon0.png` (home-screen tile icon, rendered from `assets/icon.svg`) | ps5-dash authors | GPL-3.0-or-later |
+| `web/public/*` (UI logo, favicons, rendered from `assets/icon.svg`) | ps5-dash authors | GPL-3.0-or-later |
 
 ## Built-in backgrounds
 

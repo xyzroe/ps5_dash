@@ -16,6 +16,11 @@
 
 ## 📖 About
 
+<img src="assets/icon.svg" alt="ps5-dash icon" width="96" align="right">
+
+The icon is a lighthouse: a console's network *ports* are its harbour, and ps5-dash is the beacon that sweeps them
+and lights up every service it finds (green online, red offline).
+
 A tile for every web service running on the console (homebrew payloads such as Transmission, LiveShell, Kraken Mount,
 Web File Manager, Payload Manager, ...) with live online/offline status, launch/stop through Payload Manager and a
 "PS5 status" page with temperatures, fan, power, clocks, CPU, memory and storage. Open it in the PS5 browser

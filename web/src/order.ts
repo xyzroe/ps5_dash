@@ -28,6 +28,50 @@ export function renumber(seq: Placement[]): Placement[] {
   return seq.map(function (p, k) { return { id: p.id, order: k, groupId: p.groupId }; });
 }
 
+/** pure: the smallest layout save for the new sequence `seq` (positions only). Tiles that keep their relative place
+ *  keep their order and are not sent, so found services the user never moved stay unpinned: the server orders them by
+ *  port (1000 + port) and a newly found service lands between them by its port. Per group, the longest run of tiles
+ *  whose old orders already increase is kept; the others get orders in the gaps between their kept neighbours, and only
+ *  when a gap is too small is the whole group renumbered (step 10). */
+export function layoutChanges(seq: Placement[], cur: { [id: string]: Placement }): Placement[] {
+  const out: Placement[] = [];
+  let i = 0;
+  while (i < seq.length) {
+    let j = i;
+    while (j < seq.length && seq[j].groupId === seq[i].groupId) j++;
+    const run = seq.slice(i, j), gid = seq[i].groupId;
+    const old = run.map(function (p) { const c = cur[p.id]; return c && (c.groupId || null) === gid ? c.order : -1; });
+    // longest strictly increasing subsequence of the old orders (n <= 64)
+    const len: number[] = [], prv: number[] = [];
+    let best = -1;
+    for (let a = 0; a < run.length; a++) {
+      len[a] = old[a] < 0 ? 0 : 1; prv[a] = -1;
+      for (let b = 0; b < a && old[a] >= 0; b++) if (old[b] >= 0 && old[b] < old[a] && len[b] + 1 > len[a]) { len[a] = len[b] + 1; prv[a] = b; }
+      if (len[a] > 0 && (best < 0 || len[a] > len[best] || (len[a] === len[best] && old[a] < old[best]))) best = a;
+    }
+    const keep: boolean[] = run.map(function () { return false; });
+    for (let a = best; a >= 0; a = prv[a]) keep[a] = true;
+    const ord: number[] = old.slice();
+    let ok = true, a = 0;
+    while (a < run.length && ok) {
+      if (keep[a]) { a++; continue; }
+      let b = a;
+      while (b < run.length && !keep[b]) b++;
+      const lo = a > 0 ? ord[a - 1] : -1, hi = b < run.length ? ord[b] : Infinity, m = b - a;
+      if (hi === Infinity) for (let k = 0; k < m; k++) ord[a + k] = lo + 10 * (k + 1);
+      else if (hi - lo - 1 >= m) for (let k = 0; k < m; k++) ord[a + k] = lo + Math.floor((hi - lo) * (k + 1) / (m + 1));
+      else ok = false;
+      a = b;
+    }
+    for (let k = 0; k < run.length; k++) {
+      const o = ok ? ord[k] : k * 10, c = cur[run[k].id];
+      if (!c || c.order !== o || (c.groupId || null) !== gid) out.push({ id: run[k].id, order: o, groupId: gid });
+    }
+    i = j;
+  }
+  return out;
+}
+
 /** visible sequence as rendered: ungrouped first, then groups by order, tiles by order */
 export function sequence(tiles: Tile[], groups: Group[]): Placement[] {
   const gi: { [id: string]: number } = {};
@@ -96,7 +140,7 @@ export function moveKey(dir: Dir | 'ok' | 'back'): boolean {
     const was = moving.id;
     moving.id = '';
     if (dir === 'back') setPlaces(before);
-    else saveLayout(renumber(sequence(movable(), app.state.groups))).catch(function () { /* toast shown */ });
+    else saveLayout(layoutChanges(sequence(movable(), app.state.groups), before)).catch(function () { /* toast shown */ });
     app.render(); focusTile(was);
     return true;
   }
@@ -158,7 +202,9 @@ export function installDrag(root: HTMLElement): void {
       const ws = grids[g].querySelectorAll('[data-wrap]');
       for (let k = 0; k < ws.length; k++) seq.push({ id: ws[k].getAttribute('data-wrap')!, order: 0, groupId: gid });
     }
-    saveLayout(renumber(seq)).catch(function () { /* toast shown */ });
+    const cur: { [id: string]: Placement } = {};
+    if (app.state) app.state.tiles.forEach(function (x) { cur[x.id] = { id: x.id, order: x.order, groupId: x.groupId }; });
+    saveLayout(layoutChanges(seq, cur)).catch(function () { /* toast shown */ });
   }
   // the click that ends a drag must not open the tile
   root.addEventListener('click', function (e) { if (Date.now() - dropped < 400) { e.preventDefault(); e.stopPropagation(); } }, true);

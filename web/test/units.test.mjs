@@ -181,3 +181,28 @@ test('PS5 key map (probe S4, 12.60): key/keyCode, code is ignored', () => {
   assert.equal(k('Enter', 13), 'ok');
   assert.equal(k('a', 65), null);
 });
+
+test('order: layoutChanges pins only moved tiles, found services stay ordered by port (1000 + port)', () => {
+  const cur = {};
+  const put = (id, order, groupId = null) => { cur[id] = { id, order, groupId }; };
+  put('m1', 0); put('m2', 1); put('d80', 1080); put('d2121', 3121); put('d8080', 9080);
+  const ids = (a) => a.map((p) => [p.id, p.order]);
+  const seqOf = (list, groupId = null) => list.map((id) => ({ id, order: 0, groupId }));
+  // move m1 to the end: only m1 is saved, after the last found service
+  assert.deepEqual(ids(U.layoutChanges(seqOf(['m2', 'd80', 'd2121', 'd8080', 'm1']), cur)), [['m1', 9090]]);
+  // move the found 8080 between m1 and m2? no gap -> the group is renumbered, everything is pinned
+  assert.equal(U.layoutChanges(seqOf(['m1', 'd8080', 'm2', 'd80', 'd2121']), cur).length, 4);
+  // move 8080 before 2121: only 8080 is pinned, inside the gap 1080..3121; 80 and 2121 stay automatic
+  const c = U.layoutChanges(seqOf(['m1', 'm2', 'd80', 'd8080', 'd2121']), cur);
+  assert.deepEqual(c.map((p) => p.id), ['d8080']);
+  assert.ok(c[0].order > 1080 && c[0].order < 3121);
+  // a later found service on port 1900 (order 2900) is then placed by port among the automatic ones
+  const tiles = Object.keys(cur).map((id) => ({ id, order: cur[id].order, groupId: null, hidden: false, kind: 'service', state: 'online', actions: {} }));
+  tiles.find((t) => t.id === 'd8080').order = c[0].order;
+  tiles.push({ id: 'd1900', order: 2900, groupId: null, hidden: false, kind: 'service', state: 'online', actions: {} });
+  assert.deepEqual(U.sequence(tiles, []).map((p) => p.id), ['m1', 'm2', 'd80', 'd8080', 'd1900', 'd2121']);
+  // nothing moved: nothing to save; joining a group sends that tile only
+  assert.deepEqual(U.layoutChanges(seqOf(['m1', 'm2', 'd80', 'd2121', 'd8080']), cur), []);
+  const g = U.layoutChanges(seqOf(['m1', 'm2', 'd80', 'd2121']).concat(seqOf(['d8080'], 'g1')), cur);
+  assert.deepEqual(g, [{ id: 'd8080', order: 9, groupId: 'g1' }]);
+});

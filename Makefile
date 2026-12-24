@@ -18,7 +18,7 @@ CORE  := src/core/json.c src/core/http.c src/core/log.c src/core/task.c src/core
 PROBE := src/probe/probe.c src/probe/hw_core.c src/probe/hw_sysctl.c src/probe/hw_sys.c src/probe/hw_sce.c src/probe/hw_nvme.c src/probe/hw_live.c src/probe/hw_live_ctl.c src/probe/hw_sce2.c src/core/hwsysctl.c $(GEN)/hw_js.c
 ASSETS_C := $(GEN)/hello_html.c $(GEN)/probe_html.c $(GEN)/icon0_png.c $(GEN)/signatures_json.c $(GEN)/web_assets.c $(GEN)/media_builtin.c
 ESBUILD ?= $(shell command -v esbuild 2>/dev/null || echo web/node_modules/.bin/esbuild)
-WEB_SRC := $(wildcard web/src/*.ts web/src/*.css web/locales/*.json) web/index.html
+WEB_SRC := $(wildcard web/src/*.ts web/src/*.css web/locales/*.json web/public/*) web/index.html
 WARN  := -Wall -Wextra -Wno-unused-parameter
 HOSTCC ?= cc
 HOST_CFLAGS := -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g $(WARN) -pthread -DPS5DASH_REPO_URL='"$(REPO_URL)"'
@@ -46,7 +46,7 @@ $(GEN)/media_builtin.c: tools/embed_media.py $(wildcard assets/patterns/*.svg)
 web/dist/index.html: $(WEB_SRC) tools/web_html.py
 	rm -rf web/dist; mkdir -p web/dist/assets
 	$(ESBUILD) web/src/main.ts --bundle --minify --target=safari11 --loader:.json=json --charset=utf8 \
-	  --legal-comments=none --entry-names=app-[hash] --outdir=web/dist/assets --log-level=warning
+	  --legal-comments=none --external:/logo.svg --entry-names=app-[hash] --outdir=web/dist/assets --log-level=warning
 	python3 tools/web_html.py web/index.html web/dist
 web: web/dist/index.html
 $(GEN)/web_assets.c: web/dist/index.html tools/embed_web.py

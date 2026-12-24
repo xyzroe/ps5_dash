@@ -571,6 +571,12 @@ int disc_tiles(const cfg_t *c, cfg_tile_t *out, disc_meta_t *meta, int max) {
         n++;
     }
     pthread_mutex_unlock(&mu);
+    /* by port, not in the order the scanner found them (the state list, /api/v1/discovery and SSE patches) */
+    for (int a = 1; a < n; a++)
+        for (int b = a; b > 0 && meta[b - 1].port > meta[b].port; b--) {
+            cfg_tile_t tt = out[b]; out[b] = out[b - 1]; out[b - 1] = tt;
+            disc_meta_t tm = meta[b]; meta[b] = meta[b - 1]; meta[b - 1] = tm;
+        }
     return n;
 }
 
